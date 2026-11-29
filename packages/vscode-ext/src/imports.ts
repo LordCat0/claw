@@ -51,6 +51,56 @@ export class Imports {
     delete Imports.cache[file];
   }
 
+  static sources (importer: string, prefix = '') {
+    const sources = Object.keys(extensions);
+    if (!importer) {
+      return sources;
+    }
+
+    const slash = prefix.lastIndexOf('/');
+    const localPrefix = prefix.startsWith('.') ? prefix.slice(0, slash + 1) : './';
+    const directory = path.resolve(path.dirname(importer), localPrefix);
+    try {
+      for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+        const file = path.join(directory, entry.name);
+        if (file === importer) {
+          continue;
+        }
+        if (entry.isDirectory()) {
+          if (entry.name === 'claw_modules') {
+            continue;
+          }
+          sources.push(localPrefix + entry.name + '/');
+          continue;
+        }
+        if (!entry.isFile() || !/\.(?:claw|js|svg|png|jpe?g|wav|mp3)$/i.test(entry.name)) {
+          continue;
+        }
+        const name = entry.name.endsWith('.claw') ? entry.name.slice(0, -5) : entry.name;
+        sources.push(localPrefix + name);
+      }
+    } catch {}
+
+    for (let directory = path.dirname(importer);;) {
+      const modules = path.join(directory, 'claw_modules');
+      try {
+        for (const entry of fs.readdirSync(modules, { withFileTypes: true })) {
+          if (entry.isDirectory() && !sources.includes(entry.name)) {
+            sources.push(entry.name);
+          }
+        }
+      } catch {}
+
+      const parent = path.dirname(directory);
+      if (parent === directory) {
+        break;
+      }
+      directory = parent;
+    }
+
+    return sources;
+  }
+
   private resolveFile (source: string, importer: string) {
     const importPath = path.resolve(path.dirname(importer), source);
     const clawPath = importPath.endsWith('.claw') ? importPath : importPath + '.claw';

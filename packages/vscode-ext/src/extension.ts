@@ -9,7 +9,7 @@ const language = 'claw';
 const validationDelay = 500;
 const identifier = /[a-zA-Z_][a-zA-Z_0-9]*/;
 const semanticTokens = new vscode.SemanticTokensLegend(
-  ['type', 'keyword', 'enum', 'enumMember', 'property'],
+  ['type', 'keyword', 'enum', 'enumMember', 'property', 'function', 'variable', 'namespace'],
   ['defaultLibrary']
 );
 const itemKinds = {
@@ -26,6 +26,23 @@ const itemKinds = {
 
 type Symbol = NonNullable<ReturnType<Analysis['resolve']>>;
 
+const semanticKinds: Partial<Record<Symbol['kind'], string>> = {
+  constant: 'variable',
+  object: 'namespace',
+  import: 'variable'
+};
+
+const errorTokens: Record<string, string> = {
+  LBRACE: '{',
+  RBRACE: '}',
+  LBRACKET: '[',
+  RBRACKET: ']',
+  LPAREN: '(',
+  RPAREN: ')',
+  SEMICOLON: ';',
+  COMMA: ','
+};
+
 function editorRange (document: vscode.TextDocument, { start, end }: Range) {
   return new vscode.Range(document.positionAt(start), document.positionAt(end));
 }
@@ -35,6 +52,76 @@ function describe (symbol: Symbol) {
     return `${symbol.name}(${symbol.parameters.join(', ')})`;
   }
   return `${symbol.name} (${symbol.kind})`;
+}
+
+function completionItem (symbol: Symbol, detail = describe(symbol)) {
+  const item = new vscode.CompletionItem(symbol.name, itemKinds[symbol.kind]);
+  item.detail = detail;
+  item.documentation = symbol.origin;
+  return item;
+}
+
+function conciseError (message: string) {
+  return message
+    .replace(/^Unexpected token \w+ /, 'Unexpected ')
+    .replace(/ but got \w+ /, ', got ')
+    .replace(/\b(?:LBRACE|RBRACE|LBRACKET|RBRACKET|LPAREN|RPAREN|SEMICOLON|COMMA)\b/g,
+      token => `"${errorTokens[token]}"`)
+    .replace(' before the end of the file', '')
+    .replace('Return statements can only be used', 'Return can only be used')
+    .replace('Imports are only allowed', 'Imports must be')
+    .replace('Exports are only allowed', 'Exports must be')
+    .replace(/\.$/, '');
+}
+
+function importSourceAt (document: vscode.TextDocument, offset: number) {
+  const before = document.getText().slice(0, offset);
+  const statement = before.slice(before.lastIndexOf(';') + 1);
+  const match = /\bimport\b[\s\S]*\bfrom\s+(['"])([^'"\r\n]*)$/.exec(statement);
+  if (!match) {
+    return;
+  }
+  return {
+    prefix: match[2],
+    range: editorRange(document, {
+      start: offset - match[2].length,
+      end: offset
+    })
+  };
+}
+
+function importNamesAt (document: vscode.TextDocument, offset: number) {
+  const source = document.getText();
+  const before = source.slice(0, offset);
+  const statement = before.slice(before.lastIndexOf(';') + 1);
+  const open = /\bimport\s+(type\s+)?\{([^{}]*)$/.exec(statement);
+  if (!open) {
+    return;
+  }
+
+  const close = /^[^{};]*\}\s+from\s+(['"])([^'"]+)\1/.exec(source.slice(offset));
+  const names = open[2].split(',').map(name => name.trim()).filter(Boolean);
+  if (close) {
+    return {
+      source: close[2],
+      typeOnly: Boolean(open[1]),
+      names
+    };
+  }
+
+  const incomplete = /^[^{};]*\}(\s*;)?/.exec(source.slice(offset));
+  if (!incomplete) {
+    return;
+  }
+  const brace = offset + incomplete[0].indexOf('}') + 1;
+  return {
+    typeOnly: Boolean(open[1]),
+    names,
+    tail: editorRange(document, {
+      start: brace,
+      end: offset + incomplete[0].length
+    })
+  };
 }
 
 export function activate (context: vscode.ExtensionContext) {
@@ -78,7 +165,9 @@ export function activate (context: vscode.ExtensionContext) {
         end = document.getText().slice(0, end).trimEnd().length;
         start = Math.max(0, end - 1);
       }
-      return new vscode.Diagnostic(editorRange(document, { start, end }), error.message);
+      return new vscode.Diagnostic(
+        editorRange(document, { start, end }), conciseError(error.message)
+      );
     });
 
     let lastEnd = -1;
@@ -154,8 +243,12 @@ export function activate (context: vscode.ExtensionContext) {
         for (const token of analysis.structFields) {
           tokens.push(editorRange(document, token), 'property');
         }
+        for (const { token, kind } of analysis.importTokens) {
+          tokens.push(editorRange(document, token), semanticKinds[kind] || kind);
+        }
         for (const token of analysis.syntax.typeTokens) {
-          if (analysis.types.enumTokens.has(token)) {
+          if (analysis.types.enumTokens.has(token) ||
+              analysis.importTokens.some(imported => imported.token === token)) {
             continue;
           }
           const name = String(token.value);
@@ -171,8 +264,24 @@ export function activate (context: vscode.ExtensionContext) {
     }, semanticTokens),
     vscode.languages.registerCompletionItemProvider(language, {
       async provideCompletionItems (document, position) {
-        const analysis = await analyze(document);
         const offset = document.offsetAt(position);
+        const sourceContext = importSourceAt(document, offset);
+        if (sourceContext) {
+          return Imports.sources(document.uri.scheme === 'file' ? document.uri.fsPath : '',
+            sourceContext.prefix).map(source => {
+            let kind = source.startsWith('.')
+              ? vscode.CompletionItemKind.File : vscode.CompletionItemKind.Module;
+            if (source.endsWith('/')) {
+              kind = vscode.CompletionItemKind.Folder;
+            }
+            const item = new vscode.CompletionItem(source, kind);
+            item.detail = 'Claw import';
+            item.range = sourceContext.range;
+            return item;
+          });
+        }
+
+        const analysis = await analyze(document);
         const { ignored, tokens } = analysis.syntax;
         if (ignored.some(range => range.start < offset && offset <= range.end)) {
           return [];
@@ -180,25 +289,62 @@ export function activate (context: vscode.ExtensionContext) {
 
         const word = document.getWordRangeAtPosition(position, identifier);
         const wordStart = word ? document.offsetAt(word.start) : offset;
+        const importContext = importNamesAt(document, offset);
+        if (importContext?.source) {
+          const current = word ? document.getText(word) : '';
+          return Object.values(analysis.importSymbols(importContext.source))
+            .filter(symbol => symbol.name === current || !importContext.names.includes(symbol.name))
+            .filter(symbol => !importContext.typeOnly || ['type', 'enum'].includes(symbol.kind))
+            .map(symbol => completionItem(symbol));
+        }
+
         const previous = tokens.findLastIndex(token => token.type !== TokenType.EOF && token.end <= wordStart);
-        const memberAccess = tokens[previous]?.type === TokenType.DOT;
+        const memberAccess = !importContext && tokens[previous]?.type === TokenType.DOT;
         const visible = analysis.symbolsAt(offset);
         const symbols = memberAccess ? analysis.resolve(previous - 1, visible)?.members : visible;
-        const items = Object.values(symbols || {}).map(symbol => {
-          const item = new vscode.CompletionItem(symbol.name, itemKinds[symbol.kind]);
-          item.detail = describe(symbol);
-          item.documentation = symbol.origin;
-          return item;
-        });
+        const items = (importContext ? [] : Object.values(symbols || {}))
+          .map(symbol => completionItem(symbol));
 
-        if (!memberAccess) {
+        if (memberAccess) {
+          return items;
+        }
+        if (!importContext) {
           for (const keyword of Object.values(Keyword)) {
             items.push(new vscode.CompletionItem(keyword, vscode.CompletionItemKind.Keyword));
           }
         }
+        if (document.uri.scheme !== 'file') {
+          return items;
+        }
+        for (const source of Imports.sources(document.uri.fsPath)) {
+          if (source.endsWith('/')) {
+            continue;
+          }
+          for (const symbol of Object.values(analysis.importSymbols(source))) {
+            if (Object.hasOwn(visible, symbol.name) ||
+                importContext?.names.includes(symbol.name) ||
+                (importContext?.typeOnly && !['type', 'enum'].includes(symbol.kind))) {
+              continue;
+            }
+            const item = completionItem(symbol, `${describe(symbol)} from '${source}'`);
+            item.sortText = '1';
+            const type = symbol.kind === 'type' ? ' type' : '';
+            const edit = importContext
+              ? vscode.TextEdit.replace(
+                importContext.tail,
+                ` from '${source}';`
+              )
+              : vscode.TextEdit.insert(
+                new vscode.Position(0, 0),
+                `import${type} { ${symbol.name} } from '${source}';\n`
+              );
+            item.additionalTextEdits = [edit];
+            items.push(item);
+          }
+        }
         return items;
       }
-    }, '.'),
+    }, '.', '/', "'", '"', '{', ','),
     vscode.languages.registerHoverProvider(language, {
       async provideHover (document, position) {
         const analysis = await analyze(document);

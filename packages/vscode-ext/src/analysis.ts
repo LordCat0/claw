@@ -107,6 +107,7 @@ export class Analysis {
   syntax: Imports['entry'];
   types: TypeChecker;
   structFields: SourceToken[] = [];
+  importTokens: { token: SourceToken; kind: Symbol['kind'] }[] = [];
   scopes: Scope[];
   errors: Problem[] = [];
   unreachable: Range[] = [];
@@ -408,6 +409,14 @@ export class Analysis {
             this.define(scope, token, members[name]);
           } else {
             this.define(scope, token, this.importSymbol(node.source, type, definition));
+          }
+        }
+        for (const token of this.syntax.names.get(node)) {
+          const symbol = [...(scope.types || []), ...scope.symbols].find(symbol => {
+            return symbol.declaration === token;
+          });
+          if (symbol) {
+            this.importTokens.push({ token, kind: symbol.kind });
           }
         }
         return false;
@@ -737,6 +746,76 @@ export class Analysis {
       this.report('Compiler lists are private.', this.syntax.expressions.get(argument));
     } else {
       this.visitExpression(argument, scope, callee?.kind === 'function' ? 'value' : 'binding');
+    }
+  }
+
+  importSymbols (source: string) {
+    const symbols: Symbols = Object.create(null);
+    const custom = this.syntax.extensionImports?.[source];
+    const extension = custom?.bindings || (Object.hasOwn(modules, source) && extensions[source]);
+    if (extension) {
+      return describeBindings(extension, `Import from '${source}'`);
+    }
+
+    let dependency = this.dependencies[source];
+    try {
+      dependency = dependency || this.imports.resolve(source, this.syntax.file);
+    } catch {
+      return symbols;
+    }
+    if (!dependency) {
+      return symbols;
+    }
+
+    this.types.check(dependency);
+    const origin = `Import from '${source}'`;
+    for (const statement of dependency.program.body) {
+      if (statement.type === NodeType.ExportStatement) {
+        const runtime = this.types.exports.get(statement) || [];
+        for (const [index, name] of statement.names.entries()) {
+          const token = dependency.names.get(statement)[index];
+          const declared = this.declaredSymbol(dependency, name);
+          const symbol = declared || this.importSymbol(source, this.types.hovers.get(token));
+          if (statement.typeOnly || (!runtime.includes(name) && symbol.kind !== 'enum')) {
+            symbol.kind = 'type';
+          }
+          symbols[name] = {
+            ...symbol,
+            name,
+            origin
+          };
+        }
+      } else if ('exported' in statement && statement.exported) {
+        const kind = statement.type === NodeType.EnumDeclaration ? 'enum' : 'type';
+        symbols[statement.name] = {
+          name: statement.name,
+          kind,
+          origin
+        };
+      }
+    }
+    return symbols;
+  }
+
+  private declaredSymbol (module: Imports['entry'], name: string): Omit<Symbol, 'name'> | undefined {
+    const statement = module.program.body.find(statement =>
+      'name' in statement && statement.name === name);
+    if (!statement) {
+      return;
+    }
+    switch (statement.type) {
+      case NodeType.FunctionDeclaration:
+        return {
+          kind: 'function',
+          parameters: statement.params
+        };
+      case NodeType.VarDeclaration:
+        return { kind: statement.constant ? 'constant' : 'variable' };
+      case NodeType.EnumDeclaration:
+        return { kind: 'enum' };
+      case NodeType.TypeDeclaration:
+      case NodeType.StructDeclaration:
+        return { kind: 'type' };
     }
   }
 
