@@ -143,12 +143,12 @@ class Compiler extends EventEmitter<CompilerEvents> {
 
     this.stage.comments[uid()] = {
       blockId: null,
-      x: 50,
-      y: 50,
+      x: 0,
+      y: -115,
       width: 350,
-      height: 170,
+      height: 100,
       minimized: false,
-      text: `Project compiled by ${meta.name} v${meta.version}`
+      text: `Project compiled by Claw v${meta.version}`
     };
 
     this.consoleList = uid();
