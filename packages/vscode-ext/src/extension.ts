@@ -263,7 +263,7 @@ export function activate (context: vscode.ExtensionContext) {
       }
     }, semanticTokens),
     vscode.languages.registerCompletionItemProvider(language, {
-      async provideCompletionItems (document, position) {
+      async provideCompletionItems (document, position, _, completionContext) {
         const offset = document.offsetAt(position);
         const sourceContext = importSourceAt(document, offset);
         if (sourceContext) {
@@ -281,6 +281,11 @@ export function activate (context: vscode.ExtensionContext) {
           });
         }
 
+        const importContext = importNamesAt(document, offset);
+        if (!importContext && completionContext.triggerCharacter === '{') {
+          return [];
+        }
+
         const analysis = await analyze(document);
         const { ignored, tokens } = analysis.syntax;
         if (ignored.some(range => range.start < offset && offset <= range.end)) {
@@ -289,7 +294,6 @@ export function activate (context: vscode.ExtensionContext) {
 
         const word = document.getWordRangeAtPosition(position, identifier);
         const wordStart = word ? document.offsetAt(word.start) : offset;
-        const importContext = importNamesAt(document, offset);
         if (importContext?.source) {
           const current = word ? document.getText(word) : '';
           return Object.values(analysis.importSymbols(importContext.source))
