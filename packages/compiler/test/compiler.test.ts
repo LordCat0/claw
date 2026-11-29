@@ -5,6 +5,14 @@ import JSZip from 'jszip';
 import Compiler from '../src/compiler.ts';
 import type { ScratchInput } from '../src/types.ts';
 
+const costume = fileURLToPath(new URL('./fixtures/costume.svg', import.meta.url));
+const projectFiles = (script: string) => ({
+  Stage: {
+    costume,
+    script
+  }
+});
+
 function inputBlockId (input: ScratchInput) {
   assert.ok(Array.isArray(input));
   const [kind, id] = input;
@@ -15,7 +23,8 @@ function inputBlockId (input: ScratchInput) {
 
 test('emits a Scratch archive', async () => {
   const compiler = new Compiler();
-  await compiler.compile(fileURLToPath(new URL('./fixtures/project.claw', import.meta.url)));
+  const script = fileURLToPath(new URL('./fixtures/project.claw', import.meta.url));
+  await compiler.compile(projectFiles(script));
 
   const archive = await JSZip.loadAsync(await compiler.generateZip('nodebuffer'));
   const projectFile = archive.file('project.json');
@@ -74,21 +83,35 @@ test('compiles the stage and sprites', async () => {
   const compiler = new Compiler();
   const source = fileURLToPath(new URL('./fixtures/project.claw', import.meta.url));
   await compiler.compile({
-    Stage: source,
-    Cat: source
+    Stage: {
+      costume,
+      script: source
+    },
+    Cat: {
+      script: source
+    }
   });
 
   assert.deepEqual(compiler.targets.map(target => target.name), ['Stage', 'Cat']);
+  assert.deepEqual(
+    compiler.targets.map(target => target.costumes[0].name),
+    ['costume', '_empty']
+  );
   for (const target of compiler.targets) {
     assert.ok(Object.values(target.blocks).some(block => block.opcode === 'control_repeat'));
     assert.ok(Object.values(target.lists).some(([name]) => name.startsWith('values@')));
+  }
+
+  const archive = await JSZip.loadAsync(await compiler.generateZip('nodebuffer'));
+  for (const target of compiler.targets) {
+    assert.ok(archive.file(target.costumes[0].md5ext));
   }
 });
 
 test('initializes a shared import once before its consumers', async () => {
   const compiler = new Compiler();
   const source = fileURLToPath(new URL('./fixtures/imports/entry.claw', import.meta.url));
-  await compiler.compile(source);
+  await compiler.compile(projectFiles(source));
 
   const { blocks } = compiler.root;
   const initializers = Object.entries(blocks).filter(([, block]) =>
@@ -118,13 +141,16 @@ test('initializes a shared import once before its consumers', async () => {
 test('rejects a circular file import', async () => {
   const compiler = new Compiler();
   const source = fileURLToPath(new URL('./fixtures/circular.claw', import.meta.url));
-  await assert.rejects(compiler.compile(source), /Circular import involving .*circular\.claw/);
+  await assert.rejects(
+    compiler.compile(projectFiles(source)),
+    /Circular import involving .*circular\.claw/
+  );
 });
 
 test('loads a custom extension', async () => {
   const compiler = new Compiler();
   const source = fileURLToPath(new URL('./fixtures/extension.claw', import.meta.url));
-  await compiler.compile(source);
+  await compiler.compile(projectFiles(source));
 
   assert.deepEqual(compiler.extensions, ['fixture']);
   assert.match(compiler.extensionURLs.fixture, /^data:application\/javascript;base64,/);
@@ -143,7 +169,7 @@ test('rejects a broken custom extension', async () => {
   const source = fileURLToPath(new URL('./fixtures/broken-extension.claw', import.meta.url));
 
   await assert.rejects(
-    compiler.compile(source),
+    compiler.compile(projectFiles(source)),
     /Cannot import '.\/broken-extension\.js'.*Broken extension/
   );
 });

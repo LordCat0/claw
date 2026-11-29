@@ -2757,14 +2757,14 @@ class Compiler extends EventEmitter<CompilerEvents> {
     this.pruneBlocks();
   }
 
-  async compile (files: string | Record<string, string>) {
-    const sprites = typeof files === 'string' ? {
-        [this.stage.name]: files
-      } : files;
-
-    const entries = Object.entries(sprites).map(([name, file]) => ({
+  async compile (sprites: Record<string, {
+    costume?: string;
+    script: string;
+  }>) {
+    const entries = Object.entries(sprites).map(([name, files]) => ({
       name,
-      module: this.loadModule(path.resolve(file))
+      costume: files.costume,
+      module: this.loadModule(path.resolve(files.script))
     }));
 
     await this.loadImports(entries.map(({ module }) => module));
@@ -2778,7 +2778,7 @@ class Compiler extends EventEmitter<CompilerEvents> {
       }).join('\n'));
     }
 
-    for (const { name, module } of entries) {
+    for (const { name, costume, module } of entries) {
       this.root = this.stage;
       if (name !== this.stage.name) {
         this.root = newSprite({ name });
@@ -2786,6 +2786,9 @@ class Compiler extends EventEmitter<CompilerEvents> {
         this.targets.push(this.root);
       }
 
+      if (costume) {
+        this.loadCostume(costume);
+      }
       await this.compileTarget(module);
     }
 
@@ -2793,6 +2796,31 @@ class Compiler extends EventEmitter<CompilerEvents> {
     const costume = fs.readFileSync(new URL(`./assets/${EMPTY_COSTUME_FILE}`, import.meta.url));
     this._zip.file('project.json', JSON.stringify(projectJSON));
     this._zip.file(EMPTY_COSTUME_FILE, costume);
+  }
+
+  private loadCostume (filePath: string) {
+    const asset = assetImport(filePath);
+    if (asset?.type !== AssetType.Costume) {
+      throw new Error(`Invalid costume '${filePath}'.`);
+    }
+
+    let data: Buffer;
+    try {
+      data = fs.readFileSync(path.resolve(filePath));
+    } catch {
+      throw new Error(`Cannot load costume '${filePath}'.`);
+    }
+
+    const assetId = createHash('md5').update(data).digest('hex');
+    const md5ext = `${assetId}.${asset.dataFormat}`;
+    this.root.costumes = [{
+      name: path.basename(filePath, path.extname(filePath)),
+      bitmapResolution: 1,
+      dataFormat: asset.dataFormat,
+      assetId,
+      md5ext
+    }];
+    this._zip.file(md5ext, data);
   }
 
   toJSON () {

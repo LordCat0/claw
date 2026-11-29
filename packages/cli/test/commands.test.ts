@@ -55,6 +55,20 @@ after(async () => {
 test('initializes an empty project and supplies the test registry default', async () => {
   await init(['project', 'demo']);
   assert.equal(await fs.readFile('sprites/stage.claw', 'utf8'), 'print("Hello world!");');
+  assert.deepEqual(
+    await fs.readFile('sprites/stage.svg'),
+    await fs.readFile(new URL(
+      '../src/assets/927d672925e7b99f7813735c484c6922.svg',
+      import.meta.url
+    ))
+  );
+  const manifest = JSON.parse(await fs.readFile('claw.json', 'utf8'));
+  assert.deepEqual(manifest.sprites, {
+    Stage: {
+      costume: 'sprites/stage.svg',
+      script: 'sprites/stage.claw'
+    }
+  });
   await assert.rejects(init(['project', 'demo']), /already exists/);
   delete process.env.CLAW_REGISTRY_URL;
   assert.equal(getRegistryURL(), 'http://localhost:3000');

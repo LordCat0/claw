@@ -1,10 +1,14 @@
 import { existsSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
 import chalk from 'chalk';
 import { packageNameSchema } from '../schemas.ts';
 
 const defaultClawFile = 'print("Hello world!");';
+const defaultCostume = new URL(
+  '../assets/927d672925e7b99f7813735c484c6922.svg',
+  import.meta.url
+);
 
 export default async function init(args: string[]) {
   const [type = 'project', name = basename(resolve()), extra] = args;
@@ -16,10 +20,12 @@ export default async function init(args: string[]) {
     throw new Error('Package names must use lowercase letters, numbers, - or _.');
   }
 
-  const source = type === 'project'
+  const script = type === 'project'
     ? 'sprites/stage.claw' : 'index.claw';
+  const costume = 'sprites/stage.svg';
 
-  if (existsSync('claw.json') || existsSync(source)) {
+  if (['claw.json', 'claw_modules', 'claw-lock.json']
+    .some(file => existsSync(file))) {
     throw new Error('A Claw project already exists here.');
   }
 
@@ -29,17 +35,23 @@ export default async function init(args: string[]) {
     version: '1.0.0',
     type,
     sprites: {
-      Stage: source
+      Stage: {
+        costume,
+        script
+      }
     }
   } : {
     name,
     version: '1.0.0',
     type,
-    main: source
+    main: script
   };
 
-  await mkdir(dirname(source), { recursive: true });
-  await writeFile(source, defaultClawFile);
+  await mkdir(dirname(script), { recursive: true });
+  await writeFile(script, defaultClawFile);
+  if (type === 'project') {
+    await copyFile(defaultCostume, costume);
+  }
   await writeFile(
     'claw.json',
     `${JSON.stringify(manifest, null, 2)}\n`

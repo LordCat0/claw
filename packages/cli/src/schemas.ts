@@ -49,7 +49,10 @@ const baseSchema = z.object({
 export const projectSchema = z.object({
   ...baseSchema.shape,
   type: z.literal('project'),
-  sprites: z.record(z.string(), z.string()),
+  sprites: z.record(z.string(), z.strictObject({
+    costume: z.optional(z.string()),
+    script: z.string()
+  })),
   output: z.optional(z.string())
 });
 
