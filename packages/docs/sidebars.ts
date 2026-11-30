@@ -13,6 +13,14 @@ const sidebars: SidebarsConfig = {
         'getting-started/packages'
       ]
     },
+    {
+      type: 'category',
+      label: 'Language',
+      collapsed: false,
+      items: [
+        'language/variables'
+      ]
+    },
   ]
 };
 
