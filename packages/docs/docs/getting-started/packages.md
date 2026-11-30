@@ -5,6 +5,8 @@ slug: /packages
 
 Claw has a package manager that you can use to help speed up development.
 
+You can view downloadable packages at https://claw.lordcat.dev.
+
 To install packages:
 ```bash
 claw install sample-math
