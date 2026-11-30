@@ -7,7 +7,7 @@ import { createGunzip } from 'node:zlib';
 import { extract } from 'tar-stream';
 import { ZodError } from 'zod';
 import { env } from '../config.ts';
-import type { PackageDistribution } from 'shared';
+import type { PackageDistribution } from '../types.ts';
 import { publishedPackage, type PublishedPackage } from '../validation.ts';
 
 class S3Manager {

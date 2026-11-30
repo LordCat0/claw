@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useGT } from 'gt-react';
-import type { UserProfile } from 'shared';
+import type { UserProfile } from '../../types';
 import { env } from '../../config';
 
 interface UserLinkProps {

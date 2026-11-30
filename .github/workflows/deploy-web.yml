@@ -9,7 +9,6 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - 'packages/docs/**'
-      - 'packages/shared/**'
       - 'packages/web/**'
 
 permissions:

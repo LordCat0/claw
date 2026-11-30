@@ -4,7 +4,7 @@ import { T, useGT } from 'gt-react';
 import { ArrowLeft, ChevronRight, FileCode, Folder } from 'lucide-preact';
 import { useMemo, useState } from 'preact/hooks';
 import { env } from '../../config';
-import type { PackageFilesResponse } from 'shared';
+import type { PackageFilesResponse } from '../../types';
 import * as packageStyles from '../../pages/package.css';
 import * as styles from './package-code.css';
 

@@ -1,6 +1,6 @@
 import { Num, Plural, T, useLocale, Var } from 'gt-react';
 import { Clock3, Package, Tag, User } from 'lucide-preact';
-import type { SearchPackage } from 'shared';
+import type { SearchPackage } from '../../types';
 import UserLink from '../user-link/user-link';
 import * as styles from './package-list-item.css';
 

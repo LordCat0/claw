@@ -4,7 +4,7 @@ import { Num, T, useGT, useLocale } from 'gt-react';
 import { Check, Copy, Download, GitFork, Link, Terminal } from 'lucide-preact';
 import { useMemo, useState } from 'preact/hooks';
 import { Sparklines, SparklinesLine } from 'react-sparklines';
-import type { PackageMetadata } from 'shared';
+import type { PackageMetadata } from '../../types';
 import { theme } from '../../styles/theme.css';
 import * as styles from './package-sidebar.css';
 

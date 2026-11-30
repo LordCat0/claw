@@ -30,8 +30,7 @@
     "marked-react": "^4.0.1",
     "preact": "^11.2.0",
     "preact-router": "^4.1.2",
-    "react-sparklines": "^1.7.0",
-    "shared": "1.0.0"
+    "react-sparklines": "^1.7.0"
   },
   "license": "GPL-3.0-only"
 }

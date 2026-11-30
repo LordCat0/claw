@@ -10,7 +10,7 @@ import PackageReadme from '../components/package/package-readme';
 import PackageSidebar from '../components/package/package-sidebar';
 import UserLink from '../components/user-link/user-link';
 import { env } from '../config';
-import type { PackageMetadata } from 'shared';
+import type { PackageMetadata } from '../types';
 import * as styles from './package.css';
 
 interface PackageProps {

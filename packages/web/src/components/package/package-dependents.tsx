@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Num, T, useGT } from 'gt-react';
 import { useState } from 'preact/hooks';
 import { env } from '../../config';
-import type { PackageDependentsResponse } from 'shared';
+import type { PackageDependentsResponse } from '../../types';
 import UserLink from '../user-link/user-link';
 import * as styles from '../../pages/package.css';
 

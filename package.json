@@ -5,7 +5,6 @@
   "workspaces": [
     "packages/compiler",
     "packages/cli",
-    "packages/shared",
     "packages/backend",
     "packages/vscode-ext",
     "packages/web",

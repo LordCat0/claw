@@ -1,4 +1,4 @@
-import claw from 'shared/assets/claw.svg';
+import claw from '../../assets/claw.svg';
 import * as styles from './logo.css';
 
 export default function Logo() {

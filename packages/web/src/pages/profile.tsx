@@ -3,7 +3,7 @@ import { Button } from '@base-ui/react/button';
 import { useQuery } from '@tanstack/react-query';
 import { Num, Plural, T, useGT, useLocale, Var } from 'gt-react';
 import { Package } from 'lucide-preact';
-import type { UserProfile } from 'shared';
+import type { UserProfile } from '../types';
 import Header from '../components/header/header';
 import PackageListItem from '../components/package-list-item/package-list-item';
 import { env } from '../config';

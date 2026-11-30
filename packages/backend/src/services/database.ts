@@ -8,7 +8,7 @@ import type {
   PackageVersion,
   PackageDependentsResponse,
   SearchResponse
-} from 'shared';
+} from '../types.ts';
 import type { PublishedPackage } from '../validation.ts';
 
 class DatabaseManager {

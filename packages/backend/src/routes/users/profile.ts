@@ -1,6 +1,6 @@
 import { clerkClient } from '@clerk/express';
 import { Router } from 'express';
-import type { UserProfile } from 'shared';
+import type { UserProfile } from '../../types.ts';
 import database from '../../services/database.ts';
 import { pageQuery, userId } from '../../validation.ts';
 
