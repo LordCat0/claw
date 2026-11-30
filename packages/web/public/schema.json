@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://claw.lordcat.dev/schema.json",
+  "title": "claw.json",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/project"
+    },
+    {
+      "$ref": "#/$defs/package"
+    }
+  ],
+  "$defs": {
+    "semver": {
+      "type": "string",
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-(?:0|[1-9]\\d*|\\d*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9]\\d*|\\d*[A-Za-z-][0-9A-Za-z-]*))*)?$"
+    },
+    "dependencies": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z0-9][a-z0-9_-]*$"
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "base": {
+      "type": "object",
+      "required": [
+        "name",
+        "version",
+        "type"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "$ref": "#/$defs/semver"
+        },
+        "author": {
+          "type": "string"
+        },
+        "license": {
+          "type": "string"
+        },
+        "dependencies": {
+          "$ref": "#/$defs/dependencies"
+        }
+      }
+    },
+    "project": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/base"
+        },
+        {
+          "required": [
+            "sprites"
+          ],
+          "properties": {
+            "type": {
+              "const": "project"
+            },
+            "sprites": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "required": [
+                  "script"
+                ],
+                "properties": {
+                  "costume": {
+                    "type": "string"
+                  },
+                  "script": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "output": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
+    "package": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/base"
+        },
+        {
+          "required": [
+            "main"
+          ],
+          "properties": {
+            "type": {
+              "const": "package"
+            },
+            "description": {
+              "type": "string"
+            },
+            "repository": {
+              "type": "string"
+            },
+            "homepage": {
+              "type": "string"
+            },
+            "keywords": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "main": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    }
+  }
+}
