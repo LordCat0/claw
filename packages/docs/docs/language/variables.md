@@ -1,6 +1,6 @@
 ---
 title: Variables
-slug: /variables
+slug: /language/variables
 ---
 
 To define a variable inside of a Claw script, you can use the `var` keyword:

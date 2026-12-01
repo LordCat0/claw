@@ -18,7 +18,8 @@ const sidebars: SidebarsConfig = {
       label: 'Language',
       collapsed: false,
       items: [
-        'language/variables'
+        'language/variables',
+        'language/functions'
       ]
     },
   ]
