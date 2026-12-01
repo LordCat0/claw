@@ -19,7 +19,7 @@ list NameOfYourList = ["item1", "item2", "item3", "..."]`;
 
 There can be any amount of items in the list.
 
-## Contants
+## Constants
 
 If you want a variable or list with a constant value (making it so it can't be changed) then you can add `const` keyword:
 
