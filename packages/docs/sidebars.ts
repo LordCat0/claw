@@ -19,7 +19,10 @@ const sidebars: SidebarsConfig = {
       collapsed: false,
       items: [
         'language/variables',
-        'language/functions'
+        'language/functions',
+        'language/comments',
+        'language/enums',
+        'language/structs'
       ]
     },
   ]

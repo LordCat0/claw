@@ -21,7 +21,7 @@ function* test() {
 
 In some cases, functions can be used inline as expressions. A common example of this is the `project.whenBroadcastReceived` function. It has a function in its second argument that will be run when the broadcast is received.
 ```claw
-project.whenBroadcastReceived("myBroadcast", function() {'
+project.whenBroadcastReceived("myBroadcast", function() {
   print("Broadcast received!");
 });
 
