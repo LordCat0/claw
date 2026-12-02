@@ -1,5 +1,6 @@
 import type { Config } from "@docusaurus/types";
 import type * as Preset from "@docusaurus/preset-classic";
+import { themes } from "prism-react-renderer";
 
 const config: Config = {
   title: "Claw",
@@ -24,6 +25,10 @@ const config: Config = {
   themeConfig: {
     colorMode: {
       respectPrefersColorScheme: true,
+    },
+    prism: {
+      theme: themes.vsLight,
+      darkTheme: themes.vsDark,
     },
     navbar: {
       title: "Claw Documentation",
