@@ -18,15 +18,15 @@ const sidebars: SidebarsConfig = {
       label: 'Language',
       collapsed: false,
       items: [
+        'language/comments',
         'language/variables',
         'language/functions',
-        'language/comments',
-        'language/enums',
-        'language/structs',
         'language/loops',
+        'language/structs',
+        'language/enums',
+        'language/types',
         'language/errors',
-        'language/modules',
-        'language/types'
+        'language/modules'
       ]
     },
   ]
