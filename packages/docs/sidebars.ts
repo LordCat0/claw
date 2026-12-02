@@ -22,7 +22,11 @@ const sidebars: SidebarsConfig = {
         'language/functions',
         'language/comments',
         'language/enums',
-        'language/structs'
+        'language/structs',
+        'language/loops',
+        'language/errors',
+        'language/modules',
+        'language/types'
       ]
     },
   ]
