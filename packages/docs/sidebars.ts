@@ -21,6 +21,7 @@ const sidebars: SidebarsConfig = {
         'language/comments',
         'language/variables',
         'language/functions',
+        'language/globals',
         'language/loops',
         'language/structs',
         'language/enums',
