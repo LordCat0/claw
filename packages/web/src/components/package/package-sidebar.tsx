@@ -125,7 +125,10 @@ export default function PackageSidebar(props: PackageSidebarProps) {
           <ul className={styles.collaborators}>
             {pkg.collaborators.map(user => (
               <li key={user.id}>
-                <a className={styles.collaborator} href={`/profile/${user.id}`}>
+                <a
+                  className={styles.collaborator}
+                  href={`/profile/${user.id.replace(/^user_/, '')}`}
+                >
                   <Avatar.Root className={styles.avatar} aria-hidden="true">
                     <Avatar.Image
                       className={styles.avatarImage}

@@ -53,7 +53,7 @@ export default function ProfileMenu() {
             <Menu.Separator className={styles.separator} />
             <Menu.Item
               className={styles.item}
-              render={<a href={`/profile/${user.id}`} />}
+              render={<a href={`/profile/${user.id.replace(/^user_/, '')}`} />}
             >
               <User size={16} aria-hidden="true" />
               <T>View profile</T>

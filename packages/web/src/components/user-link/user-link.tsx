@@ -27,7 +27,7 @@ export default function UserLink(props: UserLinkProps) {
   });
 
   return (
-    <a className={props.className} href={`/profile/${props.id}`}>
+    <a className={props.className} href={`/profile/${props.id.replace(/^user_/, '')}`}>
       {user?.username || user?.fullName || gt('Unknown')}
     </a>
   );

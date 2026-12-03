@@ -20,6 +20,7 @@ export default function Profile(props: ProfileProps) {
   const gt = useGT();
   const locale = useLocale();
   const id = props.id || '';
+  const userId = `user_${id}`;
   const params = new URLSearchParams((props.url || '').split('?')[1]);
   const page = Math.min(501, Math.max(1, Math.floor(Number(params.get('page'))) || 1));
   const { data: profile, isPending, isError, refetch } = useQuery({
@@ -30,7 +31,7 @@ export default function Profile(props: ProfileProps) {
         offset: String((page - 1) * pageSize)
       });
       const response = await fetch(
-        `${env.apiUrl}/users/${encodeURIComponent(id)}?${query}`,
+        `${env.apiUrl}/users/${encodeURIComponent(userId)}?${query}`,
         { signal }
       );
 
