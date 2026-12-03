@@ -19,7 +19,7 @@ export default {
         }
       })
     },
-    playSound: {
+    startSound: {
       kind: 'function',
       blockType: 'command',
       args: [10],
@@ -36,31 +36,59 @@ export default {
         }
       })
     },
-    changeSoundEffect: {
+    changePitch: {
       kind: 'function',
       blockType: 'command',
-      args: ['field', 4],
-      create: ({ fields, inputs }) => ({
+      args: [4],
+      create: ({ inputs }) => ({
         opcode: 'sound_changeeffectby',
         inputs: {
-          VALUE: inputs[1]
+          VALUE: inputs[0]
         },
         fields: {
-          EFFECT: fields[0]
+          EFFECT: ['PITCH', null]
         }
       })
     },
-    setSoundEffect: {
+    setPitch: {
       kind: 'function',
       blockType: 'command',
-      args: ['field', 4],
-      create: ({ fields, inputs }) => ({
+      args: [4],
+      create: ({ inputs }) => ({
         opcode: 'sound_seteffectto',
         inputs: {
-          VALUE: inputs[1]
+          VALUE: inputs[0]
         },
         fields: {
-          EFFECT: fields[0]
+          EFFECT: ['PITCH', null]
+        }
+      })
+    },
+    changePan: {
+      kind: 'function',
+      blockType: 'command',
+      args: [4],
+      create: ({ inputs }) => ({
+        opcode: 'sound_changeeffectby',
+        inputs: {
+          VALUE: inputs[0]
+        },
+        fields: {
+          EFFECT: ['PAN', null]
+        }
+      })
+    },
+    setPan: {
+      kind: 'function',
+      blockType: 'command',
+      args: [4],
+      create: ({ inputs }) => ({
+        opcode: 'sound_seteffectto',
+        inputs: {
+          VALUE: inputs[0]
+        },
+        fields: {
+          EFFECT: ['PAN', null]
         }
       })
     },
@@ -97,7 +125,7 @@ export default {
     }
   },
   project: {
-    stopSounds: {
+    stopAllSounds: {
       kind: 'function',
       blockType: 'command',
       args: [],

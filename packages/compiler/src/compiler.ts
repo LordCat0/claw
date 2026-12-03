@@ -942,19 +942,11 @@ class Compiler extends EventEmitter<CompilerEvents> {
           break;
         }
         case 'list': {
-          if (name.startsWith('$')) {
-            if (!scope.internal) {
-              throw new Error('Compiler lists are private.');
-            }
-
-            args.fields[index] = this.list(name);
-            break;
+          if (!scope.internal || !name.startsWith('$')) {
+            throw new Error('Expected a list binding or an internal list name.');
           }
 
-          const lists = this.stage.lists;
-          const id = Object.keys(lists).find(id => lists[id][0] === name) || uid();
-          lists[id] = lists[id] || [name, []];
-          args.fields[index] = [name, id];
+          args.fields[index] = this.list(name);
           break;
         }
         case 'broadcast': {
@@ -1371,7 +1363,8 @@ class Compiler extends EventEmitter<CompilerEvents> {
             return value;
           }
 
-          if (expression.type === NodeType.MemberExpression && expression.property === 'length') {
+          if (expression.type === NodeType.MemberExpression &&
+              (expression.property === 'length' || expression.property === 'contents')) {
             const { read } = await this.parseListTarget(expression, scope);
             return read();
           }
@@ -1739,7 +1732,9 @@ class Compiler extends EventEmitter<CompilerEvents> {
     }
 
     return {
-      read: () => this._listOperations.get(list, index, scope),
+      read: () => target.type === NodeType.MemberExpression && target.property === 'contents'
+        ? this._listOperations.contents(list)
+        : this._listOperations.get(list, index, scope),
       write: (value: ScratchInput) =>
         this._listOperations.set(list, index, value, scope)
     };
@@ -2087,7 +2082,7 @@ class Compiler extends EventEmitter<CompilerEvents> {
       fields: [],
       bodies: []
     }, this));
-    return this.append(scope, control.project.stop.create());
+    return this.append(scope, control.project.stopAll.create());
   }
 
   async parseTry (statement: TryStatement, scope: Scope) {

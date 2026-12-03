@@ -48,7 +48,7 @@ export default {
         }
       })
     },
-    setCostume: {
+    switchCostume: {
       kind: 'function',
       blockType: 'command',
       args: [10],
@@ -73,35 +73,203 @@ export default {
         opcode: 'looks_nextcostume'
       })
     },
-    changeEffect: {
+    changeColorEffect: {
       kind: 'function',
       blockType: 'command',
-      args: ['field', 4],
-      create: ({ fields, inputs }) => ({
+      args: [4],
+      create: ({ inputs }) => ({
         opcode: 'looks_changeeffectby',
         inputs: {
-          CHANGE: inputs[1]
+          CHANGE: inputs[0]
         },
         fields: {
-          EFFECT: fields[0]
+          EFFECT: ['COLOR', null]
         }
       })
     },
-    setEffect: {
+    setColorEffect: {
       kind: 'function',
       blockType: 'command',
-      args: ['field', 4],
-      create: ({ fields, inputs }) => ({
+      args: [4],
+      create: ({ inputs }) => ({
         opcode: 'looks_seteffectto',
         inputs: {
-          VALUE: inputs[1]
+          VALUE: inputs[0]
         },
         fields: {
-          EFFECT: fields[0]
+          EFFECT: ['COLOR', null]
         }
       })
     },
-    clearEffects: {
+    changeFisheyeEffect: {
+      kind: 'function',
+      blockType: 'command',
+      args: [4],
+      create: ({ inputs }) => ({
+        opcode: 'looks_changeeffectby',
+        inputs: {
+          CHANGE: inputs[0]
+        },
+        fields: {
+          EFFECT: ['FISHEYE', null]
+        }
+      })
+    },
+    setFisheyeEffect: {
+      kind: 'function',
+      blockType: 'command',
+      args: [4],
+      create: ({ inputs }) => ({
+        opcode: 'looks_seteffectto',
+        inputs: {
+          VALUE: inputs[0]
+        },
+        fields: {
+          EFFECT: ['FISHEYE', null]
+        }
+      })
+    },
+    changeWhirlEffect: {
+      kind: 'function',
+      blockType: 'command',
+      args: [4],
+      create: ({ inputs }) => ({
+        opcode: 'looks_changeeffectby',
+        inputs: {
+          CHANGE: inputs[0]
+        },
+        fields: {
+          EFFECT: ['WHIRL', null]
+        }
+      })
+    },
+    setWhirlEffect: {
+      kind: 'function',
+      blockType: 'command',
+      args: [4],
+      create: ({ inputs }) => ({
+        opcode: 'looks_seteffectto',
+        inputs: {
+          VALUE: inputs[0]
+        },
+        fields: {
+          EFFECT: ['WHIRL', null]
+        }
+      })
+    },
+    changePixelateEffect: {
+      kind: 'function',
+      blockType: 'command',
+      args: [4],
+      create: ({ inputs }) => ({
+        opcode: 'looks_changeeffectby',
+        inputs: {
+          CHANGE: inputs[0]
+        },
+        fields: {
+          EFFECT: ['PIXELATE', null]
+        }
+      })
+    },
+    setPixelateEffect: {
+      kind: 'function',
+      blockType: 'command',
+      args: [4],
+      create: ({ inputs }) => ({
+        opcode: 'looks_seteffectto',
+        inputs: {
+          VALUE: inputs[0]
+        },
+        fields: {
+          EFFECT: ['PIXELATE', null]
+        }
+      })
+    },
+    changeMosaicEffect: {
+      kind: 'function',
+      blockType: 'command',
+      args: [4],
+      create: ({ inputs }) => ({
+        opcode: 'looks_changeeffectby',
+        inputs: {
+          CHANGE: inputs[0]
+        },
+        fields: {
+          EFFECT: ['MOSAIC', null]
+        }
+      })
+    },
+    setMosaicEffect: {
+      kind: 'function',
+      blockType: 'command',
+      args: [4],
+      create: ({ inputs }) => ({
+        opcode: 'looks_seteffectto',
+        inputs: {
+          VALUE: inputs[0]
+        },
+        fields: {
+          EFFECT: ['MOSAIC', null]
+        }
+      })
+    },
+    changeBrightnessEffect: {
+      kind: 'function',
+      blockType: 'command',
+      args: [4],
+      create: ({ inputs }) => ({
+        opcode: 'looks_changeeffectby',
+        inputs: {
+          CHANGE: inputs[0]
+        },
+        fields: {
+          EFFECT: ['BRIGHTNESS', null]
+        }
+      })
+    },
+    setBrightnessEffect: {
+      kind: 'function',
+      blockType: 'command',
+      args: [4],
+      create: ({ inputs }) => ({
+        opcode: 'looks_seteffectto',
+        inputs: {
+          VALUE: inputs[0]
+        },
+        fields: {
+          EFFECT: ['BRIGHTNESS', null]
+        }
+      })
+    },
+    changeGhostEffect: {
+      kind: 'function',
+      blockType: 'command',
+      args: [4],
+      create: ({ inputs }) => ({
+        opcode: 'looks_changeeffectby',
+        inputs: {
+          CHANGE: inputs[0]
+        },
+        fields: {
+          EFFECT: ['GHOST', null]
+        }
+      })
+    },
+    setGhostEffect: {
+      kind: 'function',
+      blockType: 'command',
+      args: [4],
+      create: ({ inputs }) => ({
+        opcode: 'looks_seteffectto',
+        inputs: {
+          VALUE: inputs[0]
+        },
+        fields: {
+          EFFECT: ['GHOST', null]
+        }
+      })
+    },
+    clearGraphicEffects: {
       kind: 'function',
       blockType: 'command',
       args: [],
@@ -125,39 +293,77 @@ export default {
         opcode: 'looks_hide'
       })
     },
-    goToLayer: {
+    goToFront: {
       kind: 'function',
       blockType: 'command',
-      args: ['field'],
-      create: ({ fields }) => ({
+      args: [],
+      create: () => ({
         opcode: 'looks_gotofrontback',
         fields: {
-          FRONT_BACK: fields[0]
+          FRONT_BACK: ['front', null]
         }
       })
     },
-    moveLayers: {
+    goToBack: {
       kind: 'function',
       blockType: 'command',
-      args: ['field', 6],
-      create: ({ fields, inputs }) => ({
-        opcode: 'looks_goforwardbackwardlayers',
-        inputs: {
-          NUM: inputs[1]
-        },
+      args: [],
+      create: () => ({
+        opcode: 'looks_gotofrontback',
         fields: {
-          FORWARD_BACKWARD: fields[0]
+          FRONT_BACK: ['back', null]
         }
       })
     },
-    costume: {
+    moveLayersForward: {
+      kind: 'function',
+      blockType: 'command',
+      args: [6],
+      create: ({ inputs }) => ({
+        opcode: 'looks_goforwardbackwardlayers',
+        inputs: {
+          NUM: inputs[0]
+        },
+        fields: {
+          FORWARD_BACKWARD: ['forward', null]
+        }
+      })
+    },
+    moveLayersBackward: {
+      kind: 'function',
+      blockType: 'command',
+      args: [6],
+      create: ({ inputs }) => ({
+        opcode: 'looks_goforwardbackwardlayers',
+        inputs: {
+          NUM: inputs[0]
+        },
+        fields: {
+          FORWARD_BACKWARD: ['backward', null]
+        }
+      })
+    },
+    costumeName: {
       kind: 'function',
       blockType: 'reporter',
-      args: ['field'],
-      create: ({ fields }) => ({
+      resultType: 'string',
+      args: [],
+      create: () => ({
         opcode: 'looks_costumenumbername',
         fields: {
-          NUMBER_NAME: fields[0]
+          NUMBER_NAME: ['name', null]
+        }
+      })
+    },
+    costumeNumber: {
+      kind: 'function',
+      blockType: 'reporter',
+      resultType: 'number',
+      args: [],
+      create: () => ({
+        opcode: 'looks_costumenumbername',
+        fields: {
+          NUMBER_NAME: ['number', null]
         }
       })
     },
@@ -216,14 +422,27 @@ export default {
         opcode: 'looks_nextbackdrop'
       })
     },
-    backdrop: {
+    backdropName: {
       kind: 'function',
       blockType: 'reporter',
-      args: ['field'],
-      create: ({ fields }) => ({
+      resultType: 'string',
+      args: [],
+      create: () => ({
         opcode: 'looks_backdropnumbername',
         fields: {
-          NUMBER_NAME: fields[0]
+          NUMBER_NAME: ['name', null]
+        }
+      })
+    },
+    backdropNumber: {
+      kind: 'function',
+      blockType: 'reporter',
+      resultType: 'number',
+      args: [],
+      create: () => ({
+        opcode: 'looks_backdropnumbername',
+        fields: {
+          NUMBER_NAME: ['number', null]
         }
       })
     }

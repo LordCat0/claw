@@ -1,6 +1,8 @@
+import data from './data.ts';
 import type { Bindings } from '../../types.ts';
 
 export const internals: Bindings = {
+  ...data.internals,
   compiler: {
     kind: 'object',
     members: {
@@ -30,6 +32,8 @@ export const listMethods: Record<string, [minimum: number, maximum: number]> = {
   insert: [2, Infinity],
   remove: [1, 2],
   clear: [0, 0],
+  show: [0, 0],
+  hide: [0, 0],
   slice: [0, 2],
   concat: [0, Infinity],
   copy: [0, 0],

@@ -1,0 +1,12 @@
+list scores = [1, 2];
+scores.show();
+sprite.goToFront();
+sprite.moveLayersBackward(2);
+scores.clear();
+sprite.say(scores.contents);
+scores.hide();
+sprite.say(math.ceil(1.1));
+
+project.whenTimerExceeds(1, function() {
+  sprite.goToBack();
+});

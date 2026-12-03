@@ -61,18 +61,29 @@ export default {
         }
       })
     },
-    setDragMode: {
+    enableDragging: {
       kind: 'function',
       blockType: 'command',
-      args: ['field'],
-      create: ({ fields }) => ({
+      args: [],
+      create: () => ({
         opcode: 'sensing_setdragmode',
         fields: {
-          DRAG_MODE: fields[0]
+          DRAG_MODE: ['draggable', null]
         }
       })
     },
-    ask: {
+    disableDragging: {
+      kind: 'function',
+      blockType: 'command',
+      args: [],
+      create: () => ({
+        opcode: 'sensing_setdragmode',
+        fields: {
+          DRAG_MODE: ['not draggable', null]
+        }
+      })
+    },
+    askAndWait: {
       kind: 'function',
       blockType: 'command',
       args: [10],
@@ -97,7 +108,7 @@ export default {
         })
       }
     },
-    keyIsDown: {
+    isKeyPressed: {
       kind: 'function',
       blockType: 'reporter',
       resultType: 'boolean',
@@ -193,7 +204,7 @@ export default {
         opcode: 'sensing_resettimer'
       })
     },
-    attributeOf: {
+    propertyOf: {
       kind: 'function',
       blockType: 'reporter',
       args: ['field', 10],
@@ -207,15 +218,87 @@ export default {
         }
       })
     },
-    current: {
+    currentYear: {
       kind: 'function',
       blockType: 'reporter',
       resultType: 'number',
-      args: ['field'],
-      create: ({ fields }) => ({
+      args: [],
+      create: () => ({
         opcode: 'sensing_current',
         fields: {
-          CURRENTMENU: fields[0]
+          CURRENTMENU: ['YEAR', null]
+        }
+      })
+    },
+    currentMonth: {
+      kind: 'function',
+      blockType: 'reporter',
+      resultType: 'number',
+      args: [],
+      create: () => ({
+        opcode: 'sensing_current',
+        fields: {
+          CURRENTMENU: ['MONTH', null]
+        }
+      })
+    },
+    currentDayOfMonth: {
+      kind: 'function',
+      blockType: 'reporter',
+      resultType: 'number',
+      args: [],
+      create: () => ({
+        opcode: 'sensing_current',
+        fields: {
+          CURRENTMENU: ['DATE', null]
+        }
+      })
+    },
+    currentDayOfWeek: {
+      kind: 'function',
+      blockType: 'reporter',
+      resultType: 'number',
+      args: [],
+      create: () => ({
+        opcode: 'sensing_current',
+        fields: {
+          CURRENTMENU: ['DAYOFWEEK', null]
+        }
+      })
+    },
+    currentHour: {
+      kind: 'function',
+      blockType: 'reporter',
+      resultType: 'number',
+      args: [],
+      create: () => ({
+        opcode: 'sensing_current',
+        fields: {
+          CURRENTMENU: ['HOUR', null]
+        }
+      })
+    },
+    currentMinute: {
+      kind: 'function',
+      blockType: 'reporter',
+      resultType: 'number',
+      args: [],
+      create: () => ({
+        opcode: 'sensing_current',
+        fields: {
+          CURRENTMENU: ['MINUTE', null]
+        }
+      })
+    },
+    currentSecond: {
+      kind: 'function',
+      blockType: 'reporter',
+      resultType: 'number',
+      args: [],
+      create: () => ({
+        opcode: 'sensing_current',
+        fields: {
+          CURRENTMENU: ['SECOND', null]
         }
       })
     },

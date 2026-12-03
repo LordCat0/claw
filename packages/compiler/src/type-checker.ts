@@ -1338,8 +1338,13 @@ class TypeChecker extends EventEmitter<TypeCheckerEvents> {
     if (type.kind === 'struct') {
       return type.properties[property]?.type;
     }
-    if (type.kind === 'array' && property === 'length') {
-      return 'number';
+    if (type.kind === 'array') {
+      if (property === 'length') {
+        return 'number';
+      }
+      if (property === 'contents') {
+        return 'string';
+      }
     }
     if (type.kind === 'union') {
       const members = type.members.map(member => this.member(member, property));
@@ -1390,6 +1395,9 @@ class TypeChecker extends EventEmitter<TypeCheckerEvents> {
         return 'boolean';
       case 'join':
         return 'string';
+      case 'show':
+      case 'hide':
+        return 'void';
       case 'clear':
       case 'copy':
       case 'slice':

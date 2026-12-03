@@ -27,18 +27,213 @@ export default {
         }
       })
     },
-    calculate: {
+    abs: {
       kind: 'function',
       blockType: 'reporter',
       resultType: 'number',
-      args: ['field', 4],
-      create: ({ fields, inputs }) => ({
+      args: [4],
+      create: ({ inputs }) => ({
         opcode: 'operator_mathop',
         inputs: {
-          NUM: inputs[1]
+          NUM: inputs[0]
         },
         fields: {
-          OPERATOR: fields[0]
+          OPERATOR: ['abs', null]
+        }
+      })
+    },
+    floor: {
+      kind: 'function',
+      blockType: 'reporter',
+      resultType: 'number',
+      args: [4],
+      create: ({ inputs }) => ({
+        opcode: 'operator_mathop',
+        inputs: {
+          NUM: inputs[0]
+        },
+        fields: {
+          OPERATOR: ['floor', null]
+        }
+      })
+    },
+    ceil: {
+      kind: 'function',
+      blockType: 'reporter',
+      resultType: 'number',
+      args: [4],
+      create: ({ inputs }) => ({
+        opcode: 'operator_mathop',
+        inputs: {
+          NUM: inputs[0]
+        },
+        fields: {
+          OPERATOR: ['ceiling', null]
+        }
+      })
+    },
+    sqrt: {
+      kind: 'function',
+      blockType: 'reporter',
+      resultType: 'number',
+      args: [4],
+      create: ({ inputs }) => ({
+        opcode: 'operator_mathop',
+        inputs: {
+          NUM: inputs[0]
+        },
+        fields: {
+          OPERATOR: ['sqrt', null]
+        }
+      })
+    },
+    sin: {
+      kind: 'function',
+      blockType: 'reporter',
+      resultType: 'number',
+      args: [4],
+      create: ({ inputs }) => ({
+        opcode: 'operator_mathop',
+        inputs: {
+          NUM: inputs[0]
+        },
+        fields: {
+          OPERATOR: ['sin', null]
+        }
+      })
+    },
+    cos: {
+      kind: 'function',
+      blockType: 'reporter',
+      resultType: 'number',
+      args: [4],
+      create: ({ inputs }) => ({
+        opcode: 'operator_mathop',
+        inputs: {
+          NUM: inputs[0]
+        },
+        fields: {
+          OPERATOR: ['cos', null]
+        }
+      })
+    },
+    tan: {
+      kind: 'function',
+      blockType: 'reporter',
+      resultType: 'number',
+      args: [4],
+      create: ({ inputs }) => ({
+        opcode: 'operator_mathop',
+        inputs: {
+          NUM: inputs[0]
+        },
+        fields: {
+          OPERATOR: ['tan', null]
+        }
+      })
+    },
+    asin: {
+      kind: 'function',
+      blockType: 'reporter',
+      resultType: 'number',
+      args: [4],
+      create: ({ inputs }) => ({
+        opcode: 'operator_mathop',
+        inputs: {
+          NUM: inputs[0]
+        },
+        fields: {
+          OPERATOR: ['asin', null]
+        }
+      })
+    },
+    acos: {
+      kind: 'function',
+      blockType: 'reporter',
+      resultType: 'number',
+      args: [4],
+      create: ({ inputs }) => ({
+        opcode: 'operator_mathop',
+        inputs: {
+          NUM: inputs[0]
+        },
+        fields: {
+          OPERATOR: ['acos', null]
+        }
+      })
+    },
+    atan: {
+      kind: 'function',
+      blockType: 'reporter',
+      resultType: 'number',
+      args: [4],
+      create: ({ inputs }) => ({
+        opcode: 'operator_mathop',
+        inputs: {
+          NUM: inputs[0]
+        },
+        fields: {
+          OPERATOR: ['atan', null]
+        }
+      })
+    },
+    ln: {
+      kind: 'function',
+      blockType: 'reporter',
+      resultType: 'number',
+      args: [4],
+      create: ({ inputs }) => ({
+        opcode: 'operator_mathop',
+        inputs: {
+          NUM: inputs[0]
+        },
+        fields: {
+          OPERATOR: ['ln', null]
+        }
+      })
+    },
+    log10: {
+      kind: 'function',
+      blockType: 'reporter',
+      resultType: 'number',
+      args: [4],
+      create: ({ inputs }) => ({
+        opcode: 'operator_mathop',
+        inputs: {
+          NUM: inputs[0]
+        },
+        fields: {
+          OPERATOR: ['log', null]
+        }
+      })
+    },
+    exp: {
+      kind: 'function',
+      blockType: 'reporter',
+      resultType: 'number',
+      args: [4],
+      create: ({ inputs }) => ({
+        opcode: 'operator_mathop',
+        inputs: {
+          NUM: inputs[0]
+        },
+        fields: {
+          OPERATOR: ['e ^', null]
+        }
+      })
+    },
+    pow10: {
+      kind: 'function',
+      blockType: 'reporter',
+      resultType: 'number',
+      args: [4],
+      create: ({ inputs }) => ({
+        opcode: 'operator_mathop',
+        inputs: {
+          NUM: inputs[0]
+        },
+        fields: {
+          OPERATOR: ['10 ^', null]
         }
       })
     }

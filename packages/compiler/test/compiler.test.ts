@@ -114,6 +114,35 @@ test('accepts a typed return in a try block', async () => {
   await compiler.compile(projectFiles(source));
 });
 
+test('emits fixed dropdown values and binds list operations to their receiver', async () => {
+  const compiler = new Compiler();
+  const script = fileURLToPath(new URL('./fixtures/globals.claw', import.meta.url));
+  await compiler.compile({ Cat: { script } });
+
+  const { blocks, lists } = compiler.root;
+  const emitted = Object.values(blocks);
+  const layerOptions = emitted.filter(block => block.opcode === 'looks_gotofrontback')
+    .map(block => block.fields.FRONT_BACK[0]).sort();
+  assert.deepEqual(layerOptions, ['back', 'front']);
+  assert.deepEqual(
+    emitted.find(block => block.opcode === 'looks_goforwardbackwardlayers')?.fields.FORWARD_BACKWARD,
+    ['backward', null]
+  );
+  assert.ok(emitted.some(block =>
+    block.opcode === 'operator_mathop' && block.fields.OPERATOR[0] === 'ceiling'
+  ));
+  const event = emitted.find(block => block.opcode === 'event_whengreaterthan');
+  assert.deepEqual(event?.fields.WHENGREATERTHANMENU, ['TIMER', null]);
+  assert.equal(blocks[event.next].opcode, 'procedures_call');
+
+  const [id, [name]] = Object.entries(lists).find(([, [name]]) => name.startsWith('scores@'));
+  for (const opcode of ['data_showlist', 'data_deletealloflist', 'data_listcontents', 'data_hidelist']) {
+    assert.ok(emitted.some(block =>
+      block.opcode === opcode && block.fields.LIST[0] === name && block.fields.LIST[1] === id
+    ));
+  }
+});
+
 test('checks a try handler even when its body returns', async () => {
   const compiler = new Compiler();
   const source = fileURLToPath(new URL('./fixtures/invalid-try-handler.claw', import.meta.url));

@@ -24,7 +24,7 @@ const defaults: Record<string, ScratchInput[]> = {
 const createsList = ['slice', 'copy', 'concat', 'splice', 'remove', 'map', 'filter'];
 const returnsList = [...createsList, 'clear', 'fill', 'reverse', 'sort'];
 export const listRuntimePath = fileURLToPath(new URL('../../internal/lists.claw', import.meta.url));
-const listBlocks = data.globals.lists.members;
+const listBlocks = data.internals.lists.members;
 
 class ListOperations {
   private _compiler: Compiler;
@@ -75,6 +75,10 @@ class ListOperations {
 
   private length (list: ListBinding) {
     return this.emitBlock(list, 'length');
+  }
+
+  contents (list: ListBinding) {
+    return this.emitBlock(list, 'contents');
   }
 
   async get (list: ListBinding, index: ScratchInput | null, scope: Scope) {
@@ -206,6 +210,12 @@ class ListOperations {
       case 'clear':
         this.emitBlock(list, 'clear', [], scope);
         return asValue ? list : scope.lastBlock;
+      case 'show':
+      case 'hide':
+        if (asValue) {
+          throw new Error('This function does not return a value.');
+        }
+        return this.emitBlock(list, name, [], scope);
       case 'slice':
       case 'copy':
         if (result) {

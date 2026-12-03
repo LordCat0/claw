@@ -28,20 +28,36 @@ export default {
         next: bodies[1]
       })
     },
-    whenGreaterThan: {
+    whenLoudnessExceeds: {
       kind: 'function',
       blockType: 'hat',
-      args: ['field', 4, 'body'],
-      create: ({ fields, inputs, bodies }) => ({
+      args: [4, 'body'],
+      create: ({ inputs, bodies }) => ({
         opcode: 'event_whengreaterthan',
         inputs: {
-          VALUE: inputs[1]
+          VALUE: inputs[0]
         },
         fields: {
-          WHENGREATERTHANMENU: fields[0]
+          WHENGREATERTHANMENU: ['LOUDNESS', null]
         },
         topLevel: true,
-        next: bodies[2]
+        next: bodies[1]
+      })
+    },
+    whenTimerExceeds: {
+      kind: 'function',
+      blockType: 'hat',
+      args: [4, 'body'],
+      create: ({ inputs, bodies }) => ({
+        opcode: 'event_whengreaterthan',
+        inputs: {
+          VALUE: inputs[0]
+        },
+        fields: {
+          WHENGREATERTHANMENU: ['TIMER', null]
+        },
+        topLevel: true,
+        next: bodies[1]
       })
     },
     whenBroadcastReceived: {

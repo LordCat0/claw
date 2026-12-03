@@ -40,11 +40,11 @@ function* initialize(frameBuckets: number): void {
 
 function* fail(message: string): never {
   print(message);
-  project.stop();
+  project.stopAll();
 }
 
 function* integer(value: Scalar): number {
-  if (value != math.calculate("floor", value)) {
+  if (value != math.floor(value)) {
     fail("Expected a finite integer.");
   }
   if (value > 200000 || value < -200000) {

@@ -26,7 +26,7 @@ export default {
     }
   },
   project: {
-    stop: {
+    stopAll: {
       kind: 'function',
       blockType: 'command',
       resultType: 'never',
@@ -80,7 +80,7 @@ export default {
     }
   },
   sprite: {
-    stopOtherThreads: {
+    stopOtherScripts: {
       kind: 'function',
       blockType: 'command',
       args: [],

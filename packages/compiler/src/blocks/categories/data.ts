@@ -42,7 +42,9 @@ export default {
           })
         }
       }
-    },
+    }
+  },
+  internals: {
     lists: {
       kind: 'object',
       members: {
