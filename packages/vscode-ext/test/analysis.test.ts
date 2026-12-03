@@ -2,6 +2,26 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Analysis } from '../src/analysis.ts';
 
+test('offers thread.stop and list members', () => {
+  const source = `
+    list scores = [1, 2];
+    scores.show();
+    sprite.say(scores.contents);
+    scores.hide();
+    thread.stop();
+  `;
+  const analysis = new Analysis(source);
+  assert.deepEqual(analysis.errors, []);
+  const visible = analysis.symbolsAt(source.length);
+  assert.equal(visible.scores.members.show.kind, 'function');
+  assert.equal(visible.scores.members.contents.readOnly, true);
+  assert.equal(visible.lists, undefined);
+  assert.equal(visible.script, undefined);
+
+  const old = new Analysis('list scores = []; lists.clear(scores);');
+  assert.ok(old.errors.some(error => error.message === 'Unknown name "lists".'));
+});
+
 test('recovers from invalid syntax and reports errors in later statements', () => {
   const source = 'var before = 1;\nvar broken = ;\nvar after = missing;';
   const analysis = new Analysis(source);

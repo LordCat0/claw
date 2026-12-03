@@ -85,6 +85,11 @@ const listMembers: Symbols = {
     name: 'length',
     kind: 'variable'
   },
+  contents: {
+    name: 'contents',
+    kind: 'variable',
+    readOnly: true
+  },
   ...Object.fromEntries(Object.entries(listMethods).map(([name, [min, max]]) => {
     const count = Number.isFinite(max) ? max : min;
     const parameters = Array.from({ length: count }, (_, index) => {
@@ -97,6 +102,7 @@ const listMembers: Symbols = {
     return [name, {
       name,
       kind: 'function',
+      blockType: name === 'show' || name === 'hide' ? 'command' : undefined,
       parameters,
       arity: [min, max]
     }];
@@ -742,8 +748,8 @@ export class Analysis {
       if (!variable || !['variable', 'constant', 'import'].includes(variable.kind)) {
         this.report(`"${name}" is not a variable.`, this.syntax.expressions.get(argument));
       }
-    } else if (kind === 'list' && literal && !this.internal && String(value.value).startsWith('$')) {
-      this.report('Compiler lists are private.', this.syntax.expressions.get(argument));
+    } else if (kind === 'list' && literal && (!this.internal || !String(value.value).startsWith('$'))) {
+      this.report('Expected a list binding or an internal list name.', this.syntax.expressions.get(argument));
     } else {
       this.visitExpression(argument, scope, callee?.kind === 'function' ? 'value' : 'binding');
     }
