@@ -108,6 +108,21 @@ test('compiles the stage and sprites', async () => {
   }
 });
 
+test('accepts a typed return in a try block', async () => {
+  const compiler = new Compiler();
+  const source = fileURLToPath(new URL('./fixtures/typed-try-return.claw', import.meta.url));
+  await compiler.compile(projectFiles(source));
+});
+
+test('checks a try handler even when its body returns', async () => {
+  const compiler = new Compiler();
+  const source = fileURLToPath(new URL('./fixtures/invalid-try-handler.claw', import.meta.url));
+  await assert.rejects(
+    compiler.compile(projectFiles(source)),
+    /not assignable to type 'number'/
+  );
+});
+
 test('initializes a shared import once before its consumers', async () => {
   const compiler = new Compiler();
   const source = fileURLToPath(new URL('./fixtures/imports/entry.claw', import.meta.url));

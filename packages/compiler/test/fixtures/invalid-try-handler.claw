@@ -1,0 +1,7 @@
+function value(): number {
+  try {
+    return 1;
+  } catch {
+    var bad: number = 'x';
+  }
+}

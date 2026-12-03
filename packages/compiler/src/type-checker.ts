@@ -155,7 +155,9 @@ const enum Completion {
   Next = 1,
   Break = 2,
   Continue = 4,
-  Exit = 8
+  Exit = 8,
+  Return = 16,
+  Throw = 32
 }
 
 class TypeChecker extends EventEmitter<TypeCheckerEvents> {
@@ -1176,11 +1178,11 @@ class TypeChecker extends EventEmitter<TypeCheckerEvents> {
         if (reachable) {
           returns?.values.push(value);
         }
-        return Completion.Exit;
+        return Completion.Return;
       }
       case NodeType.ThrowStatement:
         this.checkExpression(node.value, scope, module);
-        return Completion.Exit;
+        return Completion.Throw;
       case NodeType.IfStatement: {
         this.checkExpression(node.test, scope, module);
         const truth = this.literalTruth(node.test);
@@ -1239,13 +1241,17 @@ class TypeChecker extends EventEmitter<TypeCheckerEvents> {
         if (truth === false) {
           return Completion.Next;
         }
-        const mayFinish = truth === undefined ||
-          (body & Completion.Break) ||
-          (
-            node.type === NodeType.RepeatStatement &&
-            (body & (Completion.Next | Completion.Continue))
-          );
-        return (body & Completion.Exit) | (mayFinish ? Completion.Next : 0);
+        const breaks = Boolean(body & Completion.Break);
+        const repeatFinishes = node.type === NodeType.RepeatStatement &&
+          Boolean(body & (Completion.Next | Completion.Continue));
+        const mayFinish = truth === undefined || breaks || repeatFinishes;
+        const exits = body & (Completion.Exit | Completion.Return | Completion.Throw);
+
+        if (mayFinish) {
+          return exits | Completion.Next;
+        }
+
+        return exits;
       }
       case NodeType.TryStatement: {
         const handler = this.child(scope);
@@ -1253,8 +1259,21 @@ class TypeChecker extends EventEmitter<TypeCheckerEvents> {
           handler.values[node.parameter] = 'any';
           this.hover(this.nameToken(node, module), 'any');
         }
-        return this.checkStatement(node.body, scope, module, reachable) |
-          this.checkStatements(node.handler.body, handler, module, reachable);
+        const body = this.checkStatement(node.body, scope, module, reachable);
+        const handlerCanRun = Boolean(body & (Completion.Exit | Completion.Throw));
+        const handlerCompletion = this.checkStatements(
+          node.handler.body,
+          handler,
+          module,
+          reachable && handlerCanRun
+        );
+        let completion = body & ~Completion.Throw;
+
+        if (handlerCanRun) {
+          completion |= handlerCompletion;
+        }
+
+        return completion;
       }
       case NodeType.BreakStatement:
         return Completion.Break;
