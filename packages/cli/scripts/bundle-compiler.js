@@ -19,6 +19,9 @@ await Promise.all([
   mkdir(new URL('dist/compiler/src/assets', cli), { recursive: true })
 ]);
 await Promise.all([
+  cp(new URL('src/assets', cli), new URL('dist/assets', cli), {
+    recursive: true
+  }),
   cp(
     new URL('src/internal/lists.claw', compiler),
     new URL('dist/internal/lists.claw', cli)
