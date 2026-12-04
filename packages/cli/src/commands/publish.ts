@@ -6,7 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
 import chalk from 'chalk';
 import { pack } from 'tar-stream';
-import { getRegistryURL } from '../config.ts';
+import { getBackendURL } from '../config.ts';
 import { getAccessToken } from '../util/credentials.ts';
 
 interface IgnoreRule {
@@ -78,7 +78,7 @@ async function readPackageFiles(
 }
 
 export default async function publish() {
-  const registryURL = getRegistryURL();
+  const registryURL = getBackendURL();
   const files = await readPackageFiles(await readIgnoreRules());
   files['claw.json'] = await readFile('claw.json');
 

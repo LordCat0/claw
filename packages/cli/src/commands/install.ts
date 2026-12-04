@@ -8,7 +8,7 @@ import { createGunzip } from 'node:zlib';
 import chalk from 'chalk';
 import { extract } from 'tar-stream';
 import { rcompare, satisfies } from 'semver';
-import { getRegistryURL, packageDirectory } from '../config.ts';
+import { getBackendURL, packageDirectory } from '../config.ts';
 import {
   packageNameSchema,
   packageVersionSchema,
@@ -31,7 +31,7 @@ async function resolveDependency(
   specifier: string,
   constraints: string[]
 ): Promise<LockedDependency> {
-  const registryURL = getRegistryURL();
+  const registryURL = getBackendURL();
   let requested = specifier;
 
   if (constraints.length > 1) {
@@ -206,7 +206,7 @@ export function pruneLock(
 
 async function installPackage(name: string, dependency: LockedDependency) {
   const response = await fetch(
-    `${getRegistryURL()}/packages/${encodeURIComponent(name)}`
+    `${getBackendURL()}/packages/${encodeURIComponent(name)}`
       + `/${encodeURIComponent(dependency.version)}/download`
   );
   if (!response.ok) {
