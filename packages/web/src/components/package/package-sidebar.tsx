@@ -1,11 +1,12 @@
 import { Button } from '@base-ui/react/button';
 import { Avatar } from '@base-ui/react/avatar';
 import { Num, T, useGT, useLocale } from 'gt-react';
-import { Check, Copy, Download, GitFork, Link, Terminal } from 'lucide-preact';
-import { useMemo, useState } from 'preact/hooks';
+import { Download, GitFork, Link, Terminal } from 'lucide-preact';
+import { useMemo } from 'preact/hooks';
 import { Sparklines, SparklinesLine } from 'react-sparklines';
 import type { PackageMetadata } from '../../types';
 import { theme } from '../../styles/theme.css';
+import CopyableField from '../copyable-field/copyable-field';
 import * as styles from './package-sidebar.css';
 
 interface PackageSidebarProps {
@@ -16,41 +17,23 @@ export default function PackageSidebar(props: PackageSidebarProps) {
   const gt = useGT();
   const locale = useLocale();
   const pkg = props.pkg;
-  const [copied, setCopied] = useState<boolean | null>(null);
   const command = `claw install ${pkg.name}`;
   const downloads = useMemo(
     () => pkg.downloads.daily.map(day => day.downloads),
     [pkg.downloads.daily]
   );
-  const copyCommand = async () => {
-    try {
-      await navigator.clipboard.writeText(command);
-      setCopied(true);
-    } catch {
-      setCopied(false);
-    }
-  };
+
   const getUserDisplayName = (user: PackageMetadata['collaborators'][0]) =>
     (user.username || user.fullName || gt('Unknown'));
 
   return (
     <aside className={styles.sidebar} aria-label={gt('Package details')}>
       <section className={styles.install}>
-        <h2 className={styles.label}><T>Install</T></h2>
-        <div className={styles.command}>
-          <Terminal size={16} aria-hidden="true" />
-          <code className={styles.commandText}>{command}</code>
-          <Button className={styles.copy} aria-label={gt('Copy install command')} onClick={copyCommand}>
-            {copied ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}
-          </Button>
-        </div>
-        {copied !== null && (
-          <p className={styles.copyStatus} role="status">
-            {copied ? (
-              <T>Copied to clipboard</T>
-            ) : <T>Could not copy. Select the command to copy it.</T>}
-          </p>
-        )}
+        <h2 className={styles.label}>
+          <Terminal size={17} aria-hidden="true" />
+          <T>Install</T>
+        </h2>
+        <CopyableField text={command} />
       </section>
 
       {pkg.repository && (

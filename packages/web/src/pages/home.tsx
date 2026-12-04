@@ -1,6 +1,7 @@
 import { T } from 'gt-react';
 import Header from '../components/header/header';
 import Logo from '../components/logo/logo';
+import CopyableField from '../components/copyable-field/copyable-field';
 import * as styles from './home.css';
 
 export default function Home() {
@@ -25,7 +26,7 @@ export default function Home() {
             <T>Documentation</T>
           </a>
         </div>
-        <code className={styles.command}>npm install @lordcat/claw -g</code>
+        <CopyableField text='npm install @lordcat/claw -g' />
       </main>
     </div>
   );
