@@ -293,7 +293,6 @@ export function activate (context: vscode.ExtensionContext) {
         }
 
         const word = document.getWordRangeAtPosition(position, identifier);
-        const wordStart = word ? document.offsetAt(word.start) : offset;
         if (importContext?.source) {
           const current = word ? document.getText(word) : '';
           return Object.values(analysis.importSymbols(importContext.source))
@@ -302,47 +301,41 @@ export function activate (context: vscode.ExtensionContext) {
             .map(symbol => completionItem(symbol));
         }
 
-        const previous = tokens.findLastIndex(token => token.type !== TokenType.EOF && token.end <= wordStart);
-        const memberAccess = !importContext && tokens[previous]?.type === TokenType.DOT;
         const visible = analysis.symbolsAt(offset);
-        const symbols = memberAccess ? analysis.resolve(previous - 1, visible)?.members : visible;
-        const items = (importContext ? [] : Object.values(symbols || {}))
-          .map(symbol => completionItem(symbol));
-
-        if (memberAccess) {
-          return items;
-        }
         if (!importContext) {
-          for (const keyword of Object.values(Keyword)) {
-            items.push(new vscode.CompletionItem(keyword, vscode.CompletionItemKind.Keyword));
+          const wordStart = word ? document.offsetAt(word.start) : offset;
+          const previous = tokens.findLastIndex(token =>
+            token.type !== TokenType.EOF && token.end <= wordStart
+          );
+          if (tokens[previous]?.type === TokenType.DOT) {
+            const members = analysis.resolve(previous - 1, visible)?.members;
+            return Object.values(members || {}).map(symbol => completionItem(symbol));
           }
+          return [
+            ...Object.values(visible).map(symbol => completionItem(symbol)),
+            ...Object.values(Keyword).map(keyword =>
+              new vscode.CompletionItem(keyword, vscode.CompletionItemKind.Keyword)
+            )
+          ];
         }
         if (document.uri.scheme !== 'file') {
-          return items;
+          return [];
         }
+
+        const items: vscode.CompletionItem[] = [];
         for (const source of Imports.sources(document.uri.fsPath)) {
           if (source.endsWith('/')) {
             continue;
           }
           for (const symbol of Object.values(analysis.importSymbols(source))) {
             if (Object.hasOwn(visible, symbol.name) ||
-                importContext?.names.includes(symbol.name) ||
-                (importContext?.typeOnly && !['type', 'enum'].includes(symbol.kind))) {
+                importContext.names.includes(symbol.name) ||
+                (importContext.typeOnly && !['type', 'enum'].includes(symbol.kind))) {
               continue;
             }
             const item = completionItem(symbol, `${describe(symbol)} from '${source}'`);
             item.sortText = '1';
-            const type = symbol.kind === 'type' ? ' type' : '';
-            const edit = importContext
-              ? vscode.TextEdit.replace(
-                importContext.tail,
-                ` from '${source}';`
-              )
-              : vscode.TextEdit.insert(
-                new vscode.Position(0, 0),
-                `import${type} { ${symbol.name} } from '${source}';\n`
-              );
-            item.additionalTextEdits = [edit];
+            item.additionalTextEdits = [vscode.TextEdit.replace(importContext.tail, ` from '${source}';`)];
             items.push(item);
           }
         }
