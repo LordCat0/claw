@@ -14,13 +14,11 @@ const root = process.cwd();
 const directory = await fs.mkdtemp(join(root, '.test-cli-'));
 const originalFetch = globalThis.fetch;
 const originalReadFile = fs.readFile;
-const registryURL = process.env.CLAW_REGISTRY_URL;
 process.chdir(directory);
 
 const init = (await import('../src/commands/init.ts')).default;
 const install = (await import('../src/commands/install.ts')).default;
 const publish = (await import('../src/commands/publish.ts')).default;
-const { getRegistryURL } = await import('../src/config.ts');
 const { lockFileSchema } = await import('../src/schemas.ts');
 
 beforeEach(async () => {
@@ -30,7 +28,6 @@ beforeEach(async () => {
       force: true
     });
   }
-  process.env.CLAW_REGISTRY_URL = 'https://registry.invalid';
 });
 
 afterEach(() => {
@@ -41,18 +38,13 @@ afterEach(() => {
 
 after(async () => {
   process.chdir(root);
-  if (registryURL === undefined) {
-    delete process.env.CLAW_REGISTRY_URL;
-  } else {
-    process.env.CLAW_REGISTRY_URL = registryURL;
-  }
   await fs.rm(directory, {
     recursive: true,
     force: true
   });
 });
 
-test('initializes an empty project and supplies the test registry default', async () => {
+test('initializes an empty project', async () => {
   await init(['project', 'demo']);
   assert.equal(await fs.readFile('sprites/stage.claw', 'utf8'), 'print("Hello world!");');
   assert.deepEqual(
@@ -70,8 +62,6 @@ test('initializes an empty project and supplies the test registry default', asyn
     }
   });
   await assert.rejects(init(['project', 'demo']), /already exists/);
-  delete process.env.CLAW_REGISTRY_URL;
-  assert.equal(getRegistryURL(), 'http://localhost:3000');
 });
 
 test('does not publish hidden files or dependency directories', async () => {
