@@ -19,8 +19,7 @@ export const header = style({
 
 export const homeLink = style({
   display: 'block',
-  flexShrink: 0,
-  width: 44
+  flexShrink: 0
 });
 
 export const search = style({

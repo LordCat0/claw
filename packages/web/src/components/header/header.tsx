@@ -18,7 +18,7 @@ export default function Header(props: HeaderProps) {
   return (
     <header className={styles.header}>
       <a href="/" className={styles.homeLink} aria-label={gt('Claw home')}>
-        <Logo />
+        <Logo width={44} />
       </a>
       <form
         role="search"

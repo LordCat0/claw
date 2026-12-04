@@ -1,3 +1,4 @@
+import { T } from 'gt-react';
 import Header from '../components/header/header';
 import Logo from '../components/logo/logo';
 import * as styles from './home.css';
@@ -6,10 +7,25 @@ export default function Home() {
   return (
     <div className={styles.page}>
       <Header />
-      <main className={styles.main} aria-label="Claw">
-        <div className={styles.logo}>
-          <Logo />
+      <main className={styles.main}>
+        <Logo
+          height={100}
+          showWordmark
+        />
+        <p className={styles.description}>
+          <T>
+            A programming language and package manager that compiles to Scratch projects.
+          </T>
+        </p>
+        <div className={styles.links}>
+          <a className={styles.browse} href="/search">
+            <T>Browse packages</T>
+          </a>
+          <a className={styles.link} href="/docs/">
+            <T>Documentation</T>
+          </a>
         </div>
+        <code className={styles.command}>npm install @lordcat/claw -g</code>
       </main>
     </div>
   );
