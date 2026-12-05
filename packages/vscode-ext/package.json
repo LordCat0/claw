@@ -17,9 +17,9 @@
     "vscode": "^1.146.0"
   },
   "categories": ["Programming Languages"],
-  "main": "./dist/extension.cjs",
+  "main": "./dist/extension.js",
   "scripts": {
-    "build": "esbuild extension=src/extension.ts claw=claw.svg --bundle --minify --platform=node --target=node20 --external:vscode --loader:.svg=copy --out-extension:.js=.cjs --outdir=dist",
+    "build": "esbuild extension=src/extension.ts claw=claw.svg --bundle --minify --format=esm --platform=node --target=node20 --external:vscode --loader:.svg=copy --outdir=dist && node ../compiler/scripts/bundle-metadata-worker.js dist",
     "package": "npx @vscode/vsce package --no-dependencies --out dist/claw.vsix",
     "preview": "npm run package && code --install-extension dist/claw.vsix --force",
     "typecheck": "tsc --noEmit",

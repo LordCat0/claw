@@ -16,7 +16,7 @@
     "access": "public"
   },
   "scripts": {
-    "build": "tsc && node scripts/bundle-compiler.js",
+    "build": "tsc && node scripts/bundle-compiler.js && node ../compiler/scripts/bundle-metadata-worker.js dist/compiler/src",
     "prepack": "npm run build --workspace compiler && npm run build",
     "test": "node --test test/*.test.ts"
   },

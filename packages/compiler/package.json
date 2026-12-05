@@ -28,10 +28,13 @@
   },
   "homepage": "https://github.com/LordCat0/claw#readme",
   "dependencies": {
-    "jszip": "^3.10.2"
+    "@jitl/quickjs-singlefile-mjs-release-sync": "0.32.0",
+    "jszip": "^3.10.2",
+    "quickjs-emscripten-core": "0.32.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "esbuild": "^0.28.2",
     "typescript": "^7.0.2"
   }
 }
