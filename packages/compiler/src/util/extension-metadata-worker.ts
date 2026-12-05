@@ -49,9 +49,16 @@ const setup = String.raw`
       }),
       _nativeSize: [480, 360]
     });
+    class AudioNode {
+      connect () {}
+      disconnect () {}
+    }
+    class GainNode extends AudioNode {
+      gain = stub({ value: 1 });
+    }
     class AudioContext {
       createGain () {
-        return stub({ gain: { value: 1 } });
+        return new GainNode();
       }
     }
     const runtime = stub({
@@ -98,6 +105,7 @@ const setup = String.raw`
       },
       window: globalThis,
       self: globalThis,
+      console: stub(),
       location,
       document: stub({ currentScript: { src: location.href } }),
       navigator: {
@@ -106,6 +114,20 @@ const setup = String.raw`
         maxTouchPoints: 0
       },
       AudioContext,
+      Response: class {
+        constructor (bytes) {
+          this.bytes = bytes;
+        }
+        async arrayBuffer () {
+          return this.bytes.slice().buffer;
+        }
+      },
+      WebAssembly: {
+        async instantiate () {
+          // The metadata worker does not run guest WebAssembly modules.
+          return { instance: { exports: stub({ buffer: new ArrayBuffer(65536) }) } };
+        }
+      },
       EventTarget: class {
         addEventListener () {}
         removeEventListener () {}
@@ -193,7 +215,7 @@ const setup = String.raw`
 async function evaluate (source: string, deadline: number) {
   const quickjs = await newQuickJSWASMModuleFromVariant(variant);
   const timedOut = () => Date.now() >= deadline;
-  using runtime = quickjs.newRuntime({
+  const runtime = quickjs.newRuntime({
     memoryLimitBytes: 32 * 1024 * 1024,
     maxStackSizeBytes: 512 * 1024,
     interruptHandler: timedOut

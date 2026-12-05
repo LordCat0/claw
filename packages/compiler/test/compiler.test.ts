@@ -225,6 +225,15 @@ test('reads extension metadata from a bundled module', async () => {
       if ([typeof process, typeof require, typeof fetch].some(type => type !== 'undefined')) {
         throw new Error('Unexpected host API');
       }
+      console.warn('Loading extension metadata');
+      const gain = Scratch.vm.runtime.audioEngine.audioContext.createGain();
+      Object.getPrototypeOf(Object.getPrototypeOf(gain)).connect.call(gain);
+      const response = new Response(new Uint8Array([1, 2]).subarray(1));
+      const bytes = await response.arrayBuffer();
+      const { instance } = await WebAssembly.instantiate(bytes);
+      if (bytes.byteLength !== 1 || !(instance.exports.memory.buffer instanceof ArrayBuffer)) {
+        throw new Error('Missing browser stubs');
+      }
       const blob = new Blob([new TextEncoder().encode('export const opcode = "report";')]);
       const { opcode } = await import(URL.createObjectURL(blob));
       Scratch.extensions.register({
