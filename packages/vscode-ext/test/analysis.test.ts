@@ -40,6 +40,28 @@ test('recovers from invalid syntax and reports errors in later statements', () =
   }]);
 });
 
+test('recovers after an unterminated string on either line ending', () => {
+  const broken = 'var broken = "unfinished\\';
+  for (const newline of ['\n', '\r\n']) {
+    const source = [broken, 'sprite.say(missing);'].join(newline);
+    const analysis = new Analysis(source);
+    const start = broken.indexOf('"');
+    const missing = source.indexOf('missing');
+
+    assert.deepEqual(analysis.syntax.errors, [{
+      message: 'Unterminated string',
+      start,
+      end: broken.length
+    }]);
+    assert.deepEqual(analysis.errors, [{
+      message: 'Unknown name "missing".',
+      start: missing,
+      end: missing + 'missing'.length
+    }]);
+    assert.equal(analysis.symbolsAt(source.length).broken, undefined);
+  }
+});
+
 test('resolves a shadowed name to the declaration visible at each use', () => {
   const source = 'var value = 1;\nfunction pick(value) {\n  return value;\n}\nsprite.say(value);';
   const analysis = new Analysis(source);

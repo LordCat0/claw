@@ -124,8 +124,7 @@ export class Analysis {
   private functions: Procedure[] = [];
   private reachable = true;
 
-  static async create (source: string, internal = false, file = '') {
-    const imports = new Imports(source, file);
+  static async create (source: string, internal = false, file = '', imports = new Imports(source, file)) {
     await imports.load();
     return new Analysis(source, internal, file, imports);
   }

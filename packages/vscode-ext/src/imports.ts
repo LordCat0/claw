@@ -104,10 +104,11 @@ export class Imports {
   private resolveFile (source: string, importer: string) {
     const importPath = path.resolve(path.dirname(importer), source);
     const clawPath = importPath.endsWith('.claw') ? importPath : importPath + '.claw';
-    if (!source.startsWith('tw:') && (
-      source.endsWith('.claw') || fs.statSync(clawPath, { throwIfNoEntry: false })?.isFile()
-    )) {
-      return fs.realpathSync(clawPath);
+    if (!source.startsWith('tw:')) {
+      this.files[clawPath] = true;
+      if (source.endsWith('.claw') || fs.statSync(clawPath, { throwIfNoEntry: false })?.isFile()) {
+        return fs.realpathSync(clawPath);
+      }
     }
     if (assetImport(source) || Object.hasOwn(extensions, source) || isExtensionImport(source)) {
       return;
@@ -116,12 +117,16 @@ export class Imports {
     for (let directory = path.dirname(importer);;) {
       const packageDirectory = path.join(directory, 'claw_modules', source);
       const manifestPath = path.join(packageDirectory, 'claw.json');
+      this.files[manifestPath] = true;
+      this.files[path.join(directory, 'claw-lock.json')] = true;
       if (fs.statSync(manifestPath, { throwIfNoEntry: false })?.isFile()) {
         const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
         if (typeof manifest?.main !== 'string') {
           throw new Error(`Package '${source}' has no main file.`);
         }
-        return fs.realpathSync(path.join(packageDirectory, manifest.main));
+        const main = path.join(packageDirectory, manifest.main);
+        this.files[main] = true;
+        return fs.realpathSync(main);
       }
 
       const parent = path.dirname(directory);

@@ -1,3 +1,4 @@
+import path from 'node:path';
 import * as vscode from 'vscode';
 import { Keyword, TokenType } from '../../compiler/src/types.ts';
 import { primitives } from '../../compiler/src/type-checker.ts';
@@ -127,10 +128,14 @@ function importNamesAt (document: vscode.TextDocument, offset: number) {
 export function activate (context: vscode.ExtensionContext) {
   const cache = new WeakMap<vscode.TextDocument, {
     version: number;
+    imports: Imports;
     analysis: Promise<Analysis>;
   }>();
   const validationTimers = new WeakMap<vscode.TextDocument, ReturnType<typeof setTimeout>>();
   const diagnostics = vscode.languages.createDiagnosticCollection(language);
+  const files = vscode.workspace.createFileSystemWatcher(
+    '**/{*.claw,*.js,claw-lock.json,claw_modules,claw_modules/**}'
+  );
 
   function analyze (document: vscode.TextDocument) {
     const cached = cache.get(document);
@@ -140,9 +145,12 @@ export function activate (context: vscode.ExtensionContext) {
 
     const internal = document.uri.path.endsWith('/packages/compiler/src/internal/lists.claw');
     const file = document.uri.scheme === 'file' ? document.uri.fsPath : '';
-    const analysis = Analysis.create(document.getText(), internal, file);
+    const source = document.getText();
+    const imports = new Imports(source, file);
+    const analysis = Analysis.create(source, internal, file, imports);
     cache.set(document, {
       version: document.version,
+      imports,
       analysis
     });
     return analysis;
@@ -189,6 +197,34 @@ export function activate (context: vscode.ExtensionContext) {
     diagnostics.set(document.uri, problems);
   }
 
+  function scheduleValidation (document: vscode.TextDocument) {
+    clearTimeout(validationTimers.get(document));
+    validationTimers.set(document, setTimeout(() => {
+      validationTimers.delete(document);
+      validate(document);
+    }, validationDelay));
+  }
+
+  function refreshImports (uri: vscode.Uri, includeChildren = false) {
+    if (uri.scheme !== 'file') {
+      return;
+    }
+    const file = uri.fsPath;
+    const prefix = file + path.sep;
+    Imports.invalidate(file);
+    for (const document of vscode.workspace.textDocuments) {
+      const tracked = cache.get(document)?.imports.files;
+      if (!tracked || document.uri.fsPath === file) {
+        continue;
+      }
+      if (tracked[file] ||
+          (includeChildren && Object.keys(tracked).some(dependency => dependency.startsWith(prefix)))) {
+        cache.delete(document);
+        scheduleValidation(document);
+      }
+    }
+  }
+
   function symbolAt (analysis: Analysis, offset: number) {
     const index = analysis.syntax.tokens.findIndex(token => token.start <= offset && offset < token.end);
     return analysis.resolve(index, analysis.symbolsAt(offset));
@@ -196,14 +232,14 @@ export function activate (context: vscode.ExtensionContext) {
 
   context.subscriptions.push(
     diagnostics,
+    files,
+    files.onDidCreate(uri => refreshImports(uri, true)),
+    files.onDidChange(refreshImports),
+    files.onDidDelete(uri => refreshImports(uri, true)),
     vscode.workspace.onDidOpenTextDocument(validate),
     vscode.workspace.onDidChangeTextDocument(({ document, contentChanges }) => {
       if (document.languageId === language && contentChanges.length) {
-        clearTimeout(validationTimers.get(document));
-        validationTimers.set(document, setTimeout(() => {
-          validationTimers.delete(document);
-          validate(document);
-        }, validationDelay));
+        scheduleValidation(document);
       }
     }),
     vscode.workspace.onDidCloseTextDocument(document => {
@@ -212,24 +248,7 @@ export function activate (context: vscode.ExtensionContext) {
       diagnostics.delete(document.uri);
       cache.delete(document);
     }),
-    vscode.workspace.onDidSaveTextDocument(async saved => {
-      if (saved.uri.scheme !== 'file') {
-        return;
-      }
-      const file = saved.uri.fsPath;
-      Imports.invalidate(file);
-      for (const document of vscode.workspace.textDocuments) {
-        const cached = cache.get(document);
-        if (!cached || document === saved) {
-          continue;
-        }
-        const analysis = await cached.analysis;
-        if (cache.get(document) === cached && analysis.imports.files[file]) {
-          cache.delete(document);
-          validate(document);
-        }
-      }
-    }),
+    vscode.workspace.onDidSaveTextDocument(document => refreshImports(document.uri)),
     vscode.languages.registerDocumentSemanticTokensProvider(language, {
       async provideDocumentSemanticTokens (document) {
         const analysis = await analyze(document);

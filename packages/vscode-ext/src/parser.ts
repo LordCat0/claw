@@ -21,13 +21,18 @@ export interface Problem extends Range {
   message: string;
 }
 
+const invalidString = 'INVALID_STRING' as TokenType;
+
 class SourceTokenizer extends Tokenizer {
   ignored: Range[] = [];
+  errors: Problem[] = [];
 
   readString (quote: string) {
     const { pos, line, col } = this;
+    let end: number;
     try {
       super.readString(quote);
+      end = this.pos;
       const lines = this.source.slice(pos, this.pos).split('\n');
       if (lines.length > 1) {
         this.line += lines.length - 1;
@@ -38,12 +43,26 @@ class SourceTokenizer extends Tokenizer {
         col,
         length: this.pos - pos
       });
-    } finally {
-      this.ignored.push({
+    } catch (error) {
+      if (!(error instanceof Error) || !error.message.startsWith('Unterminated string')) {
+        throw error;
+      }
+      const newline = this.source.indexOf('\n', pos);
+      this.pos = newline === -1 ? this.source.length : newline;
+      this.col = col;
+      end = this.source[this.pos - 1] === '\r' ? this.pos - 1 : this.pos;
+      this.push(invalidString, this.source.slice(pos, end));
+      this.col += this.pos - pos;
+      this.errors.push({
+        message: 'Unterminated string',
         start: pos,
-        end: this.pos
+        end
       });
     }
+    this.ignored.push({
+      start: pos,
+      end
+    });
   }
 
   readNumber () {
@@ -176,7 +195,9 @@ class EditorParser extends ASTBuilder {
       const token = previous?.line === Number(location[1]) && previous.col === Number(location[2])
         ? previous
         : this.current();
-      this.addError(error.message.slice(0, location.index), token);
+      if (token.type !== invalidString) {
+        this.addError(error.message.slice(0, location.index), token);
+      }
 
       // Keep parsing at the next statement or enclosing block boundary.
       this.pos = Math.max(this.pos, first + 1);
@@ -264,6 +285,8 @@ export function parse (source: string) {
   if (lexicalError) {
     errors.push(lexicalError);
   }
+  errors.push(...tokenizer.errors);
+  errors.sort((a, b) => a.start - b.start);
 
   return {
     program,
