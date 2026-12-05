@@ -4,7 +4,7 @@
   "displayName": "Claw",
   "description": "Language support for Claw.",
   "icon": "icon.png",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "publisher": "LordCat0",
   "license": "GPL-3.0-only",
   "type": "module",

@@ -1,6 +1,10 @@
-.gitignore
-.vscodeignore
-src/**
-test/**
-tsconfig.json
-dist/*.vsix
+**
+!LICENSE
+!README.md
+!package.json
+!icon.png
+!language-configuration.json
+!syntaxes/claw.tmLanguage.json
+!dist/claw.svg
+!dist/extension.js
+!dist/extension-metadata-worker.js
