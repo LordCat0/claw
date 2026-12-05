@@ -3,11 +3,12 @@ title: Installation
 slug: /installation
 ---
 
-Assuming you have [NodeJS](https://nodejs.org) installed, run:
+Install [Node.js](https://nodejs.org) 24 or newer. Run this command in your terminal on macOS or Linux, or in Command Prompt on Windows.
+
 ```bash
-npm install @lordcat/claw -g
+curl -fsSL https://claw.lordcat.dev/install.cjs | node
 ```
 
-This should install the claw CLI somewhere on your computer.
+The installer downloads the latest Claw release from GitHub and adds the command directory to your PATH. Open a new terminal on macOS or Linux. On Windows, sign out and back in. Run `claw --version` to check the installation.
 
-If you ever wish to uninstall it, you can always run `npm uninstall @lordcat/claw`.
+To uninstall Claw, remove its install directory and the corresponding `packages/cli/bin` entry from your PATH. The install directory is `~/.local/share/claw` on macOS and Linux and `%LOCALAPPDATA%\Claw` on Windows.

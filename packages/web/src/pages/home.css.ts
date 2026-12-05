@@ -76,3 +76,8 @@ export const command = style({
   color: theme.color.text,
   fontSize: '0.875rem'
 });
+
+export const installation = style({
+  display: 'flex',
+  alignItems: 'center'
+});

@@ -2,6 +2,8 @@ import { style } from '@vanilla-extract/css';
 import { theme } from '../../styles/theme.css';
 
 export const field = style({
+  maxWidth: '100%',
+  overflowWrap: 'anywhere',
   padding: '10px 14px',
   borderRadius: 4,
   background: theme.color.surface,

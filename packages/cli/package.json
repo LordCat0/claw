@@ -1,28 +1,22 @@
 {
   "name": "@lordcat/claw",
   "version": "1.0.0-alpha.1",
+  "private": true,
   "type": "module",
   "engines": {
     "node": ">=24"
   },
   "bin": {
-    "claw": "bin/claw.js"
-  },
-  "files": [
-    "bin",
-    "dist"
-  ],
-  "publishConfig": {
-    "access": "public"
+    "claw": "bin/claw"
   },
   "scripts": {
-    "build": "tsc && node scripts/bundle-compiler.js",
-    "prepack": "npm run build --workspace compiler && npm run build",
+    "build": "tsc && node scripts/copy-assets.js",
     "test": "node --test test/*.test.ts"
   },
   "license": "GPL-3.0-only",
   "dependencies": {
     "chalk": "^6.0.1",
+    "compiler": "^1.0.0-alpha.1",
     "meow": "^14.1.0",
     "semver": "^7.8.6",
     "tar-stream": "^3.3.0",
@@ -31,8 +25,6 @@
   "devDependencies": {
     "@types/node": "^26.6.11",
     "@types/semver": "^7.8.0",
-    "compiler": "^1.0.0-alpha.1",
-    "esbuild": "^0.28.2",
     "typescript": "^7.0.2"
   }
 }

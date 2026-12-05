@@ -2,10 +2,10 @@ import { existsSync, readFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import chalk from 'chalk';
+import Compiler from 'compiler';
 import { packageDirectory } from '../config.ts';
 import { packageSchema } from '../schemas.ts';
 import { getClawFile } from '../util/claw-file.ts';
-import Compiler from '../compiler/src/compiler.ts';
 
 const objectLen = (object: any) =>
   Object.keys(object).length;

@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+    tags: ['cli-v*']
   pull_request:
 
 permissions:
@@ -11,6 +12,7 @@ permissions:
 
 jobs:
   test:
+    if: github.event_name != 'push' || github.ref_type != 'tag'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -22,3 +24,40 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Package CLI
+        run: |
+          npm ci --workspace compiler --workspace packages/cli
+          npm run build --workspace compiler
+          npm run build --workspace packages/cli
+          npm ci --omit=dev --workspace compiler --workspace packages/cli --ignore-scripts
+          packages/cli/bin/claw --version
+          dependencies=(node_modules)
+          for package in cli compiler; do
+            if [ -d "packages/$package/node_modules" ]; then
+              dependencies+=("packages/$package/node_modules")
+            fi
+          done
+          tar -czf claw.tar.gz \
+            --exclude=.bin --exclude=.package-lock.json \
+            --exclude=node_modules/@lordcat/claw --exclude=node_modules/compiler \
+            --transform='s|^packages/compiler/|node_modules/compiler/|' \
+            "${dependencies[@]}" packages/cli/{bin,dist,package.json,LICENSE} \
+            packages/compiler/{dist,package.json,LICENSE}
+      - name: Publish CLI release
+        run: gh release create "$GITHUB_REF_NAME" claw.tar.gz --verify-tag --generate-notes --latest
+        env:
+          GH_TOKEN: ${{ github.token }}

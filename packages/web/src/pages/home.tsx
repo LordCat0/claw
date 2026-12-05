@@ -1,4 +1,5 @@
 import { T } from 'gt-react';
+import { Terminal } from 'lucide-preact';
 import Header from '../components/header/header';
 import Logo from '../components/logo/logo';
 import CopyableField from '../components/copyable-field/copyable-field';
@@ -26,7 +27,11 @@ export default function Home() {
             <T>Documentation</T>
           </a>
         </div>
-        <CopyableField text='npm install @lordcat/claw -g' />
+        <span className={styles.installation}>
+          <Terminal size={20} aria-disabled={true} />
+          <T>Installation (Requires Node.js 24 or newer)</T>
+        </span>
+        <CopyableField text='curl -fsSL https://claw.lordcat.dev/install.cjs | node' />
       </main>
     </div>
   );
