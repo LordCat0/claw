@@ -1,11 +1,11 @@
 {
-  "name": "vscode-ext",
+  "name": "clawLanguage",
   "private": true,
   "displayName": "Claw",
   "description": "Language support for Claw.",
   "icon": "icon.png",
   "version": "0.1.0",
-  "publisher": "LordCat0",
+  "publisher": "lordcat",
   "license": "GPL-3.0-only",
   "type": "module",
   "repository": {
