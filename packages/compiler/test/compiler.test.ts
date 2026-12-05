@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import JSZip from 'jszip';
 import Compiler from '../src/compiler.ts';
+import { readExtensionMetadata } from '../src/index.ts';
 import type { ScratchInput } from '../src/types.ts';
 
 const costume = fileURLToPath(new URL('./fixtures/costume.svg', import.meta.url));
@@ -216,4 +217,43 @@ test('rejects a broken custom extension', async () => {
     compiler.compile(projectFiles(source)),
     /Cannot import '.\/broken-extension\.js'.*Broken extension/
   );
+});
+
+test('reads extension metadata from a bundled module', async () => {
+  const metadata = await readExtensionMetadata(`
+    (async () => {
+      if ([typeof process, typeof require, typeof fetch].some(type => type !== 'undefined')) {
+        throw new Error('Unexpected host API');
+      }
+      console.warn('Loading extension metadata');
+      const gain = Scratch.vm.runtime.audioEngine.audioContext.createGain();
+      Object.getPrototypeOf(Object.getPrototypeOf(gain)).connect.call(gain);
+      const response = new Response(new Uint8Array([1, 2]).subarray(1));
+      const bytes = await response.arrayBuffer();
+      const { instance } = await WebAssembly.instantiate(bytes);
+      if (bytes.byteLength !== 1 || !(instance.exports.memory.buffer instanceof ArrayBuffer)) {
+        throw new Error('Missing browser stubs');
+      }
+      const blob = new Blob([new TextEncoder().encode('export const opcode = "report";')]);
+      const { opcode } = await import(URL.createObjectURL(blob));
+      Scratch.extensions.register({
+        getInfo () {
+          return {
+            id: 'bundled',
+            blocks: ['---', {
+              opcode,
+              blockType: Scratch.BlockType.REPORTER
+            }]
+          };
+        }
+      });
+    })();
+  `);
+  assert.deepEqual(metadata, [{
+    id: 'bundled',
+    blocks: ['---', {
+      opcode: 'report',
+      blockType: 'reporter'
+    }]
+  }]);
 });
