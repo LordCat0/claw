@@ -9,6 +9,7 @@ await build({
   entryPoints: [fileURLToPath(new URL('src/compiler.ts', compiler))],
   outfile: fileURLToPath(new URL('dist/compiler/src/compiler.js', cli)),
   bundle: true,
+  external: ['jszip'],
   format: 'esm',
   platform: 'node',
   target: 'node24'

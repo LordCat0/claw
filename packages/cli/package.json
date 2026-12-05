@@ -8,14 +8,22 @@
   "bin": {
     "claw": "bin/claw.js"
   },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/LordCat0/claw.git",
+    "directory": "packages/cli"
+  },
+  "homepage": "https://claw.lordcat.dev/",
   "files": [
     "bin",
     "dist"
   ],
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "tag": "alpha"
   },
   "scripts": {
+    "prebuild": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
     "build": "tsc && node scripts/bundle-compiler.js && node ../compiler/scripts/bundle-metadata-worker.js dist/compiler/src",
     "prepack": "npm run build --workspace compiler && npm run build",
     "test": "node --test test/*.test.ts"
@@ -23,6 +31,7 @@
   "license": "GPL-3.0-only",
   "dependencies": {
     "chalk": "^6.0.1",
+    "jszip": "^3.10.2",
     "meow": "^14.1.0",
     "semver": "^7.8.6",
     "tar-stream": "^3.3.0",
