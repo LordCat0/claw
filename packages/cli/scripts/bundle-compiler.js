@@ -12,7 +12,7 @@ await build({
   external: ['jszip'],
   format: 'esm',
   platform: 'node',
-  target: 'node24'
+  target: 'node22.5'
 });
 
 await Promise.all([
