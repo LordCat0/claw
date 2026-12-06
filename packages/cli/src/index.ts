@@ -10,16 +10,20 @@ import publish from './commands/publish.ts';
 import uninstall from './commands/uninstall.ts';
 
 const help = `
-    Usage
-      $ claw build
-      $ claw ci
-      $ claw init [--package]
-      $ claw install [package[@version] ...]
-      $ claw login
-      $ claw logout
-      $ claw publish
-      $ claw uninstall <package> ...
-  `;
+  Claw documentation: ${chalk.underline('https://claw.lordcat.dev/docs')}
+  Discover packages: ${chalk.underline('https://claw.lordcat.dev/')}
+  Get the VSCode extension: ${chalk.underline('https://marketplace.visualstudio.com/items?itemName=lordcat.clawLanguage')}
+
+  Usage
+    $ claw build
+    $ claw ci
+    $ claw init [--package]
+    $ claw install [package[@version] ...]
+    $ claw login
+    $ claw logout
+    $ claw publish
+    $ claw uninstall <package> ...
+`;
 
 const cli = meow({
   importMeta: import.meta,
