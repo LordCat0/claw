@@ -10,25 +10,19 @@ import { requestOAuthToken } from '../util/oauth.ts';
 function openBrowser(url: string, onError: (error: Error) => void) {
   let command = 'xdg-open';
   let args = [url];
-  let env: NodeJS.ProcessEnv | undefined;
 
   if (process.platform === 'darwin') {
     command = 'open';
   }
 
   if (process.platform === 'win32') {
-    command = 'powershell.exe';
-    args = ['-NoProfile', '-Command', 'Start-Process -FilePath $env:CLAW_LOGIN_URL'];
-    env = {
-      ...process.env,
-      CLAW_LOGIN_URL: url
-    };
+    command = 'rundll32.exe';
+    args = ['url.dll,FileProtocolHandler', url];
   }
 
   const browser = spawn(command, args, {
     detached: true,
-    stdio: 'ignore',
-    env
+    stdio: 'ignore'
   });
 
   browser.once('error', onError);
@@ -100,11 +94,15 @@ export default async function login() {
   authorizationURL.searchParams.set('code_challenge', codeChallenge);
   authorizationURL.searchParams.set('code_challenge_method', 'S256');
 
+  const url = authorizationURL.toString();
   timeout = setTimeout(() => {
     rejectLogin(new Error('Login timed out.'));
   }, 10 * 60 * 1000);
-  openBrowser(authorizationURL.toString(), rejectLogin);
-  console.log(chalk.yellow('Complete the login in your browser.'));
+  openBrowser(url, rejectLogin);
+  console.log(
+    chalk.yellow('Complete the login in your browser.') +
+    chalk.dim('\n\nIf your browser did not open automatically, open this link: ' + url)
+  );
 
   try {
     const loginCode = await code;
