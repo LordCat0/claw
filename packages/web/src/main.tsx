@@ -13,6 +13,7 @@ import Router, { Route } from 'preact-router';
 import gtConfig from '../gt.config.json';
 import { env } from './config';
 import Home from './pages/home';
+import NotFound from './pages/not-found';
 import Package from './pages/package';
 import Profile from './pages/profile';
 import Search from './pages/search';
@@ -105,6 +106,7 @@ render(
           <Route path="/search" component={Search} />
           <Route path="/package/:name" component={Package} />
           <Route path="/profile/:id" component={Profile} />
+          <Route default component={NotFound} />
         </Router>
       </QueryClientProvider>
     </ClerkProvider>

@@ -23,7 +23,7 @@ export const logo = style({
 
 export const heading = style({
   margin: 0,
-  fontSize: 'clamp(3rem, 10vw, 5rem)',
+  fontSize: '3rem',
   lineHeight: 1,
   letterSpacing: '-0.04em'
 });
