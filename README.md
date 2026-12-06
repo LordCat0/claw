@@ -4,7 +4,7 @@
     src="https://claw.lordcat.dev/images/wordmark.png"
   >
   <p>
-    <img src="https://img.shields.io/badge/latest%20version-alpha--1-orange">
+    <img src="https://img.shields.io/badge/latest%20version-alpha--4-orange">
   </p>
   <p>
     <strong>A programming language and package manager that compiles to scratch projects.</strong>

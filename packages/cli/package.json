@@ -1,6 +1,6 @@
 {
   "name": "@lordcat/claw",
-  "version": "1.0.0-alpha.3",
+  "version": "1.0.0-alpha.4",
   "type": "module",
   "engines": {
     "node": ">=22.5.0"
@@ -41,7 +41,7 @@
   "devDependencies": {
     "@types/node": "^26.6.11",
     "@types/semver": "^7.8.0",
-    "compiler": "^1.0.0-alpha.1",
+    "compiler": "^1.0.0-alpha.4",
     "esbuild": "^0.28.2",
     "typescript": "^7.0.2"
   }
