@@ -44,6 +44,12 @@
         "license": {
           "type": "string"
         },
+        "scripts": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
         "dependencies": {
           "$ref": "#/$defs/dependencies"
         }

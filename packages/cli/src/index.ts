@@ -7,6 +7,7 @@ import install from './commands/install.ts';
 import login from './commands/login.ts';
 import logout from './commands/logout.ts';
 import publish from './commands/publish.ts';
+import run from './commands/run.ts';
 import uninstall from './commands/uninstall.ts';
 
 const help = `
@@ -22,6 +23,7 @@ const help = `
     $ claw login
     $ claw logout
     $ claw publish
+    $ claw run <script>
     $ claw uninstall <package> ...
 `;
 
@@ -35,6 +37,7 @@ const cli = meow({
     'login',
     'logout',
     'publish',
+    'run',
     'uninstall'
   ],
   help,
@@ -73,6 +76,9 @@ switch (cli.command) {
     break;
   case 'publish':
     await publish();
+    break;
+  case 'run':
+    await run(args);
     break;
   case 'uninstall':
     await uninstall(args);

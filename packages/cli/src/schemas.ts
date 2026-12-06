@@ -40,6 +40,7 @@ const baseSchema = z.object({
   version: semverSchema,
   author: z.optional(z.string()),
   license: z.optional(z.string()),
+  scripts: z.optional(z.record(z.string(), z.string())),
   dependencies: z.optional(z.record(
     packageNameSchema,
     z.string()

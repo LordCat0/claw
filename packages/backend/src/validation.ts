@@ -50,6 +50,7 @@ const publishManifest = z.object({
   repository: link,
   homepage: link,
   keywords: z.array(text.trim().min(1).max(64)).max(20).default([]),
+  scripts: z.optional(z.record(z.string(), z.string())),
   dependencies: z.record(
     packageName,
     z.string().trim().min(1).max(200).refine(

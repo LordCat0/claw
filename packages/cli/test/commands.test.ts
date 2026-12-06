@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
@@ -7,6 +8,7 @@ import { Readable } from 'node:stream';
 import { buffer } from 'node:stream/consumers';
 import { pipeline } from 'node:stream/promises';
 import { after, afterEach, beforeEach, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { createGunzip, createGzip } from 'node:zlib';
 import { extract, pack } from 'tar-stream';
 
@@ -64,6 +66,29 @@ test('initializes an empty project', async () => {
     }
   });
   await assert.rejects(init([]), /already exists/);
+});
+
+test('runs a named script through the shell and reports its exit code', async () => {
+  await fs.writeFile('claw.json', JSON.stringify({
+    name: 'demo',
+    version: '1.0.0',
+    type: 'project',
+    sprites: {},
+    scripts: { myScript: 'echo running && exit 7' }
+  }));
+
+  const cli = fileURLToPath(new URL('../src/index.ts', import.meta.url));
+  const result = spawnSync(process.execPath, [cli, 'run', 'myScript'], {
+    encoding: 'utf8'
+  });
+  assert.match(result.stdout, /running/);
+  assert.equal(result.status, 7);
+
+  const missing = spawnSync(process.execPath, [cli, 'run', 'constructor'], {
+    encoding: 'utf8'
+  });
+  assert.match(missing.stderr, /Script 'constructor' not found/);
+  assert.equal(missing.status, 1);
 });
 
 test('does not publish hidden files or dependency directories', async () => {
