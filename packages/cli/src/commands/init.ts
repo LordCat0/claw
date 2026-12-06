@@ -11,11 +11,13 @@ const defaultCostume = new URL(
 );
 
 export default async function init(args: string[]) {
-  const [type = 'project', name = basename(resolve()), extra] = args;
-  if (!['project', 'package'].includes(type) || extra) {
-    throw new Error('Run claw init [project|package] [name].');
+  const isPackage = args.length === 1 && args[0] === '--package';
+  if (args.length && !isPackage) {
+    throw new Error('Run claw init [--package].');
   }
 
+  const type = isPackage ? 'package' : 'project';
+  const name = basename(resolve());
   if (type === 'package' && !packageNameSchema.safeParse(name).success) {
     throw new Error('Package names must use lowercase letters, numbers, - or _.');
   }

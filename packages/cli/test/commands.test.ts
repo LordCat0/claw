@@ -11,9 +11,11 @@ import { createGunzip, createGzip } from 'node:zlib';
 import { extract, pack } from 'tar-stream';
 
 const root = process.cwd();
-const directory = await fs.mkdtemp(join(root, '.test-cli-'));
+const fixture = await fs.mkdtemp(join(root, '.test-cli-'));
+const directory = join(fixture, 'demo');
 const originalFetch = globalThis.fetch;
 const originalReadFile = fs.readFile;
+await fs.mkdir(directory);
 process.chdir(directory);
 
 const init = (await import('../src/commands/init.ts')).default;
@@ -38,14 +40,14 @@ afterEach(() => {
 
 after(async () => {
   process.chdir(root);
-  await fs.rm(directory, {
+  await fs.rm(fixture, {
     recursive: true,
     force: true
   });
 });
 
 test('initializes an empty project', async () => {
-  await init(['project', 'demo']);
+  await init([]);
   assert.equal(await fs.readFile('sprites/stage.claw', 'utf8'), 'print("Hello world!");');
   assert.deepEqual(
     await fs.readFile('sprites/stage.svg'),
@@ -61,11 +63,11 @@ test('initializes an empty project', async () => {
       script: 'sprites/stage.claw'
     }
   });
-  await assert.rejects(init(['project', 'demo']), /already exists/);
+  await assert.rejects(init([]), /already exists/);
 });
 
 test('does not publish hidden files or dependency directories', async () => {
-  await init(['package', 'demo']);
+  await init(['--package']);
   await fs.writeFile('.env', 'SECRET=fake');
   for (const name of ['.git', 'node_modules', 'claw_modules']) {
     await fs.mkdir(name);

@@ -13,7 +13,7 @@ const help = `
     Usage
       $ claw build
       $ claw ci
-      $ claw init [project|package] [name]
+      $ claw init [--package]
       $ claw install [package[@version] ...]
       $ claw login
       $ claw logout
