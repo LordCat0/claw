@@ -13,6 +13,7 @@
   },
   "devDependencies": {
     "@preact/preset-vite": "^2.10.6",
+    "@types/prismjs": "^1.26.6",
     "@types/react-sparklines": "^1.7.5",
     "@vanilla-extract/vite-plugin": "^5.2.6",
     "gt": "^2.28.4",
@@ -30,6 +31,7 @@
     "marked-react": "^4.0.1",
     "preact": "^11.2.0",
     "preact-router": "^4.1.2",
+    "prismjs": "^1.30.0",
     "react-sparklines": "^1.7.0"
   },
   "license": "GPL-3.0-only"
