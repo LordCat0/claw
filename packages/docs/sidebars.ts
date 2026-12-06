@@ -10,6 +10,7 @@ const sidebars: SidebarsConfig = {
       items: [
         'getting-started/installation',
         'getting-started/your-first-project',
+        'getting-started/running-your-project',
         'getting-started/packages'
       ]
     },
