@@ -14,7 +14,7 @@ var hello = 1;
 To define a list inside of a Claw script, you can use the `list` keyword:
 
 ```claw
-list NameOfYourList = ["item1", "item2", "item3", "..."]`;
+list NameOfYourList = ["item1", "item2", "item3", "..."];
 ```
 
 There can be any amount of items in the list.
