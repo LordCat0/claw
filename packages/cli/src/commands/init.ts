@@ -33,6 +33,7 @@ export default async function init(args: string[]) {
 
   const manifest = type === 'project'
   ? {
+    $schema: "https://claw.lordcat.dev/schema.json",
     name,
     version: '1.0.0',
     type,
@@ -43,6 +44,7 @@ export default async function init(args: string[]) {
       }
     }
   } : {
+    $schema: "https://claw.lordcat.dev/schema.json",
     name,
     version: '1.0.0',
     type,
