@@ -10,7 +10,11 @@ const config = z.object({
   AWS_ACCESS_KEY_ID: z.string().min(1),
   AWS_SECRET_ACCESS_KEY: z.string().min(1),
   AWS_S3_BUCKET_NAME: z.string().min(1),
-  AWS_DEFAULT_REGION: z.string().min(1).default('auto')
+  AWS_DEFAULT_REGION: z.string().min(1).default('auto'),
+  DISCORD_REPORT_WEBHOOK_URL: z.preprocess(
+    value => value === '' ? undefined : value,
+    z.url({ protocol: /^https$/ }).optional()
+  )
 }).safeParse(process.env);
 
 if (!config.success) {

@@ -4,6 +4,10 @@ import database from './services/database.ts';
 import s3 from './services/s3.ts';
 import { env } from './config.ts';
 
+if (!env.DISCORD_REPORT_WEBHOOK_URL) {
+  console.warn('Package reporting is unavailable because DISCORD_REPORT_WEBHOOK_URL is unset');
+}
+
 try {
   await database.initializeDatabase();
 } catch (error) {

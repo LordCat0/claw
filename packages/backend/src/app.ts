@@ -7,6 +7,7 @@ import healthRouter from './routes/health/check.ts';
 import collectionRouter from './routes/packages/collection.ts';
 import packageDownloadRouter from './routes/packages/download.ts';
 import metadataRouter from './routes/packages/metadata.ts';
+import packageReportRouter from './routes/packages/report.ts';
 import versionRouter from './routes/packages/version.ts';
 import profileRouter from './routes/users/profile.ts';
 
@@ -33,7 +34,8 @@ app.use(
   collectionRouter,
   metadataRouter,
   versionRouter,
-  packageDownloadRouter
+  packageDownloadRouter,
+  packageReportRouter
 );
 
 app.use((_req, res) => {

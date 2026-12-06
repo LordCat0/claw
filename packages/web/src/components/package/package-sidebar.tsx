@@ -7,6 +7,7 @@ import { Sparklines, SparklinesLine } from 'react-sparklines';
 import type { PackageMetadata } from '../../types';
 import { theme } from '../../styles/theme.css';
 import CopyableField from '../copyable-field/copyable-field';
+import PackageReport from './package-report';
 import * as styles from './package-sidebar.css';
 
 interface PackageSidebarProps {
@@ -128,6 +129,7 @@ export default function PackageSidebar(props: PackageSidebarProps) {
           </ul>
         </section>
       )}
+      <PackageReport name={pkg.name} />
     </aside>
   );
 }

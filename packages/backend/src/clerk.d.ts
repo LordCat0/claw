@@ -33,5 +33,12 @@ export const clerkClient: {
       }[];
       totalCount: number;
     }>;
+    getUser(userId: string): Promise<{
+      id: string;
+      username: string | null;
+      fullName: string | null;
+      imageUrl: string;
+      createdAt: number;
+    }>;
   };
 };
