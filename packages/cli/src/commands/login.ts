@@ -10,19 +10,25 @@ import { requestOAuthToken } from '../util/oauth.ts';
 function openBrowser(url: string, onError: (error: Error) => void) {
   let command = 'xdg-open';
   let args = [url];
+  let env: NodeJS.ProcessEnv | undefined;
 
   if (process.platform === 'darwin') {
     command = 'open';
   }
 
   if (process.platform === 'win32') {
-    command = 'cmd';
-    args = ['/c', 'start', '', url];
+    command = 'powershell.exe';
+    args = ['-NoProfile', '-Command', 'Start-Process -FilePath $env:CLAW_LOGIN_URL'];
+    env = {
+      ...process.env,
+      CLAW_LOGIN_URL: url
+    };
   }
 
   const browser = spawn(command, args, {
     detached: true,
-    stdio: 'ignore'
+    stdio: 'ignore',
+    env
   });
 
   browser.once('error', onError);
