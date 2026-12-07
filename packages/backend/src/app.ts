@@ -1,5 +1,6 @@
 import express from 'express';
 import cors from 'cors';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import type { ErrorRequestHandler } from 'express';
 import { ZodError } from 'zod';
 import discoveryRouter from './routes/discovery.ts';
@@ -10,6 +11,7 @@ import metadataRouter from './routes/packages/metadata.ts';
 import packageReportRouter from './routes/packages/report.ts';
 import versionRouter from './routes/packages/version.ts';
 import profileRouter from './routes/users/profile.ts';
+import { env } from './config.ts';
 
 const app = express();
 
@@ -26,6 +28,21 @@ app.use(cors({
   methods: ['GET', 'HEAD', 'POST', 'OPTIONS'],
   allowedHeaders: ['Authorization', 'Content-Type']
 }));
+app.use(rateLimit({
+  windowMs: 60_000,
+  limit: 300,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Too many requests, please try again later' },
+  keyGenerator: req => {
+    // On railway (which we deploy to), X-Real-IP is the actual IP address.
+    if (env.isRailway) {
+      return ipKeyGenerator(req.get('X-Real-IP') || req.ip!);
+    }
+    return ipKeyGenerator(req.ip!);
+  }
+}));
+
 app.use('/health', healthRouter);
 app.use(discoveryRouter);
 app.use('/users', profileRouter);

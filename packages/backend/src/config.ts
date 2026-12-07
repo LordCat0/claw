@@ -25,4 +25,7 @@ if (!config.success) {
   process.exit(1);
 }
 
-export const env = config.data;
+export const env = {
+  isRailway: !!process.env.RAILWAY_ENVIRONMENT_NAME,
+  ...config.data
+};
