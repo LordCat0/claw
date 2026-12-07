@@ -69,13 +69,13 @@ export const identity = style({
   padding: '8px'
 });
 
-export const email = style({
-  overflow: 'hidden',
-  textOverflow: 'ellipsis',
-  whiteSpace: 'nowrap',
-  fontSize: 12,
-  color: theme.color.muted
-});
+// export const email = style({
+//   overflow: 'hidden',
+//   textOverflow: 'ellipsis',
+//   whiteSpace: 'nowrap',
+//   fontSize: 12,
+//   color: theme.color.muted
+// });
 
 export const separator = style({
   height: 1,

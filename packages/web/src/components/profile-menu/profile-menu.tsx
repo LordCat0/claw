@@ -48,7 +48,6 @@ export default function ProfileMenu() {
           <Menu.Popup className={styles.content}>
             <div className={styles.identity}>
               <span className={styles.name}>{name}</span>
-              <span className={styles.email}>{user.primaryEmailAddress?.emailAddress}</span>
             </div>
             <Menu.Separator className={styles.separator} />
             <Menu.Item
