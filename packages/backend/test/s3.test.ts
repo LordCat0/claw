@@ -21,6 +21,7 @@ test('round-trips package source through a content-addressed archive', async ({ 
   }));
   packageArchive.entry({ name: 'index.claw' }, 'var message = "Hello, 世界";');
   packageArchive.entry({ name: 'src/empty.claw' }, '');
+  packageArchive.entry({ name: 'examples/demo.js' }, 'const message = "Hello";');
   packageArchive.finalize();
   const archive = await compressed;
   const body = await s3.parsePackage(archive);

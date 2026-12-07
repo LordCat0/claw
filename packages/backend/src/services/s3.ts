@@ -110,7 +110,7 @@ class S3Manager {
     const files: string[] = [];
 
     archive.on('entry', (header, stream, next) => {
-      if (header.name === 'claw.json' || header.name.endsWith('.claw')) {
+      if (header.type === 'file') {
         files.push(header.name);
       }
 

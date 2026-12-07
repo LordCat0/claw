@@ -6,6 +6,7 @@ import { useMemo, useState } from 'preact/hooks';
 import { env } from '../../config';
 import type { PackageFilesResponse } from '../../types';
 import * as packageStyles from '../../pages/package.css';
+import HighlightedCode from '../highlighted-code/highlighted-code';
 import * as styles from './package-code.css';
 
 interface PackageCodeProps {
@@ -155,12 +156,17 @@ export default function PackageCode(props: PackageCodeProps) {
           {isFile && source === '' && (
             <p className={styles.empty}><T>This file is empty.</T></p>
           )}
-          {isFile && source !== undefined && source !== '' && (
+          {isFile && source && (
             <div className={styles.source} tabIndex={0} aria-label={gt('{path} contents', { path })}>
               <pre className={styles.lineNumbers} aria-hidden="true">
                 {lines.map((_, index) => index + 1).join('\n')}
               </pre>
-              <pre className={styles.code}><code>{source}</code></pre>
+              <pre className={styles.code}>
+                <HighlightedCode 
+                  source={source}
+                  language={path.match(/\.([^./]+)$/)?.[1]}
+                />
+              </pre>
             </div>
           )}
         </div>

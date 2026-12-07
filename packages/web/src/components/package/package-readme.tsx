@@ -2,33 +2,13 @@ import { useQuery } from '@tanstack/react-query';
 import { T, useGT } from 'gt-react';
 import Markdown, { ReactRenderer } from 'marked-react';
 import type { ReactNode } from 'preact/compat';
-import Prism from 'prismjs';
-import prismIncludeLanguages from '../../../../docs/src/theme/prism-include-languages';
 import { env } from '../../config';
+import HighlightedCode from '../highlighted-code/highlighted-code';
 import * as styles from './package-readme.css';
 
 interface PackageReadmeProps {
   name: string;
   version: string;
-}
-
-Prism.manual = true;
-prismIncludeLanguages(Prism);
-
-function renderToken(token: Prism.TokenStream, index = 0): ReactNode {
-  if (typeof token === 'string') {
-    return token;
-  }
-
-  if (Array.isArray(token)) {
-    return token.map(renderToken);
-  }
-
-  return (
-    <span key={index} className={token.type}>
-      {renderToken(token.content)}
-    </span>
-  );
 }
 
 function markdownUrl(value: string) {
@@ -51,9 +31,7 @@ const renderer = {
 
     return (
       <pre key={this.elementId}>
-        <code className="language-claw">
-          {renderToken(Prism.tokenize(snippet, Prism.languages.claw))}
-        </code>
+        <HighlightedCode source={snippet} language="claw" />
       </pre>
     );
   },
