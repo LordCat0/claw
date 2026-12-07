@@ -1,0 +1,22 @@
+var count = 0;
+while (true) {
+  if (count > 2) {
+    break;
+  }
+  count++;
+}
+for (var i = 0; i < 5; i++) {
+  if (i == 1) {
+    continue;
+  }
+  if (i == 4) {
+    break;
+  }
+  print(i);
+}
+repeat (3) {
+  if (project.isLoud()) {
+    continue;
+  }
+  print(count);
+}

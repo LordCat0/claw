@@ -1,0 +1,3 @@
+var count = 2;
+print(count++);
+print(count--);

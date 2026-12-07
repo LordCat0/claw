@@ -1,0 +1,26 @@
+function factorial(value: number): number {
+  if (value <= 1) {
+    return 1;
+  }
+  return value * factorial(value - 1);
+}
+
+function* show(value: number): void {
+  if (value < 0) {
+    return;
+  }
+  print(value);
+}
+
+function showOffset(value: number) {
+  const var offset = 2;
+  function addOffset(input: number) {
+    return input + offset;
+  }
+  show(addOffset(value));
+}
+
+const var double: (value: number) -> number = function*(value) {
+  return value * 2;
+};
+showOffset(double(factorial(4)));

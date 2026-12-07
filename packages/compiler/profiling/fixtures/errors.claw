@@ -1,0 +1,25 @@
+function fail(message: string): never {
+  throw message;
+}
+
+function readValue(): number {
+  try {
+    if (project.isLoud()) {
+      fail('too loud');
+    }
+    return 1;
+  } catch (error) {
+    print(error);
+    return 0;
+  }
+}
+
+try {
+  print(readValue());
+  throw 'caught';
+} catch {
+  print('recovered');
+}
+if (project.isLoud()) {
+  fail('uncaught');
+}

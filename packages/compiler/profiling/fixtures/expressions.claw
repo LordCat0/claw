@@ -1,0 +1,8 @@
+var number = math.random(1, 10);
+var value = project.answer;
+print(value + number);
+print(number != 3);
+print(number <= 5);
+print(number >= 5);
+print(number < 5 && (number > 2 || project.isLoud()));
+print(number > 5 ? 'high' : 'low');

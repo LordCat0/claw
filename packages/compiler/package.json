@@ -9,7 +9,8 @@
   "scripts": {
     "build": "tsc && node scripts/copy-assets.js",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-transform-types --test test/*.test.ts"
+    "test": "node --experimental-transform-types --test test/*.test.ts",
+    "profile": "node --experimental-transform-types profiling/index.js"
   },
   "repository": {
     "type": "git",
@@ -34,6 +35,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "chalk": "^5.6.2",
     "esbuild": "^0.28.2",
     "typescript": "^7.0.2"
   }

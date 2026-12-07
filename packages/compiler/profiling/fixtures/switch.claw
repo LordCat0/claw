@@ -1,0 +1,21 @@
+var value = math.random(1, 5);
+
+switch (value) {
+  case 1:
+  case 2:
+    print('first two');
+    break;
+  case 3:
+    print('three');
+  default:
+    print('three or higher');
+}
+
+switch (value) {
+  case 1:
+    print('one');
+    break;
+  default:
+    print('other');
+    break;
+}

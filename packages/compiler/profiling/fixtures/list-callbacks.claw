@@ -1,0 +1,11 @@
+list items = [1, 2, 3, 4];
+const var offset = 2;
+function* adjust(value: number, index: number, source: number[]) {
+  return value + index + source.length + offset;
+}
+
+list mapped = items.map(adjust);
+list filtered = mapped.filter(function(value, index, source) {
+  return value > 5 && index < source.length - 1;
+});
+print(filtered.join());

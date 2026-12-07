@@ -1,0 +1,10 @@
+list items;
+items = [1, 2];
+items.push(3, 4);
+print(items[0]++);
+items[1] += 5;
+items[items.length] = 6;
+print(items.at(-1));
+print(items.length++);
+items.length = 3;
+items = [items[1], items[0]];

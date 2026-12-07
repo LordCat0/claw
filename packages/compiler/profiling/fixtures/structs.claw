@@ -1,0 +1,22 @@
+struct Point {
+  x: number,
+  y: number
+}
+
+struct Player {
+  name: string,
+  position: Point
+}
+
+function move(player: Player, amount: number): Player {
+  var result: Player = player;
+  result.position.x += amount;
+  return result;
+}
+
+var name = 'player';
+var player: Player = { name, position: { x: 1, y: 2 } };
+player = move(player, 4);
+var position: Point = player.position;
+print(player.name);
+print(position.x);

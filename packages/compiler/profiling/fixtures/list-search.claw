@@ -1,0 +1,8 @@
+list items = ['one', 'two', 'two'];
+list copied = items.copy();
+list sliced = copied.slice(1, -1);
+list combined = items.concat(sliced, ['three'], 'four');
+print(combined.indexOf('two', 1));
+print(combined.lastIndexOf('two', -1));
+print(combined.includes('three', 1));
+print(combined.join(' '));

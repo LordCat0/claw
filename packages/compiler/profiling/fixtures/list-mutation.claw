@@ -1,0 +1,12 @@
+list items = [3, 1, 2];
+print(items.pop());
+print(items.shift());
+print(items.unshift(4, 5));
+print(items.insert(-1, 6, 7));
+items.fill(8, 1, -1);
+items.sort();
+items.reverse();
+list removed = items.remove(1, 2);
+list spliced = items.splice(1, 1, 9, 10);
+print(removed.join());
+print(spliced.join('|'));
