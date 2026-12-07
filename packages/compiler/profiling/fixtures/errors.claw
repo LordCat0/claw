@@ -2,10 +2,10 @@ function fail(message: string): never {
   throw message;
 }
 
-function readValue(): number {
+function readValue(shouldFail: boolean): number {
   try {
-    if (project.isLoud()) {
-      fail('too loud');
+    if (shouldFail) {
+      fail('read failed');
     }
     return 1;
   } catch (error) {
@@ -15,11 +15,10 @@ function readValue(): number {
 }
 
 try {
-  print(readValue());
+  print(readValue(false));
+  print(readValue(true));
   throw 'caught';
 } catch {
   print('recovered');
 }
-if (project.isLoud()) {
-  fail('uncaught');
-}
+fail('uncaught');

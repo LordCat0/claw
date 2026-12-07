@@ -1,8 +1,10 @@
-function stopWhenLoud() {
-  if (project.isLoud()) {
+function stopWhen(shouldStop: boolean) {
+  if (shouldStop) {
     thread.stop();
   }
 }
 
-stopWhenLoud();
+stopWhen(false);
+print('stopping');
+stopWhen(true);
 print('still running');

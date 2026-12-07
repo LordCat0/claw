@@ -1,4 +1,4 @@
-var value = math.random(1, 5);
+var value = math.round(3.1);
 
 switch (value) {
   case 1:
