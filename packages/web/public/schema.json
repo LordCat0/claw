@@ -68,6 +68,9 @@
             "type": {
               "const": "project"
             },
+            "target": {
+              "enum": ["scratch", "turbowarp"]
+            },
             "sprites": {
               "type": "object",
               "additionalProperties": {

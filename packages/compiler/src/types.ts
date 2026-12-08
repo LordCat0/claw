@@ -411,6 +411,7 @@ export interface Mutation {
   argumentids?: string;
   argumentnames?: string;
   proccode?: string;
+  return?: string;
   warp?: boolean;
 }
 
@@ -509,6 +510,7 @@ export interface FunctionBinding {
     frame: CallFrame | null;
     captures: string[];
     results: VariableBinding[];
+    returnsWithReporter: boolean;
   };
 }
 
@@ -543,6 +545,14 @@ export interface ListBinding {
 
 export type Binding = VariableBinding | FunctionBinding | ObjectBinding | ListBinding;
 export type Bindings = Record<string, Binding>;
+
+export interface Adapter {
+  procedureReturn?: {
+    opcode: string;
+    create: (value: ScratchInput) => BlockOptions;
+    reporter: (call: BlockOptions) => BlockOptions;
+  };
+}
 
 // Compiler output
 

@@ -20,6 +20,7 @@ class Scope {
   parameters: string[];
   internal: boolean;
   results: VariableBinding[];
+  returnsWithReporter: boolean;
   temporaries: {
     values: VariableBinding[];
     next: number;
@@ -39,6 +40,7 @@ class Scope {
     this.parameters = parent?.parameters || [];
     this.internal = parent?.internal || false;
     this.results = parent?.results || [];
+    this.returnsWithReporter = parent?.returnsWithReporter || false;
     this.temporaries = parent?.temporaries || {
       values: [],
       next: 0

@@ -50,6 +50,7 @@ const baseSchema = z.object({
 export const projectSchema = z.object({
   ...baseSchema.shape,
   type: z.literal('project'),
+  target: z.optional(z.enum(['scratch', 'turbowarp'])),
   sprites: z.record(z.string(), z.strictObject({
     costume: z.optional(z.string()),
     script: z.string()

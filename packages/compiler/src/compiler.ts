@@ -33,8 +33,10 @@ import {
   extensions
 } from './blocks/index.ts';
 import meta from '../package.json' with { type: 'json' };
+import turbowarp from './adapters/turbowarp.ts';
 import {
   NodeType,
+  type Adapter,
   type Statement,
   type VarDeclaration,
   type ImportStatement,
@@ -92,6 +94,11 @@ interface CompilerModule extends TypeModule {
   fileImports?: Record<string, CompilerModule>;
 }
 
+const adapters = {
+  scratch: {},
+  turbowarp
+} satisfies Record<string, Adapter>;
+
 class Compiler extends EventEmitter<CompilerEvents> {
   targets: Sprite[];
   monitors: Monitor[];
@@ -102,6 +109,7 @@ class Compiler extends EventEmitter<CompilerEvents> {
   root: Sprite;
   consoleList: string;
   builtins: Scope;
+  private _adapter: Adapter = adapters.scratch;
   private _zip: JSZip;
   private _exports: Record<string, Bindings>;
   private _compiledFiles: Record<string, 'visiting' | 'done'>;
@@ -257,7 +265,9 @@ class Compiler extends EventEmitter<CompilerEvents> {
 
   endsWithStop (scope: Scope) {
     const last = this.root.blocks[scope.lastBlock];
-    return last?.opcode === 'control_stop' && last.mutation?.hasnext === false;
+    const returnOpcode = this._adapter.procedureReturn?.opcode;
+    return (returnOpcode && last?.opcode === returnOpcode) ||
+      (last?.opcode === 'control_stop' && last.mutation?.hasnext === false);
   }
 
   number (value: number): ScratchInput {
@@ -773,7 +783,11 @@ class Compiler extends EventEmitter<CompilerEvents> {
       return [[2, this.insertBlock(block)]];
     }
 
-    if (block.opcode === 'control_delete_this_clone') {
+    let reportedValue: ScratchInput;
+    if (asValue && procedure?.returnsWithReporter) {
+      const reporter = this._adapter.procedureReturn.reporter(block);
+      reportedValue = this.capture([2, this.insertBlock(reporter)], scope);
+    } else if (block.opcode === 'control_delete_this_clone') {
       this.appendEndBlock(scope, block, this.booleanLiteral(true));
     } else if (block.opcode === 'control_stop' && block.mutation.hasnext === false) {
       this.appendEndBlock(scope, block);
@@ -786,7 +800,10 @@ class Compiler extends EventEmitter<CompilerEvents> {
       const status = frame.canStop || frame.canThrow
         ? this.capture(this.read(frame.exitStatus(frameIndex)), scope)
         : null;
-      const resultCount = Math.max(asValue ? procedure.results.length : 0, Number(frame.canThrow));
+      const resultCount = Math.max(
+        asValue && !reportedValue
+          ? procedure.results.length : 0, Number(frame.canThrow)
+      );
       const results = Array.from({ length: resultCount }, (_, index) =>
         this.capture(frame.readResult(frameIndex, index), scope)
       );
@@ -812,7 +829,13 @@ class Compiler extends EventEmitter<CompilerEvents> {
         this.attachSubstack(branch, 'SUBSTACK', failure);
       }
 
-      return asValue ? results : [scope.lastBlock];
+      if (!reportedValue) {
+        return asValue ? results : [scope.lastBlock];
+      }
+    }
+
+    if (reportedValue) {
+      return [reportedValue];
     }
 
     if (definition.shared && asValue) {
@@ -1829,6 +1852,13 @@ class Compiler extends EventEmitter<CompilerEvents> {
         const values = statement.value
           ? await this.parseValues(statement.value, scope)
           : [[1, [10, '']]] as ScratchInput[];
+        if (scope.returnsWithReporter && !scope.inTry) {
+          return this.append(
+            scope, 
+            this._adapter.procedureReturn.create(values[0])
+          );
+        }
+
         const resultCount = Math.min(values.length, scope.results.length);
         for (let index = 0; index < resultCount; index++) {
           this.write(scope.results[index], values[index], scope);
@@ -2112,12 +2142,17 @@ class Compiler extends EventEmitter<CompilerEvents> {
 
     const frameIndex = await frame.allocate(scope);
     const captures = scope.parameters.map(name => {
-      return this.reporter('argument_reporter_string_number', {}, { VALUE: [name, null] });
+      return this.reporter(
+        'argument_reporter_string_number',
+        {},
+        { VALUE: [name, null] }
+      );
     });
     this.append(scope, call([frameIndex, ...captures]));
 
     const status = this.capture(this.read(frame.exitStatus(frameIndex)), scope);
-    const value = statement.parameter ? this.capture(frame.readResult(frameIndex), scope) : null;
+    const value = statement.parameter
+      ? this.capture(frame.readResult(frameIndex), scope) : null;
     await frame.release(scope, frameIndex);
 
     this.appendEndBlock(
@@ -2125,9 +2160,18 @@ class Compiler extends EventEmitter<CompilerEvents> {
     );
 
     if (scope.isFunction) {
+      const canUseProcedureReturn = (
+        scope.returnsWithReporter &&
+        !scope.inTry &&
+        scope.results.length
+      );
+
+      const block = canUseProcedureReturn
+        ? this._adapter.procedureReturn.create(this.read(scope.results[0]))
+        : control.thread.stop.create();
       this.appendEndBlock(
         scope,
-        control.thread.stop.create(),
+        block,
         this.equals(status, this.number(ProcedureExit.Return)),
         ProcedureExit.Return
       );
@@ -2229,6 +2273,11 @@ class Compiler extends EventEmitter<CompilerEvents> {
       create: (args, compiler) => create(args, compiler),
       compile: async () => {
         const functionScope = scope.createChild(true);
+        functionScope.returnsWithReporter = (
+          !!this._adapter.procedureReturn &&
+          !binding.shared &&
+          !resultType
+        );
         const handlesExit = !scope.internal;
         const canStop = this._usesThread && handlesExit;
         const canThrow = this._usesThrow && handlesExit;
@@ -2285,16 +2334,25 @@ class Compiler extends EventEmitter<CompilerEvents> {
         binding.procedure = {
           frame: functionScope.frame,
           captures,
-          results: functionScope.results
+          results: functionScope.results,
+          returnsWithReporter: functionScope.returnsWithReporter
         };
         create = ({ inputs }) => call(inputs);
 
         if (functionScope.frame?.canStop || functionScope.frame?.canThrow) {
-          this.write(functionScope.frame.exitStatus(), this.number(ProcedureExit.None), functionScope);
+          this.write(
+            functionScope.frame.exitStatus(),
+            this.number(ProcedureExit.None),
+            functionScope
+          );
         }
 
-        if (functionScope.frame && !resultType) {
-          this.write(functionScope.frame.result, [1, [10, '']], functionScope);
+        if (functionScope.frame && !resultType && !functionScope.returnsWithReporter) {
+          this.write(
+            functionScope.frame.result,
+            [1, [10, '']],
+            functionScope
+          );
         }
 
         await this.parseStatements(expression.body.body, functionScope);
@@ -2517,6 +2575,13 @@ class Compiler extends EventEmitter<CompilerEvents> {
           } else if (asset || isBuiltinExtension) {
             continue;
           } else if (isExtensionImport(source)) {
+            if (this._adapter === adapters.scratch) {
+              console.warn(
+                'Warning: loading a custom extension when target is set to Scratch.' +
+                  ' Fix this by setting the "target" field in your claw.json file to TurboWarp, or a fork of it.'
+              );
+            }
+
             module.extensionImports ||= Object.create(null);
             if (statement.typeOnly) {
               module.extensionImports[source] ||= null;
@@ -2752,10 +2817,18 @@ class Compiler extends EventEmitter<CompilerEvents> {
     this.pruneBlocks();
   }
 
-  async compile (sprites: Record<string, {
-    costume?: string;
-    script: string;
-  }>) {
+  async compile (
+    sprites: Record<string, {
+      costume?: string;
+      script: string;
+    }>,
+    target: keyof typeof adapters = 'scratch'
+  ) {
+    if (!Object.hasOwn(adapters, target)) {
+      throw new Error('Unsupported target: ' + target);
+    }
+    this._adapter = adapters[target];
+
     const entries = Object.entries(sprites).map(([name, files]) => ({
       name,
       costume: files.costume,

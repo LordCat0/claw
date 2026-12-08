@@ -57,7 +57,7 @@ export default async function build () {
       `Its main file '${result.data.main}' does not exist.`
     );
   });
-  await compiler.compile(clawFile.sprites);
+  await compiler.compile(clawFile.sprites, clawFile.target);
 
   const archive = await compiler.generateZip('nodebuffer');
   await writeFile(output, archive);
@@ -71,6 +71,11 @@ export default async function build () {
     objectLen(compiler.extensionURLs);
 
   const elapsed = Date.now() - start;
-  console.log(`Built ${chalk.greenBright(totalSprites)} sprite(s), ${chalk.greenBright(totalBlocks)} blocks, ${chalk.greenBright(totalExtensions)} extensions in ${chalk.yellowBright(elapsed + 'ms')}`);
+  console.log(
+    `Built ${chalk.greenBright(totalSprites)} sprite(s), ` + 
+    `${chalk.greenBright(totalBlocks)} blocks, ` +
+    `${chalk.greenBright(totalExtensions)} extensions ` +
+    `in ${chalk.yellowBright(elapsed + 'ms')}`
+  );
   console.log(`Project saved to ${chalk.underline(resolve(output))}`);
 }
