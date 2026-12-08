@@ -37,6 +37,7 @@ export default async function init(args: string[]) {
     name,
     version: '1.0.0',
     type,
+    target: 'scratch',
     sprites: {
       Stage: {
         costume,
