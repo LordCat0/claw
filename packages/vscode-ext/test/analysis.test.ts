@@ -1,6 +1,63 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Analysis } from '../src/analysis.ts';
+import { Imports } from '../src/imports.ts';
+import { fileURLToPath } from 'node:url';
+
+const testFile = fileURLToPath(new URL('example.test.claw', import.meta.url));
+
+test('offers testing imports and named helpers in test files', async () => {
+  const source = `
+    import { assert, assertEqual, fail } from "claw:test";
+    assert("check", true);
+    assertEqual("addition", 2 + 2, 4);
+  `;
+  const analysis = await Analysis.create(source, false, testFile);
+  assert.deepEqual(analysis.syntax.errors, []);
+  assert.deepEqual(analysis.errors, []);
+  assert.ok(Imports.sources(testFile).includes('claw:test'));
+  const helpers = analysis.importSymbols('claw:test');
+  assert.deepEqual(Object.keys(helpers), ['assert', 'assertEqual', 'fail']);
+  const visible = analysis.symbolsAt(source.length);
+  assert.equal(visible.assert.kind, 'function');
+  assert.equal(visible.assertEqual.args.length, 3);
+  assert.equal(visible.fail.args.length, 1);
+
+  const empty = await Analysis.create('', false, testFile);
+  assert.deepEqual(Object.keys(empty.importSymbols('claw:test')), Object.keys(helpers));
+});
+
+test('offers testing namespace members and checks their arguments', async () => {
+  const source = `
+    import check from "claw:test";
+    check.assert("check", true);
+    check.assertEqual("equal", 1, 1);
+    check.fail("failure");
+  `;
+  const analysis = await Analysis.create(source, false, testFile);
+  assert.deepEqual(analysis.errors, []);
+  const check = analysis.symbolsAt(source.length).check;
+  assert.equal(check.kind, 'object');
+  assert.equal(check.members.assert.kind, 'function');
+  assert.equal(check.members.assertEqual.args.length, 3);
+
+  const invalid = await Analysis.create(`
+    import { assert, missing } from "claw:test";
+    assert("check");
+  `, false, testFile);
+  assert.ok(invalid.errors.some(error => /not exported from 'claw:test'/.test(error.message)));
+  assert.ok(invalid.errors.some(error => /expects 2 arguments/.test(error.message)));
+});
+
+test('rejects testing imports and hides helpers in ordinary files', async () => {
+  const file = testFile.replace('.test.claw', '.claw');
+  const analysis = await Analysis.create(
+    'import { assert } from "claw:test";', false, file
+  );
+  assert.ok(analysis.errors.some(error => /only available in test files/.test(error.message)));
+  assert.equal(Imports.sources(file).includes('claw:test'), false);
+  assert.deepEqual(Object.keys(analysis.importSymbols('claw:test')), []);
+});
 
 test('offers thread.stop and list members', () => {
   const source = `

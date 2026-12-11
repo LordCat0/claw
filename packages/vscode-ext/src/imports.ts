@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { extensions } from '../../compiler/src/blocks/index.ts';
+import testing from '../../compiler/src/blocks/testing.ts';
 import type { TypeModule } from '../../compiler/src/type-checker.ts';
 import { NodeType } from '../../compiler/src/types.ts';
 import { assetImport } from '../../compiler/src/util/asset-import.ts';
@@ -25,10 +26,19 @@ export class Imports {
   }
 
   private add (source: string, file: string): Module {
-    const module = {
+    const module: Module = {
       file,
       ...parse(source)
     };
+    if (file.endsWith('.test.claw')) {
+      module.extensionImports = {
+        'claw:test': {
+          bindings: testing,
+          ids: [],
+          url: ''
+        }
+      };
+    }
     this.modules[file] = module;
     this.files[file] = true;
     return module;
@@ -53,6 +63,9 @@ export class Imports {
 
   static sources (importer: string, prefix = '') {
     const sources = Object.keys(extensions);
+    if (importer.endsWith('.test.claw')) {
+      sources.push('claw:test');
+    }
     if (!importer) {
       return sources;
     }
@@ -102,6 +115,13 @@ export class Imports {
   }
 
   private resolveFile (source: string, importer: string) {
+    if (source === 'claw:test') {
+      if (!importer.endsWith('.test.claw')) {
+        throw new Error('claw:test is only available in test files.');
+      }
+      return;
+    }
+
     const importPath = path.resolve(path.dirname(importer), source);
     const clawPath = importPath.endsWith('.claw') ? importPath : importPath + '.claw';
     if (!source.startsWith('tw:')) {
