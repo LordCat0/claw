@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
-import { mkdir, rm } from 'node:fs/promises';
+import { mkdir, readFile, realpath, rm, symlink } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -10,7 +10,9 @@ import { extract } from 'tar-stream';
 import { rcompare, satisfies } from 'semver';
 import { getBackendURL, packageDirectory } from '../config.ts';
 import {
+  isLocalDependency,
   packageNameSchema,
+  packageSchema,
   packageVersionSchema,
   packageVersionsSchema
 } from '../schemas.ts';
@@ -96,6 +98,18 @@ async function resolveLock(
     const direct = Object.hasOwn(dependencies, name)
       ? dependencies[name]
       : undefined;
+    if (direct && isLocalDependency(direct)) {
+      const manifest = packageSchema.parse(JSON.parse(await readFile(
+        join(direct.replace(/^file:/, ''), 'claw.json'), 'utf8'
+      )));
+      resolved[name] = {
+        specifier: direct,
+        version: manifest.version,
+        license: manifest.license || ''
+      };
+      return;
+    }
+
     const constraints = [
       direct,
       ...Object.values(reachable.dependencies).map(dependency => {
@@ -205,6 +219,22 @@ export function pruneLock(
 }
 
 async function installPackage(name: string, dependency: LockedDependency) {
+  const directory = join(packageDirectory, name);
+  if (isLocalDependency(dependency.specifier)) {
+    const path = await realpath(dependency.specifier.replace(/^file:/, ''));
+    if (path === directory || path.startsWith(directory + sep)) {
+      throw new Error('A local package cannot link to its install directory.');
+    }
+
+    await mkdir(packageDirectory, { recursive: true });
+    await rm(directory, {
+      recursive: true,
+      force: true
+    });
+    await symlink(path, directory, 'junction');
+    return;
+  }
+
   const response = await fetch(
     `${getBackendURL()}/packages/${encodeURIComponent(name)}`
       + `/${encodeURIComponent(dependency.version)}/download`
@@ -223,7 +253,6 @@ async function installPackage(name: string, dependency: LockedDependency) {
     throw new Error(`Integrity check failed for package ${name}.`);
   }
 
-  const directory = join(packageDirectory, name);
   await rm(directory, {
     recursive: true,
     force: true

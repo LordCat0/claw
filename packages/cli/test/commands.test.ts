@@ -144,6 +144,54 @@ test('rejects lock entries that could delete files outside claw_modules', () => 
   }).success, false);
 });
 
+test('links local dependency paths without downloading them', async () => {
+  await init([]);
+  const local = join(fixture, 'utils');
+  const child = join(local, 'claw_modules', 'child');
+  await fs.mkdir(child, { recursive: true });
+  const packageManifest = JSON.stringify({
+    name: 'utils',
+    version: '1.0.0',
+    type: 'package',
+    main: 'index.claw'
+  });
+  await fs.writeFile(join(local, 'claw.json'), packageManifest);
+  await fs.writeFile(join(child, 'claw.json'), packageManifest);
+  const source = "var value = 'local'; export value;";
+  await fs.writeFile(join(child, 'index.claw'), source);
+  await fs.writeFile(join(local, 'index.claw'),
+    "import { value } from 'child'; export value;");
+  await fs.writeFile('sprites/stage.claw',
+    "import { value } from 'utils'; print(value);");
+  const manifest = JSON.parse(await fs.readFile('claw.json', 'utf8'));
+  globalThis.fetch = async () => {
+    throw new Error('Local dependencies must not use the registry.');
+  };
+  const build = (await import('../src/commands/build.ts')).default;
+  const ci = (await import('../src/commands/ci.ts')).default;
+
+  for (const path of ['../utils', './../utils', local, 'file:../utils']) {
+    manifest.dependencies = { utils: path };
+    await fs.writeFile('claw.json', JSON.stringify(manifest));
+    await install([]);
+    assert.equal(await fs.realpath('claw_modules/utils'), local);
+    const lock = JSON.parse(await fs.readFile('claw-lock.json', 'utf8'));
+    assert.equal(lock.dependencies.utils.specifier, path);
+    assert.equal(lockFileSchema.safeParse(lock).success, true);
+    lock.dependencies.utils.specifier = '1.0.0';
+    assert.equal(lockFileSchema.safeParse(lock).success, false);
+    await ci();
+    assert.equal(await fs.realpath('claw_modules/utils'), local);
+    await build();
+    assert.ok((await fs.stat('project.sb3')).size > 0);
+  }
+
+  const uninstall = (await import('../src/commands/uninstall.ts')).default;
+  await uninstall(['utils']);
+  assert.deepEqual(await fs.readdir('claw_modules'), []);
+  assert.equal(await fs.readFile(join(child, 'index.claw'), 'utf8'), source);
+});
+
 test('resolves shared dependencies across ranges and removes unused versions', async () => {
   const packages: Record<string, Record<string, {
     dependencies: Record<string, string>;

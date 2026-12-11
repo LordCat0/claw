@@ -1,5 +1,9 @@
 import z from 'zod';
 import { valid } from 'semver';
+import { isAbsolute } from 'node:path';
+
+export const isLocalDependency = (value = '') =>
+  isAbsolute(value) || value.startsWith('.') || value.startsWith('file:');
 
 const semverSchema = z.string().refine(
   (value) => valid(value) === value.split('+')[0],
@@ -13,8 +17,11 @@ const lockedDependencySchema = z.object({
   version: semverSchema,
   license: z.string(),
   dependencies: z.optional(z.record(packageNameSchema, z.string())),
-  integrity: z.string().regex(/^sha512-[A-Za-z0-9+/]+={0,2}$/)
-});
+  integrity: z.optional(z.string().regex(/^sha512-[A-Za-z0-9+/]+={0,2}$/))
+}).refine(dependency => (
+  isLocalDependency(dependency.specifier) || 
+    typeof dependency.integrity !== 'undefined'
+));
 
 export const lockFileSchema = z.object({
   lockfileVersion: z.literal(1),
