@@ -28,6 +28,7 @@ import ListOperations, { listRuntimePath } from './blocks/categories/lists.ts';
 import { internals } from './blocks/categories/list-bindings.ts';
 import control from './blocks/categories/control.ts';
 import data from './blocks/categories/data.ts';
+import testing from './blocks/testing.ts';
 import {
   globals,
   extensions
@@ -128,6 +129,7 @@ class Compiler extends EventEmitter<CompilerEvents> {
   private _lists: Record<string, [string, string]>;
   private _frameSizes: number[];
   private _listOperations: ListOperations;
+  private _testing = false;
 
   constructor () {
     super();
@@ -2107,7 +2109,8 @@ class Compiler extends EventEmitter<CompilerEvents> {
       return this.append(scope, control.thread.stop.create());
     }
 
-    this.append(scope, data.globals.print.create({
+    const report = this._testing ? testing.fail : data.globals.print;
+    this.append(scope, report.create({
       inputs: [value],
       fields: [],
       bodies: []
@@ -2559,6 +2562,22 @@ class Compiler extends EventEmitter<CompilerEvents> {
 
         const { source } = statement;
         try {
+          if (source === 'claw:test') {
+            if (!this._testing || !module.file.endsWith('.test.claw')) {
+              throw new Error(
+                'claw:test is only available in test files during claw test.'
+              );
+            }
+
+            module.extensionImports ||= Object.create(null);
+            module.extensionImports[source] = {
+              bindings: testing,
+              ids: [],
+              url: ''
+            };
+            continue;
+          }
+
           const explicitClawFile = source.endsWith('.claw');
           const file = path.resolve(
             path.dirname(module.file),
@@ -2822,12 +2841,14 @@ class Compiler extends EventEmitter<CompilerEvents> {
       costume?: string;
       script: string;
     }>,
-    target: keyof typeof adapters = 'scratch'
+    target: keyof typeof adapters = 'scratch',
+    testing = false
   ) {
     if (!Object.hasOwn(adapters, target)) {
       throw new Error('Unsupported target: ' + target);
     }
     this._adapter = adapters[target];
+    this._testing = testing;
 
     const entries = Object.entries(sprites).map(([name, files]) => ({
       name,
