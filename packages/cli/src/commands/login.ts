@@ -1,33 +1,11 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { spawn } from 'node:child_process';
 import chalk from 'chalk';
 import { getClerkOAuthConfig } from '../config.ts';
 import { writeCredential } from '../util/credentials.ts';
 import { requestOAuthToken } from '../util/oauth.ts';
-
-function openBrowser(url: string, onError: (error: Error) => void) {
-  let command = 'xdg-open';
-  let args = [url];
-
-  if (process.platform === 'darwin') {
-    command = 'open';
-  }
-
-  if (process.platform === 'win32') {
-    command = 'rundll32.exe';
-    args = ['url.dll,FileProtocolHandler', url];
-  }
-
-  const browser = spawn(command, args, {
-    detached: true,
-    stdio: 'ignore'
-  });
-
-  browser.once('error', onError);
-  browser.unref();
-}
+import { openBrowser } from '../util/open-browser.ts';
 
 export default async function login() {
   const clerkOAuth = await getClerkOAuthConfig();

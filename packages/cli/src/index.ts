@@ -2,6 +2,7 @@ import meow from 'meow';
 import chalk from 'chalk';
 import build from './commands/build.ts';
 import ci from './commands/ci.ts';
+import dev from './commands/dev.ts';
 import init from './commands/init.ts';
 import install from './commands/install.ts';
 import login from './commands/login.ts';
@@ -19,6 +20,7 @@ const help = `
   Usage
     $ claw build
     $ claw ci
+    $ claw dev [--port=1000] [--no-open]
     $ claw init [--package]
     $ claw install [package[@version] ...]
     $ claw login
@@ -34,6 +36,7 @@ const cli = meow({
   commands: [
     'build',
     'ci',
+    'dev',
     'init',
     'install',
     'login',
@@ -64,6 +67,9 @@ switch (cli.command) {
     break;
   case 'ci':
     await ci();
+    break;
+  case 'dev':
+    await dev(args);
     break;
   case 'init':
     await init(args);

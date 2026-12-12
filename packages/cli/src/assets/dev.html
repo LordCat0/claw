@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Claw dev</title>
+    <style>
+      body {
+        color: #ffffff;
+        font-family: sans-serif;
+        overflow: hidden;
+        margin: 0;
+        padding: 0;
+      }
+      :root {
+        background-color: #000000;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      h1 {
+        font-weight: normal;
+      }
+      #app, #loading, #error {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+      }
+      .screen {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        cursor: default;
+        user-select: none;
+        -webkit-user-select: none;
+        background-color: #000000;
+      }
+      .progress-bar-outer {
+        border: 1px solid currentColor;
+        height: 10px;
+        width: 200px;
+        max-width: 200px;
+      }
+      .progress-bar-inner {
+        height: 100%;
+        width: 0;
+        background-color: currentColor;
+      }
+      noscript {
+        font-weight: normal;
+        font-size: 36px;
+        margin: 0 0 16px;
+      }
+      #error-message, #error-stack {
+        font-family: monospace;
+        max-width: 600px;
+        white-space: pre-wrap;
+        user-select: text;
+        -webkit-user-select: text;
+      }
+      #error-stack {
+        text-align: left;
+        max-height: 200px;
+        overflow: auto;
+      }
+      .control-button {
+        width: 2rem;
+        height: 2rem;
+        padding: 0.375rem;
+        margin-top: 0.5rem;
+        margin-bottom: 0.5rem;
+        user-select: none;
+        -webkit-user-select: none;
+        cursor: pointer;
+        border: 0;
+        border-radius: 4px;
+        background: transparent;
+      }
+      .control-button-highlight:hover {
+        background: #ff4c4c26;
+      }
+      .control-button-highlight.active {
+        background: #ff4c4c59;
+      }
+      .control-button:focus-visible {
+        outline: 2px solid #ffffff;
+      }
+      .control-button svg {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+      #pause .resume-icon, #pause[aria-pressed="true"] .pause-icon {
+        display: none;
+      }
+      #pause[aria-pressed="true"] .resume-icon {
+        display: block;
+      }
+      .sc-canvas {
+        cursor: auto;
+      }
+      .sc-monitor-root[data-opcode^="data_"] .sc-monitor-value-color {
+        background-color: #ff8c1a;
+      }
+      .sc-monitor-row-value-outer {
+        background-color: #fc662c;
+      }
+      .sc-monitor-row-value-editing .sc-monitor-row-value-outer {
+        background-color: #e25b27;
+      }
+    </style>
+    <meta name="theme-color" content="#000000">
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="loading" class="screen" role="status">
+      <noscript>Enable JavaScript</noscript>
+      <div class="progress-bar-outer">
+        <div class="progress-bar-inner" id="loading-inner"></div>
+      </div>
+    </div>
+    <div id="error" class="screen" role="alert" hidden>
+      <h1>Error</h1>
+      <details>
+        <summary id="error-message"></summary>
+        <p id="error-stack"></p>
+      </details>
+    </div>
+    <div id="controls" hidden>
+      <button id="start" type="button" title="Restart"
+        class="control-button control-button-highlight green-flag-button"
+        aria-label="Restart project" aria-pressed="false">
+        <svg viewBox="0 0 16.63 17.5" aria-hidden="true">
+          <path
+            d="M.75 2a6.44 6.44 0 017.69 0h0a6.44 6.44 0 007.69 0v10.4a6.44 6.44 0 01-7.69 0h0a6.44 6.44 0 00-7.69 0"
+            fill="#4cbf56" stroke="#45993d" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M.75 16.75v-16" stroke-width="1.5" fill="#4cbf56"
+            stroke="#45993d" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
+      <button id="pause" type="button" title="Pause or resume"
+        class="control-button control-button-highlight pause-button"
+        aria-label="Pause project" aria-pressed="false">
+        <svg viewBox="0 0 4.2333332 4.2333335" fill="#ffae00" aria-hidden="true">
+          <g class="pause-icon">
+            <path d="M.389.19239126h1.2631972v3.8485508H.389zM2.5810001.19239126h1.2631972v3.8485508H2.5810001z"/>
+          </g>
+          <path class="resume-icon" d="m3.95163484 2.02835365-1.66643921.9621191-1.66643913.96211911V.10411543l1.66643922.9621191z"/>
+        </svg>
+      </button>
+      <button id="stop" type="button" aria-label="Stop project" title="Stop"
+        class="control-button control-button-highlight stop-all-button">
+        <svg viewBox="0 0 14 14" aria-hidden="true">
+          <path fill="#ec5959" stroke="#b84848" stroke-linecap="round"
+            stroke-linejoin="round" stroke-miterlimit="10"
+            d="M4.3.5h5.4l3.8 3.8v5.4l-3.8 3.8H4.3L.5 9.7V4.3z"/>
+        </svg>
+      </button>
+    </div>
+    <script>
+      const loadingScreen = document.getElementById('loading');
+      const loadingInner = document.getElementById('loading-inner');
+      const errorScreen = document.getElementById('error');
+      const errorMessage = document.getElementById('error-message');
+      const errorStack = document.getElementById('error-stack');
+      const handleError = error => {
+        loadingScreen.hidden = true;
+        errorScreen.hidden = false;
+        errorMessage.textContent = error.message || String(error);
+        errorStack.textContent = error.stack || '';
+      };
+      const handleLoadError = () => {
+        handleError(new Error('Failed to load. Check your internet connection.'));
+      };
+      const setProgress = progress => {
+        loadingInner.style.width = progress * 100 + '%';
+      };
+      setProgress(0.1);
+    </script>
+    <script
+      src="https://cdn.jsdelivr.net/npm/@turbowarp/scaffolding@0.4.0/dist/scaffolding-with-music.js"
+      onerror="handleLoadError()"
+    ></script>
+    <script
+      src="https://cdn.jsdelivr.net/npm/@turbowarp/packager@3.14.0/dist/scaffolding/addons.js"
+      onerror="handleLoadError()"
+    ></script>
+    <script>
+      const start = document.getElementById('start');
+      const pause = document.getElementById('pause');
+      const stop = document.getElementById('stop');
+      const player = new Scaffolding.Scaffolding();
+      player.setup();
+      const vm = player.vm;
+      vm.runtime.setEnforcePrivacy(false);
+      player.setExtensionSecurityManager({
+        getSandboxMode: () => 'unsandboxed',
+        canLoadExtensionFromProject: () => true
+      });
+      ScaffoldingAddons.run(player, { pause: true });
+      for (const element of [start, pause, stop]) {
+        player.addControlButton({
+          element,
+          where: 'top-left'
+        });
+      }
+      player.appendTo(document.getElementById('app'));
+
+      start.onclick = () => player.greenFlag();
+      pause.onclick = () => vm.setPaused(!vm.isPaused());
+      stop.onclick = () => {
+        player.stopAll();
+      };
+      const updatePause = () => {
+        const paused = vm.isPaused();
+        pause.setAttribute('aria-pressed', String(paused));
+        pause.setAttribute('aria-label', paused ? 'Resume project' : 'Pause project');
+      };
+      vm.runtime.on('RUNTIME_PAUSED', updatePause);
+      vm.runtime.on('RUNTIME_UNPAUSED', updatePause);
+      player.addEventListener('PROJECT_RUN_START', () => {
+        start.classList.add('active');
+        start.setAttribute('aria-pressed', 'true');
+      });
+      player.addEventListener('PROJECT_RUN_STOP', () => {
+        start.classList.remove('active');
+        start.setAttribute('aria-pressed', 'false');
+      });
+
+      const socket = new WebSocket('ws://' + location.host);
+      socket.binaryType = 'arraybuffer';
+      let loading = Promise.resolve();
+
+      socket.onmessage = event => {
+        loading = loading.then(async () => {
+          if (typeof event.data === 'string') {
+            handleError(new Error(event.data));
+            return;
+          }
+
+          errorScreen.hidden = true;
+          loadingScreen.hidden = false;
+          setProgress(0.2);
+          player.stopAll();
+          vm.setPaused(false);
+          await player.loadProject(event.data);
+          setProgress(1);
+          loadingScreen.hidden = true;
+          player.greenFlag();
+        }).catch(handleError);
+      };
+      socket.onclose = () => {
+        handleError(new Error('Dev server disconnected. Reload after restarting claw dev.'));
+      };
+    </script>
+  </body>
+</html>
