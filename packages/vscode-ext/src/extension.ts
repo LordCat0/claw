@@ -254,7 +254,7 @@ export function activate (context: vscode.ExtensionContext) {
         const analysis = await analyze(document);
         const tokens = new vscode.SemanticTokensBuilder(semanticTokens);
         for (const token of analysis.syntax.tokens) {
-          const kind = analysis.types.enumTokens.get(token);
+          const kind = analysis.types.facts(token).enumToken;
           if (kind) {
             tokens.push(editorRange(document, token), kind);
           }
@@ -266,7 +266,7 @@ export function activate (context: vscode.ExtensionContext) {
           tokens.push(editorRange(document, token), semanticKinds[kind] || kind);
         }
         for (const token of analysis.syntax.typeTokens) {
-          if (analysis.types.enumTokens.has(token) ||
+          if (analysis.types.facts(token).enumToken ||
               analysis.importTokens.some(imported => imported.token === token)) {
             continue;
           }
@@ -366,7 +366,7 @@ export function activate (context: vscode.ExtensionContext) {
         const analysis = await analyze(document);
         const offset = document.offsetAt(position);
         const token = analysis.syntax.tokens.find(token => token.start <= offset && offset < token.end);
-        const type = token && analysis.types.hovers.get(token);
+        const type = token && analysis.types.facts(token).hover;
         const symbol = symbolAt(analysis, offset);
         if (type || symbol) {
           const signature = type ? `${token.value}: ${analysis.types.describe(type)}` : describe(symbol);

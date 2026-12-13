@@ -1,0 +1,620 @@
+import { sourceOf } from '../ast.ts';
+import { structType } from '../type-checker.ts';
+import control from '../blocks/categories/control.ts';
+import data from '../blocks/categories/data.ts';
+import testing from '../blocks/testing.ts';
+import {
+  NodeType,
+  type BlockOptions,
+  type Mutation,
+  type FunctionBinding,
+  type FunctionDeclaration,
+  type FunctionExpression,
+  type Expression,
+  type ListBinding,
+  type ScratchInput,
+  type TryStatement,
+  type VariableBinding
+} from '../types.ts';
+import Scope, { Script } from './scope.ts';
+import type Generator from './generator.ts';
+
+const Stop = 1;
+const Throw = 2;
+const Return = 4;
+const blank: ScratchInput = [1, [10, '']];
+
+export interface Procedure {
+  call: (inputs: ScratchInput[]) => BlockOptions;
+  wrapper?: Procedure['call'];
+  parameters: string[];
+  locals: VariableBinding[];
+  results: VariableBinding[];
+  effects: number;
+  reporter: boolean;
+  recursive: boolean;
+}
+
+export default class Procedures {
+  private code: Generator;
+  private possibleExits = 0;
+  private requiresCommands: Record<symbol, boolean> = Object.create(null);
+  private active: Procedure[] = [];
+  private calls: {
+    id: string;
+    caller: Procedure;
+    callee: Procedure;
+  }[] = [];
+
+  constructor (code: Generator) {
+    this.code = code;
+  }
+
+  scan (node: object, procedure?: object) {
+    if ('type' in node) {
+      if (
+        node.type === NodeType.FunctionDeclaration ||
+        node.type === NodeType.FunctionExpression
+      ) {
+        procedure = node;
+      }
+
+      if (node.type === NodeType.ThrowStatement) {
+        this.possibleExits |= Throw;
+      }
+
+      if (
+        node.type === NodeType.Identifier &&
+        'name' in node &&
+        node.name === 'thread'
+      ) {
+        this.possibleExits |= Stop;
+      }
+
+      // TurboWarp reporters cannot restore locals around a recursive command call.
+      if (
+        procedure &&
+        (node.type === NodeType.CallExpression ||
+          node.type === NodeType.ThrowStatement ||
+          node.type === NodeType.TryStatement ||
+          node.type === NodeType.IndexExpression)
+      ) {
+        this.requiresCommands[sourceOf(procedure).id] = true;
+      }
+    }
+
+    for (const child of Object.values(node)) {
+      if (child && typeof child === 'object') {
+        this.scan(child, procedure);
+      }
+    }
+  }
+
+  bind (
+    node: FunctionDeclaration | FunctionExpression,
+    scope: Scope,
+    list?: ListBinding
+  ) {
+    const signature = this.code.types.facts(node).procedure;
+    const params = list ? node.params.slice(0, -1) : node.params;
+    const binding: FunctionBinding = {
+      kind: 'function',
+      blockType: 'command',
+      args: params.map(() => 10),
+      structParams: params.map((_, i) => structType(signature?.params[i].type)),
+      procedure: {
+        id: Symbol(),
+        node,
+        scope,
+        list
+      }
+    };
+
+    if (!list && node.type === NodeType.FunctionDeclaration) {
+      scope.define(node.name, binding);
+    }
+
+    return binding;
+  }
+
+  private define (scope: Scope, name: string, parameters: string[], warp: boolean) {
+    const code = this.code;
+    const ids = parameters.map(() => code.id());
+    const mutation: Mutation = {
+      tagName: 'mutation',
+      children: [],
+      warp,
+      argumentids: JSON.stringify(ids),
+      proccode: `${name}@${code.id()}` + ' %s'.repeat(ids.length)
+    };
+    const inputs: BlockOptions['inputs'] = {};
+    parameters.forEach((parameter, i) => {
+      const id = code.insertBlock({
+        opcode: 'argument_reporter_string_number',
+        shadow: true,
+        fields: {
+          VALUE: [parameter, null]
+        }
+      });
+      inputs[ids[i]] = [1, id];
+    });
+
+    const prototype = code.insertBlock({
+      opcode: 'procedures_prototype',
+      shadow: true,
+      inputs,
+      mutation: {
+        ...mutation,
+        argumentnames: JSON.stringify(parameters),
+        argumentdefaults: JSON.stringify(ids.map(() => ''))
+      }
+    });
+    code.append(scope, {
+      opcode: 'procedures_definition',
+      topLevel: true,
+      inputs: {
+        custom_block: [1, prototype]
+      }
+    });
+
+    return (values: ScratchInput[]): BlockOptions => ({
+      opcode: 'procedures_call',
+      mutation: {
+        ...mutation
+      },
+      inputs: Object.fromEntries(ids.map((id, i) => [id, values[i]]))
+    });
+  }
+
+  private procedureScope (binding: FunctionBinding, script: Script) {
+    const { node, scope, list } = binding.procedure;
+    const code = this.code;
+    const local = new Scope(scope, script);
+    local.temporaries = {
+      next: 0,
+      values: []
+    };
+    local.loopState = undefined;
+    local.breakState = undefined;
+    local.inTry = false;
+    local.effects = {
+      mask: 0
+    };
+
+    const parameters: string[] = [];
+    const parameter = (name: string): VariableBinding => {
+      const label = name + '@' + code.id();
+      parameters.push(label);
+
+      return {
+        kind: 'variable',
+        parameter: label,
+        constant: true
+      };
+    };
+
+    for (const [index, type] of binding.structParams.entries()) {
+      const name = node.params[index];
+
+      if (type) {
+        const fields = type.fields.map(field => parameter(name + '.' + field));
+        local.define(name, code.struct(type, fields, true));
+      } else {
+        local.define(name, parameter(name));
+      }
+    }
+
+    if (list) {
+      local.define(node.params.at(-1), list);
+    }
+
+    local.parameters = [...parameters, ...scope.parameters];
+
+    return local;
+  }
+
+  private compile (binding: FunctionBinding, script: Script) {
+    const { id, node, scope } = binding.procedure;
+    const code = this.code;
+    const existing = script.procedures[id];
+
+    if (existing) {
+      const start = this.active.indexOf(existing);
+
+      if (start >= 0) {
+        for (const member of this.active.slice(start)) {
+          member.recursive = true;
+          member.effects |= this.possibleExits;
+        }
+      }
+
+      return existing;
+    }
+
+    const local = this.procedureScope(binding, script);
+    const name = node.type === NodeType.FunctionDeclaration ? node.name : 'fn';
+    const result = code.types.facts(node).procedure?.result();
+    const annotation = node.returnType;
+    const type =
+      result ?? (annotation?.kind === 'reference' ? annotation.name : 'any');
+    const width =
+      type === 'void' || type === 'never'
+        ? 0
+        : (structType(result)?.fields.length ?? 1);
+    const reporter =
+      !!code.adapter.procedureReturn &&
+      width === 1 &&
+      !scope.internal &&
+      !this.requiresCommands[sourceOf(node).id];
+    const procedure: Procedure = {
+      call: this.define(local, name, local.parameters, node.warp),
+      parameters: local.parameters,
+      results: Array.from({
+        length: reporter ? 0 : width
+      }, () => code.variable('$result')),
+      locals: [],
+      effects: 0,
+      reporter,
+      recursive: false
+    };
+
+    local.procedure = procedure;
+    script.procedures[id] = procedure;
+
+    this.active.push(procedure);
+    code.statements(node.body.body, local);
+    this.active.pop();
+    procedure.effects |= local.effects.mask;
+
+    if (
+      width &&
+      !code.endsWithStop(local) &&
+      code.types.facts(node).mayFallThrough
+    ) {
+      if (reporter) {
+        code.append(local, code.adapter.procedureReturn.create(blank));
+      } else {
+        code.write(procedure.results[0], blank, local);
+      }
+    }
+
+    return procedure;
+  }
+
+  private cost (node: Expression): number {
+    switch (node.type) {
+      case NodeType.Identifier:
+      case NodeType.NumberLiteral:
+      case NodeType.StringLiteral:
+      case NodeType.BooleanLiteral:
+        return 0;
+      case NodeType.UnaryExpression:
+        return 1 + this.cost(node.value);
+      case NodeType.MemberExpression:
+        return 1 + this.cost(node.object);
+      case NodeType.BinaryExpression:
+        if (
+          node.operator === '+' &&
+          this.code.types.facts(node).expressionType !== 'number'
+        ) {
+          return Infinity;
+        }
+
+        return 1 + this.cost(node.left) + this.cost(node.right);
+
+      default:
+        return Infinity;
+    }
+  }
+
+  private inline (binding: FunctionBinding, inputs: ScratchInput[], scope: Scope) {
+    const { node, scope: parent, list } = binding.procedure;
+    const [statement] = node.body.body;
+
+    if (
+      parent.internal ||
+      node.body.body.length !== 1 ||
+      statement.type !== NodeType.ReturnStatement ||
+      !statement.value ||
+      binding.structParams.some(Boolean) ||
+      this.code.types.facts(statement.value).struct ||
+      this.cost(statement.value) > 4
+    ) {
+      return;
+    }
+
+    // Don't roll the dice twice when a parameter is reused.
+    for (const input of inputs) {
+      if (Array.isArray(input[1])) {
+        continue;
+      }
+
+      const opcode = this.code.root.blocks[String(input[1])]?.opcode;
+
+      if (opcode !== 'argument_reporter_string_number') {
+        return;
+      }
+    }
+
+    const local = new Scope(parent, scope.script);
+    local.temporaries = scope.temporaries;
+    local.procedure = scope.procedure;
+    inputs.forEach((inline, i) =>
+      local.define(node.params[i], {
+        kind: 'variable',
+        inline
+      })
+    );
+
+    if (list) {
+      local.define(node.params.at(-1), list);
+    }
+
+    const value = this.code.value(statement.value, local);
+    this.code.extend(scope, local);
+
+    return value;
+  }
+
+  invoke (
+    binding: FunctionBinding,
+    inputs: ScratchInput[],
+    scope: Scope,
+    asValue: boolean
+  ) {
+    const code = this.code;
+    const inline = asValue && this.inline(binding, inputs, scope);
+
+    if (inline) {
+      return [inline];
+    }
+
+    const procedure = this.compile(binding, scope.script);
+
+    for (const name of binding.procedure.scope.parameters) {
+      inputs.push(code.argument(name));
+    }
+
+    const call = procedure.call(inputs);
+
+    if (asValue && procedure.reporter) {
+      const block = code.adapter.procedureReturn.reporter(call);
+
+      return [code.capture(code.report(block), scope)];
+    }
+
+    if (procedure.effects && !scope.procedure && !scope.inTry) {
+      this.reset(scope);
+    }
+
+    const id = code.append(scope, call);
+
+    if (scope.procedure) {
+      this.calls.push({
+        id,
+        caller: scope.procedure,
+        callee: procedure
+      });
+    }
+
+    if (procedure.effects) {
+      this.propagate(scope, procedure.effects);
+    }
+
+    if (!asValue) {
+      return [scope.lastBlock];
+    }
+
+    return procedure.results.length
+      ? procedure.results.map(result => code.read(result))
+      : [blank];
+  }
+
+  // Scratch saves arguments across recursion. Let it babysit the caller's
+  // locals too, but only for calls that can re-enter the same procedure.
+  preserveLocals () {
+    const code = this.code;
+
+    for (const { id, caller, callee } of this.calls) {
+      if (!caller.recursive || !callee.recursive || !callee.locals.length) {
+        continue;
+      }
+
+      if (!callee.wrapper) {
+        const scope = new Scope();
+        const saved = callee.locals.map(variable => variable.storage[0]);
+        const parameters = [...callee.parameters, ...saved];
+        callee.wrapper = this.define(scope, '$recur', parameters, false);
+
+        const args = callee.parameters.map(name => code.argument(name));
+        code.append(scope, callee.call(args));
+        callee.locals.forEach(({ storage }, i) => {
+          code.write(
+            {
+              kind: 'variable',
+              storage
+            },
+            code.argument(saved[i]),
+            scope
+          );
+        });
+      }
+
+      const block = code.root.blocks[id];
+      const args = Object.values(block.inputs);
+      const locals = callee.locals.map(variable => code.read(variable));
+      Object.assign(block, callee.wrapper([...args, ...locals]));
+    }
+  }
+
+  private status (scope: Scope) {
+    return (scope.script.status ??= this.code.variable('$exit'));
+  }
+
+  private error (scope: Scope) {
+    return (scope.script.error ??= this.code.variable('$error'));
+  }
+
+  private reset (scope: Scope) {
+    this.code.write(this.status(scope), this.code.number(0), scope);
+  }
+
+  private stop (scope: Scope) {
+    return this.code.append(scope, control.thread.stop.create());
+  }
+
+  exit (scope: Scope, reason: number) {
+    if (scope.inTry || scope.procedure) {
+      scope.effects.mask |= reason;
+      this.code.write(this.status(scope), this.code.number(reason), scope);
+    }
+
+    return this.stop(scope);
+  }
+
+  stopThread (scope: Scope) {
+    return this.exit(scope, Stop);
+  }
+
+  throwValue (value: ScratchInput, scope: Scope) {
+    const code = this.code;
+
+    if (scope.procedure || scope.inTry) {
+      code.write(this.error(scope), value, scope);
+
+      return this.exit(scope, Throw);
+    }
+
+    const report = code.testing ? testing.fail : data.globals.print;
+    code.append(
+      scope,
+      report.create(
+        {
+          inputs: [value],
+          bodies: [],
+          fields: []
+        },
+        code
+      )
+    );
+
+    return code.append(scope, control.project.stopAll.create());
+  }
+
+  returnValues (values: ScratchInput[], scope: Scope) {
+    const { procedure } = scope;
+
+    if (!procedure) {
+      throw new Error('Return statements can only be used inside of functions.');
+    }
+
+    if (procedure.reporter) {
+      return this.code.append(
+        scope,
+        this.code.adapter.procedureReturn.create(values[0] ?? blank)
+      );
+    }
+
+    procedure.results.forEach((variable, i) => {
+      this.code.write(variable, values[i] ?? blank, scope);
+    });
+
+    if (scope.inTry) {
+      return this.exit(scope, Return);
+    }
+
+    return this.stop(scope);
+  }
+
+  private is (scope: Scope, reason: number) {
+    return this.code.equals(
+      this.code.read(this.status(scope)),
+      this.code.number(reason)
+    );
+  }
+
+  private propagate (scope: Scope, mask: number) {
+    const code = this.code;
+
+    if (scope.procedure || scope.inTry) {
+      scope.effects.mask |= mask;
+
+      const exit = scope.createChild();
+      this.stop(exit);
+      code.branch(scope, code.not(this.is(scope, 0)), exit);
+
+      return;
+    }
+
+    if (mask & Throw) {
+      const failure = scope.createChild();
+      this.throwValue(code.read(this.error(scope)), failure);
+      code.branch(scope, this.is(scope, Throw), failure);
+    }
+
+    if (mask & Stop) {
+      const stop = scope.createChild();
+      this.stop(stop);
+      code.branch(scope, this.is(scope, Stop), stop);
+    }
+  }
+
+  attempt (node: TryStatement, scope: Scope) {
+    const code = this.code;
+    const body = scope.createChild();
+    body.inTry = true;
+    body.effects = {
+      mask: 0
+    };
+
+    const call = this.define(body, '$try', scope.parameters, false);
+    code.statements(node.body.body, body);
+
+    const { mask } = body.effects;
+
+    if (mask) {
+      this.reset(scope);
+    }
+
+    code.append(scope, call(scope.parameters.map(name => code.argument(name))));
+
+    if (mask & (Stop | Return)) {
+      const exit = scope.createChild();
+
+      if ((mask & Return) && !scope.inTry) {
+        const returning = scope.createChild();
+        this.reset(returning);
+        this.stop(returning);
+        code.branch(scope, this.is(scope, Return), returning);
+      }
+
+      if ((mask & Stop) || scope.inTry) {
+        scope.effects.mask |= mask & (Stop | Return);
+        this.stop(exit);
+
+        const test =
+          scope.inTry && (mask & Return)
+            ? code.reporter('operator_or', {
+                OPERAND1: this.is(scope, Return),
+                OPERAND2: this.is(scope, Stop)
+              })
+            : this.is(scope, Stop);
+        code.branch(scope, test, exit);
+      }
+    }
+
+    if (mask & Throw) {
+      const handler = scope.createChild();
+      this.reset(handler);
+
+      if (node.parameter) {
+        const error = code.variable(node.parameter, scope);
+        handler.define(node.parameter, error);
+        code.write(error, code.read(this.error(scope)), handler);
+      }
+
+      code.statements(node.handler.body, handler);
+      code.branch(scope, this.is(scope, Throw), handler);
+    }
+  }
+}

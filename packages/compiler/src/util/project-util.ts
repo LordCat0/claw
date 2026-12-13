@@ -17,15 +17,17 @@ export const newSprite = (options: SpriteOptions): Sprite => ({
   blocks: options.blocks ?? {},
   comments: options.comments ?? {},
   currentCostume: options.currentCostume ?? 0,
-  costumes: options.costumes ?? [{
-    name: '_empty',
-    bitmapResolution: 1,
-    dataFormat: 'svg',
-    assetId: EMPTY_COSTUME_ID,
-    md5ext: EMPTY_COSTUME_FILE,
-    rotationCenterX: 30.74937882782359,
-    rotationCenterY: 58.864768144346826
-  }],
+  costumes: options.costumes ?? [
+    {
+      name: '_empty',
+      bitmapResolution: 1,
+      dataFormat: 'svg',
+      assetId: EMPTY_COSTUME_ID,
+      md5ext: EMPTY_COSTUME_FILE,
+      rotationCenterX: 30.74937882782359,
+      rotationCenterY: 58.864768144346826
+    }
+  ],
   sounds: options.sounds ?? [],
   volume: options.volume ?? 100,
   layerOrder: options.isStage ? 0 : 1,
@@ -39,12 +41,15 @@ export const newBlock = (options: BlockOptions): ScratchBlock => ({
   opcode: options.opcode,
   next: options.next ?? null,
   parent: options.parent ?? null,
-  inputs: { ...options.inputs },
+  inputs: {
+    ...options.inputs
+  },
   fields: options.fields ?? {},
   shadow: options.shadow ?? false,
   topLevel: options.topLevel ?? false,
   mutation: options.mutation,
-  x: options.x ?? 0,
-  y: options.y ?? 0
+  ...(options.topLevel && {
+    x: options.x ?? 0,
+    y: options.y ?? 0
+  })
 });
-

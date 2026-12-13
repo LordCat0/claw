@@ -295,8 +295,6 @@ export function parse (source: string) {
     ignored: tokenizer.ignored,
     spans: parser.spans,
     expressions: parser.expressions,
-    locations: parser.locations,
-    names: parser.names as WeakMap<object, SourceToken[]>,
     typeTokens: parser.typeTokens as SourceToken[]
   };
 }

@@ -1,9 +1,10 @@
 import path from 'node:path';
 
-export enum AssetType {
-  Costume = 'costume',
-  Sound = 'sound'
-};
+export const AssetType = {
+  Costume: 'costume',
+  Sound: 'sound'
+} as const;
+export type AssetType = (typeof AssetType)[keyof typeof AssetType];
 
 const formats: Record<string, AssetType> = {
   svg: AssetType.Costume,
@@ -16,6 +17,7 @@ const formats: Record<string, AssetType> = {
 
 export function assetImport (source: string) {
   const dataFormat = path.extname(source).slice(1).toLowerCase();
+
   if (!source.startsWith('tw:') && Object.hasOwn(formats, dataFormat)) {
     return {
       type: formats[dataFormat],

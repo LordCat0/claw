@@ -4,9 +4,13 @@ import Tokenizer from '../src/tokenizer.ts';
 import { Keyword, TokenType } from '../src/types.ts';
 
 test('tracks token positions across comments and compound tokens', () => {
-  const tokens = new Tokenizer().tokenize('/* ignored\n*/ function* task // ignored\n  amount += .5');
+  const source = '/* ignored\n*/ function* task // ignored\n  amount += .5';
+  const tokens = new Tokenizer().tokenize(source);
+  const positions = tokens.map(({ type, value, line, col }) => {
+    return [type, value, line, col];
+  });
 
-  assert.deepEqual(tokens.map(({ type, value, line, col }) => [type, value, line, col]), [
+  assert.deepEqual(positions, [
     [TokenType.KEYWORD, Keyword['function*'], 2, 4],
     [TokenType.IDENTIFIER, 'task', 2, 14],
     [TokenType.IDENTIFIER, 'amount', 3, 3],
@@ -35,4 +39,9 @@ test('reports unterminated strings and block comments with locations', () => {
     () => new Tokenizer().tokenize('/* comment\n  text'),
     /Unterminated block comment at line 2, col 7/
   );
+});
+
+test('supports scientific notation without eating an adjacent operator', () => {
+  const tokens = new Tokenizer().tokenize('1e3-.25E-2');
+  assert.deepEqual(tokens.map(token => token.value), [1000, '-', 0.0025, null]);
 });

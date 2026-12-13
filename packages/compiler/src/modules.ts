@@ -1,0 +1,208 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import Tokenizer from './tokenizer.ts';
+import ASTBuilder, { sourceOf } from './ast.ts';
+import TypeChecker, { type TypeModule } from './type-checker.ts';
+import { globals, extensions } from './blocks/index.ts';
+import testing from './blocks/testing.ts';
+import { assetImport } from './util/asset-import.ts';
+import loadExtension, {
+  isExtensionImport,
+  resolveExtensionImport,
+  type LoadedExtension
+} from './util/load-extension.ts';
+import {
+  NodeType,
+  type ExportStatement,
+  type ImportStatement
+} from './types.ts';
+
+export interface Module extends TypeModule {
+  dependencies: Record<string, Module>;
+}
+
+export class Modules {
+  readonly types = new TypeChecker(globals, extensions);
+  private files: Record<string, Module> = Object.create(null);
+  private pending: Module[] = [];
+  private extensions: Record<string, LoadedExtension> = Object.create(null);
+  private resolve: (source: string, importer: string) => Promise<string>;
+  private testing: boolean;
+
+  constructor (resolve: Modules['resolve'], testing: boolean) {
+    this.resolve = resolve;
+    this.testing = testing;
+    this.types.on('loadModule', ({ source, importer, resolve }) => {
+      const dependency = this.files[importer].dependencies[source];
+
+      if (dependency) {
+        resolve(dependency);
+      }
+    });
+  }
+
+  read (file: string) {
+    let source: string;
+
+    try {
+      file = fs.realpathSync(file);
+
+      if (this.files[file]) {
+        return this.files[file];
+      }
+
+      source = fs.readFileSync(file, 'utf8');
+    } catch {
+      throw new Error(`Failed to load file: ${file}`);
+    }
+
+    const parser = new ASTBuilder();
+    const program = parser.build(new Tokenizer().tokenize(source));
+    const module: Module = {
+      file,
+      program,
+      dependencies: Object.create(null),
+      extensionImports: Object.create(null)
+    };
+    this.files[file] = module;
+    this.pending.push(module);
+
+    return module;
+  }
+
+  async check (entries: Module[]) {
+    // Reading an import adds new files to the end of this queue.
+    for (const module of this.pending) {
+      for (const statement of module.program.body) {
+        if (statement.type !== NodeType.ImportStatement) {
+          continue;
+        }
+
+        try {
+          await this.load(module, statement);
+        } catch (error) {
+          const { line, col } = sourceOf(statement).location;
+          const reason = error instanceof Error ? error.message : String(error);
+          const location = `${module.file}:${line}:${col}`;
+
+          throw new Error(
+            `${location}: Cannot import '${statement.source}'. ${reason}`
+          );
+        }
+      }
+    }
+
+    for (const entry of entries) {
+      this.types.check(entry);
+    }
+
+    if (this.types.problems.length) {
+      throw new Error(
+        this.types.problems
+          .map(
+            ({ file, token, message }) =>
+              `${file}:${token.line}:${token.col}: ${message}`
+          )
+          .join('\n')
+      );
+    }
+  }
+
+  private async load (module: Module, { source, typeOnly }: ImportStatement) {
+    if (module.dependencies[source]) {
+      return;
+    }
+
+    if (source === 'claw:test') {
+      if (!this.testing || !module.file.endsWith('.test.claw')) {
+        throw new Error(
+          'claw:test is only available in test files during claw test.'
+        );
+      }
+
+      module.extensionImports[source] = {
+        bindings: testing,
+        ids: [],
+        url: ''
+      };
+
+      return;
+    }
+
+    const directory = path.dirname(module.file);
+    const explicit = source.endsWith('.claw');
+    const file = path.resolve(directory, explicit ? source : source + '.claw');
+    const local =
+      explicit ||
+      fs
+        .statSync(file, {
+          throwIfNoEntry: false
+        })
+        ?.isFile();
+
+    if (!source.startsWith('tw:') && local) {
+      module.dependencies[source] = this.read(file);
+    } else if (assetImport(source) || Object.hasOwn(extensions, source)) {
+      return;
+    } else if (isExtensionImport(source)) {
+      if (typeOnly) {
+        module.extensionImports[source] ??= null;
+
+        return;
+      }
+
+      const location = resolveExtensionImport(source, module.file);
+
+      this.extensions[location] ??= await loadExtension(location);
+      module.extensionImports[source] = this.extensions[location];
+    } else {
+      const resolved = await this.resolve(source, module.file);
+      module.dependencies[source] = this.read(path.resolve(directory, resolved));
+    }
+  }
+
+  names (node: ImportStatement | ExportStatement) {
+    return this.types.facts(node).runtimeNames ?? node.names;
+  }
+
+  runtime (node: ImportStatement) {
+    const names = this.names(node);
+
+    return !node.typeOnly && (!node.names.length || names.length > 0);
+  }
+
+  order (entry: Module) {
+    const ordered: Module[] = [];
+    const state: Record<string, 'visiting' | 'done'> = Object.create(null);
+
+    const visit = (module: Module) => {
+      if (state[module.file] === 'done') {
+        return;
+      }
+
+      if (state[module.file] === 'visiting') {
+        throw new Error(`Circular import involving "${module.file}".`);
+      }
+
+      state[module.file] = 'visiting';
+
+      for (const node of module.program.body) {
+        if (node.type !== NodeType.ImportStatement || !this.runtime(node)) {
+          continue;
+        }
+
+        const dependency = module.dependencies[node.source];
+
+        if (dependency) {
+          visit(dependency);
+        }
+      }
+
+      state[module.file] = 'done';
+      ordered.push(module);
+    };
+    visit(entry);
+
+    return ordered;
+  }
+}

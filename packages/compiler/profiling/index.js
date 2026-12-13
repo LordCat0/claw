@@ -1,44 +1,44 @@
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
 import { readdir } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import chalk from 'chalk';
-import ScratchVM from 'scratch-vm';
 import Compiler from '../src/index.ts';
+import Runner from './runner.js';
 
 const directory = fileURLToPath(new URL('./fixtures/', import.meta.url));
-const fixtures = (await readdir(directory)).filter(file => file.endsWith('.claw')).sort();
+const fixtures = (await readdir(directory))
+  .filter(file => file.endsWith('.claw'))
+  .sort();
 assert.ok(fixtures.length, 'No profiling fixtures found');
 
-const requireFromVM = createRequire(import.meta.resolve('scratch-vm'));
-requireFromVM('minilog').disable();
+const runner = new Runner();
 
-const vm = new ScratchVM();
-vm.start();
+try {
+  for (const fixture of fixtures) {
+    const compiler = new Compiler();
+    await compiler.compile({
+      Sprite: {
+        script: join(directory, fixture)
+      }
+    });
 
-for (const fixture of fixtures) {
-  const compiler = new Compiler();
-  const script = join(directory, fixture);
-  await compiler.compile({ Sprite: { script } });
-  await vm.loadProject(compiler.toJSON());
+    const project = JSON.stringify(compiler.toJSON());
+    const blocks = compiler.targets.reduce(
+      (n, target) => n + Object.keys(target.blocks).length,
+      0
+    );
+    await runner.load(project, compiler.consoleList);
 
-  const start = performance.now();
-  vm.greenFlag();
-  await Promise.race([
-    once(vm, 'PROJECT_RUN_STOP'),
-    once(vm.runtime, 'PROJECT_STOP_ALL')
-  ]);
-  const elapsed = performance.now() - start;
+    const elapsed = await runner.median();
+    const bytes = Buffer.byteLength(project);
+    const median = chalk.yellowBright(elapsed.toFixed(3));
 
-  const { blocks } = compiler.root;
-
-  console.log(
-    `${fixture}: ` +
-    `${chalk.greenBright(Object.keys(blocks).length)} blocks, ` +
-    `${chalk.yellowBright(elapsed.toFixed(3))} ms`
-  );
+    console.log(
+      `${fixture}: ${chalk.greenBright(blocks)} blocks, ` +
+      `${bytes} bytes, ${median} ms median`
+    );
+  }
+} finally {
+  runner.close();
 }
-
-vm.quit();
