@@ -22,7 +22,11 @@ export default function Home() {
           <a className={styles.browse} href="/search">
             <T>Browse packages</T>
           </a>
-          <a className={styles.link} href="/docs/">
+          <a
+            className={styles.link}
+            href="/docs/"
+            onClick={event => event.stopPropagation()}
+          >
             <T>Documentation</T>
           </a>
         </div>
