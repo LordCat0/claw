@@ -22,7 +22,7 @@ add [king crab] to [console v]
 ```
 
 <br />
-Enums cannot be treated like objects or structs, they will (hopefully) throw compiler errors.
+Enums cannot be treated like lists or structs, they will (hopefully) throw compiler errors.
 ```claw
 CrabType[myVariable]; // NO!
 ```
