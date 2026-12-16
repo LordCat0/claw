@@ -36,7 +36,7 @@ try {
 
     console.log(
       `${fixture}: ${chalk.greenBright(blocks)} blocks, ` +
-      `${bytes} bytes, ${median} ms median`
+      `${bytes} bytes, ${median} ms`
     );
   }
 } finally {

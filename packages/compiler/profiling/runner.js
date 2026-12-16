@@ -16,7 +16,6 @@ export default class Runner {
     this.console = this.vm.runtime.getTargetForStage().variables[consoleId];
   }
 
-  // Drive the VM directly so a tiny program doesn't pay for a whole screen refresh.
   async run () {
     this.console.value.length = 0;
 
