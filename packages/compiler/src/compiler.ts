@@ -231,10 +231,19 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
               ? exports[dependency.file]
               : this.external(module, node);
 
-            this.importNames(node.source, modules.names(node), bindings, scope);
+            this.importNames(
+              node.source,
+              modules.names(node),
+              bindings,
+              scope
+            );
           }
         } else if (node.type === NodeType.ExportStatement) {
-          this.exportNames(modules.names(node), scope, published);
+          this.exportNames(
+            modules.names(node),
+            scope,
+            published
+          );
         } else {
           code.statement(node, scope);
           scope.temporaries.next = 0;
@@ -369,7 +378,13 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
   }
 
   toJSON () {
-    const { targets, monitors, extensions, extensionURLs, meta } = this;
+    const {
+      targets,
+      monitors,
+      extensions,
+      extensionURLs,
+      meta
+    } = this;
 
     return {
       targets,
