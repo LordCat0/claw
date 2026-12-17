@@ -38,9 +38,15 @@ interface SourceInfo<T extends Token> {
   names?: T[];
 }
 
-// Keep source notes out of JSON, object spreads and walks over the syntax tree.
+// keep source notes out of json, spreads, and tree walks.
 const source = Symbol('source');
 
+/**
+ * gets or creates source notes without adding them to the visible tree.
+ * @template T - token type stored in the notes.
+ * @param node - syntax node or token to annotate.
+ * @returns the node's source notes.
+ */
 export function sourceOf<T extends Token = Token> (node: object): SourceInfo<T> {
   if (!Object.hasOwn(node, source)) {
     Object.defineProperty(node, source, {
@@ -60,6 +66,12 @@ export default class ASTBuilder {
   pos = 0;
   typeTokens: Token[] = [];
 
+  /**
+   * parses the token stream into a complete program.
+   * @param tokens - tokens ending with an end marker.
+   * @returns the parsed program.
+   * @throws {Error} when the tokens contain invalid syntax.
+   */
   build (tokens: Token[]): Program {
     this.tokens = tokens;
     this.pos = 0;
@@ -105,6 +117,13 @@ export default class ASTBuilder {
     throw new Error(`${message} at line ${token.line}, col ${token.col}`);
   }
 
+  /**
+   * consumes a matching token or reports what was expected at that position.
+   * @param type - required token kind.
+   * @param [value] - required token text, if any.
+   * @returns the consumed token.
+   * @throws {Error} when the current token does not match.
+   */
   expect (type: TokenType, value?: string) {
     const token = this.current();
 
@@ -128,6 +147,13 @@ export default class ASTBuilder {
     return node;
   }
 
+  /**
+   * reads comma-separated items and consumes the closing token.
+   * @template U - item returned by the parser.
+   * @param close - token that ends the list.
+   * @param parse - reads one item.
+   * @returns the parsed items.
+   */
   private items<U> (close: TokenType, parse: () => U) {
     const result: U[] = [];
 
@@ -152,6 +178,10 @@ export default class ASTBuilder {
     return this.take(TokenType.KEYWORD) || this.identifier();
   }
 
+  /**
+   * reads the statements between a pair of braces.
+   * @returns the parsed block.
+   */
   parseBlock (): Block {
     this.expect(TokenType.LBRACE);
 
@@ -167,12 +197,21 @@ export default class ASTBuilder {
     };
   }
 
+  /**
+   * reads one statement and records its starting token.
+   * @returns the statement with its source position attached.
+   */
   parseStatement (): Statement {
     const start = this.current();
 
     return this.locate(this.statement(start), start);
   }
 
+  /**
+   * chooses a statement parser, treating type as a keyword only in declarations.
+   * @param start - first token of the statement.
+   * @returns the parsed statement.
+   */
   private statement (start: Token): Statement {
     if (this.at(TokenType.LBRACE)) {
       return this.parseBlock();
@@ -192,6 +231,11 @@ export default class ASTBuilder {
     return this.expressionStatement();
   }
 
+  /**
+   * reads a declaration or control statement from its opening keyword.
+   * @param start - keyword that opens the statement.
+   * @returns the parsed statement.
+   */
   private keywordStatement (start: Token): Statement {
     switch (start.value) {
       case 'const':
@@ -291,6 +335,10 @@ export default class ASTBuilder {
     }
   }
 
+  /**
+   * reads a variable or list declaration with its optional type and value.
+   * @returns the parsed declaration.
+   */
   private variableDeclaration (): Statement {
     const constant = !!this.take(TokenType.KEYWORD, 'const');
     const list = !!this.take(TokenType.KEYWORD, 'list');
@@ -316,6 +364,10 @@ export default class ASTBuilder {
     }, name);
   }
 
+  /**
+   * reads a for loop, including its initializer, test, and update.
+   * @returns the loop and its header expressions.
+   */
   private parseFor (): Statement {
     this.advance();
     this.expect(TokenType.LPAREN);
@@ -336,6 +388,10 @@ export default class ASTBuilder {
     };
   }
 
+  /**
+   * reads a try block and a catch handler with an optional error name.
+   * @returns the try statement and its handler.
+   */
   private parseTry (): Statement {
     this.advance();
     const body = this.parseBlock();
@@ -362,6 +418,10 @@ export default class ASTBuilder {
     return statement;
   }
 
+  /**
+   * reads an expression or assignment without consuming a semicolon.
+   * @returns an assignment or expression statement.
+   */
   private simpleStatement (): Statement {
     const expression = this.parseExpression();
     const { type, value } = this.current();
@@ -384,6 +444,10 @@ export default class ASTBuilder {
     };
   }
 
+  /**
+   * reads an if branch and any following else or else-if branch.
+   * @returns the if statement and its branches.
+   */
   parseIf (): IfStatement {
     this.expect(TokenType.KEYWORD, 'if');
 
@@ -405,6 +469,10 @@ export default class ASTBuilder {
     };
   }
 
+  /**
+   * groups statements under case labels and allows one default label.
+   * @returns the switch and its case bodies.
+   */
   private parseSwitch (): SwitchStatement {
     this.advance();
 
@@ -450,6 +518,11 @@ export default class ASTBuilder {
     };
   }
 
+  /**
+   * reads parameters, optional types, and a function body.
+   * @param start - function keyword, including its optional star.
+   * @returns the function expression with its parameters and body.
+   */
   private functionBody (start: Token): FunctionExpression {
     this.expect(TokenType.LPAREN);
 
@@ -476,6 +549,10 @@ export default class ASTBuilder {
     };
   }
 
+  /**
+   * reads imports and exports, including declarations and type-only names.
+   * @returns the import, export, or exported declaration.
+   */
   private moduleStatement (): Statement {
     const exporting = this.advance().value === 'export';
     const next = this.tokens[this.pos + 1];
@@ -531,6 +608,11 @@ export default class ASTBuilder {
     }, ...tokens);
   }
 
+  /**
+   * reads a type alias, struct, or enum and records its declared names.
+   * @param exported - whether other modules can import this declaration.
+   * @returns the type, struct, or enum declaration.
+   */
   private declaration (exported: boolean): Statement {
     const keyword = this.advance();
     const name = this.identifier();
@@ -601,6 +683,11 @@ export default class ASTBuilder {
     }, name);
   }
 
+  /**
+   * reads a literal value for a type or enum member.
+   * @returns the string, number, or boolean value.
+   * @throws {Error} when the next token is not a supported literal.
+   */
   private literal (): Literal['value'] {
     if (this.at(TokenType.STRING) || this.at(TokenType.NUMBER)) {
       return this.advance().value;
@@ -627,6 +714,10 @@ export default class ASTBuilder {
     }
   }
 
+  /**
+   * reads a type with array suffixes and union members.
+   * @returns the parsed type syntax.
+   */
   private parseType (): TypeSyntax {
     const start = this.current();
     const members: TypeSyntax[] = [];
@@ -656,6 +747,11 @@ export default class ASTBuilder {
     }, start);
   }
 
+  /**
+   * reads a named, literal, grouped, or function type.
+   * @param token - starting token used for source notes.
+   * @returns the type before array suffixes or unions.
+   */
   private primaryType (token: Token): TypeSyntax {
     if (this.take(TokenType.LPAREN)) {
       if (
@@ -703,7 +799,7 @@ export default class ASTBuilder {
         args.push(this.parseType());
       } while (this.take(TokenType.COMMA));
 
-      // The '=' in Array<number>=... belongs to the next token.
+      // leave the '=' for the assignment after the type.
       const close = this.current();
 
       if (this.at(TokenType.COMPARISON, '>=')) {
@@ -725,6 +821,10 @@ export default class ASTBuilder {
     }, token);
   }
 
+  /**
+   * reads an expression between parentheses.
+   * @returns the expression inside the parentheses.
+   */
   private group () {
     this.expect(TokenType.LPAREN);
 
@@ -734,6 +834,10 @@ export default class ASTBuilder {
     return value;
   }
 
+  /**
+   * reads an expression, including a trailing conditional expression.
+   * @returns the parsed expression.
+   */
   parseExpression (): Expression {
     const start = this.current();
     const test = this.binary(1);
@@ -753,6 +857,11 @@ export default class ASTBuilder {
     }, start);
   }
 
+  /**
+   * groups binary operators by precedence, starting at the given minimum.
+   * @param minimum - lowest operator precedence to consume.
+   * @returns the expression grouped by precedence.
+   */
   private binary (minimum: number): Expression {
     const start = this.current();
     let left = this.unary();
@@ -777,6 +886,10 @@ export default class ASTBuilder {
     return left;
   }
 
+  /**
+   * reads leading negation operators before calls and other expressions.
+   * @returns the expression with any leading negation operators.
+   */
   private unary (): Expression {
     const token = this.take(TokenType.NOT) || this.take(TokenType.OPERATOR, '-');
 
@@ -791,6 +904,10 @@ export default class ASTBuilder {
     }, token);
   }
 
+  /**
+   * reads chained calls, member access, indexing, and a trailing update.
+   * @returns the expression after calls, access, and updates.
+   */
   parseCallExpression (): Expression {
     const start = this.current();
     let value = this.locate(this.parsePrimary(), start);
@@ -832,6 +949,11 @@ export default class ASTBuilder {
     }, start);
   }
 
+  /**
+   * reads a property after a dot, allowing keywords as property names.
+   * @param object - expression before the dot.
+   * @returns the member access with its property position attached.
+   */
   parseMemberExpression (object: Expression): MemberExpression {
     this.advance();
 
@@ -844,6 +966,10 @@ export default class ASTBuilder {
     }, token);
   }
 
+  /**
+   * reads a literal, name, function, or grouped expression.
+   * @returns the starting expression before calls or operators.
+   */
   parsePrimary (): Expression {
     const token = this.current();
 

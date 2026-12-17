@@ -23,6 +23,11 @@ export default class Flow {
     this.code = code;
   }
 
+  /**
+   * finds breaks and continues that can leave the current loop or switch.
+   * @param node - statement to inspect.
+   * @returns flags for breaks and continues affecting the surrounding construct.
+   */
   private exits (node: Statement): number {
     if (!node) {
       return 0;
@@ -73,6 +78,11 @@ export default class Flow {
     return mask;
   }
 
+  /**
+   * checks that the loop or switch has not been marked as finished.
+   * @param state - loop or switch state variable.
+   * @returns a reporter testing whether the state is below the finished marker.
+   */
   private running (state: VariableBinding) {
     return this.code.reporter('operator_lt', {
       OPERAND1: this.code.read(state),
@@ -87,6 +97,12 @@ export default class Flow {
     });
   }
 
+  /**
+   * emits statements and skips the rest after a break or continue.
+   * @param body - statements to emit in order.
+   * @param scope - scope receiving the blocks.
+   * @returns {void}
+   */
   statements (body: Statement[], scope: Scope) {
     const code = this.code;
 
@@ -131,6 +147,12 @@ export default class Flow {
     }
   }
 
+  /**
+   * builds a loop with any state needed for break, continue, and test side effects.
+   * @param node - for, while, or repeat loop.
+   * @param outer - scope receiving the completed loop.
+   * @returns {void}
+   */
   loop (node: ForStatement | WhileStatement | RepeatStatement, outer: Scope) {
     const code = this.code;
     const scope = outer.createChild();
@@ -237,6 +259,12 @@ export default class Flow {
     code.extend(outer, scope);
   }
 
+  /**
+   * checks whether a switch can use branches without fallthrough state.
+   * @param node - switch statement to inspect.
+   * @param node.cases - case bodies to check for exits and fallthrough.
+   * @returns whether the switch can run without a state variable.
+   */
   private direct ({ cases }: SwitchStatement) {
     return cases.every(({ body }, i) => {
       for (const child of body) {
@@ -258,6 +286,12 @@ export default class Flow {
     });
   }
 
+  /**
+   * builds case selection and carries out any fallthrough between cases.
+   * @param node - switch statement to emit.
+   * @param scope - scope receiving case selection and bodies.
+   * @returns {void}
+   */
   switch (node: SwitchStatement, scope: Scope) {
     const code = this.code;
     const { cases } = node;
@@ -326,7 +360,7 @@ export default class Flow {
       return;
     }
 
-    // Negative case numbers allow fallthrough. A break jumps past every case.
+    // negative case numbers let us fall through until a break skips the rest.
     let continues = false;
 
     for (const [i, body] of bodies.entries()) {

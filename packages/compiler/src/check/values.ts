@@ -85,6 +85,11 @@ export const primitives: Primitive[] = [
 ];
 
 export class TypeSystem {
+  /**
+   * turns compiler bindings into the types visible to claw programs.
+   * @param bindings - compiler bindings to expose to the type checker.
+   * @returns the type of each named binding.
+   */
   bindingTypes (bindings: Bindings): Record<string, ValueType> {
     return Object.fromEntries(
       Object.entries(bindings).map(([name, binding]) => {
@@ -134,6 +139,11 @@ export class TypeSystem {
     );
   }
 
+  /**
+   * formats a type for error messages and hover text.
+   * @param type - type to format.
+   * @returns readable type text for errors and editor hints.
+   */
   describe (type: ValueType): string {
     if (typeof type === 'string') {
       return type;
@@ -186,6 +196,11 @@ export class TypeSystem {
     return typeof type === 'object' && type.kind === 'union' ? type.members : [type];
   }
 
+  /**
+   * flattens a union and removes duplicate or already-covered members.
+   * @param types - types to combine.
+   * @returns the simplified union, or never when it has no members.
+   */
   union (types: ValueType[]): ValueType {
     const flattened = types.flatMap(type => this.members(type));
 
@@ -238,6 +253,11 @@ export class TypeSystem {
     };
   }
 
+  /**
+   * replaces literal types with their primitive types, including inside arrays.
+   * @param type - type whose literal members should be widened.
+   * @returns the widened type.
+   */
   widen (type: ValueType): ValueType {
     if (typeof type === 'string') {
       return type;
@@ -258,6 +278,12 @@ export class TypeSystem {
     }
   }
 
+  /**
+   * checks whether a value of the actual type fits the expected type.
+   * @param actual - type of the supplied value.
+   * @param expected - type the destination accepts.
+   * @returns whether the actual type fits the expected type.
+   */
   isAssignable (actual: ValueType, expected: ValueType): boolean {
     if (structType(actual) || structType(expected)) {
       return actual === expected || actual === 'never';
@@ -320,6 +346,13 @@ export class TypeSystem {
     return false;
   }
 
+  /**
+   * finds an operator result type, accounting for numeric and text addition.
+   * @param operator - binary operator symbol.
+   * @param left - left operand type.
+   * @param right - right operand type.
+   * @returns the operator's result type.
+   */
   binary (operator: string, left: ValueType, right: ValueType): ValueType {
     if (['==', '!=', '<', '>', '<=', '>=', '&&', '||'].includes(operator)) {
       return 'boolean';
@@ -360,6 +393,12 @@ export class TypeSystem {
     return this.union(['number', 'string']);
   }
 
+  /**
+   * looks up a property, requiring it to exist on every union member.
+   * @param type - type being accessed.
+   * @param property - property name.
+   * @returns the property type, or undefined when it is unavailable.
+   */
   member (type: ValueType, property: string): ValueType {
     if (type === 'any') {
       return 'any';
@@ -396,6 +435,11 @@ export class TypeSystem {
     }
   }
 
+  /**
+   * gets the item type when every union member can be indexed.
+   * @param type - type being indexed.
+   * @returns the item type, or undefined when it cannot be indexed.
+   */
   element (type: ValueType): ValueType {
     if (type === 'any') {
       return 'any';

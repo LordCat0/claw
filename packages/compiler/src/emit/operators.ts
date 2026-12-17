@@ -29,6 +29,11 @@ export default class Operators {
     this.code = code;
   }
 
+  /**
+   * checks whether syntax or type facts guarantee a numeric value.
+   * @param node - operand to inspect.
+   * @returns whether it is known to produce a number.
+   */
   numeric (node: Expression) {
     const type = this.code.types.facts(node).expressionType;
 
@@ -41,6 +46,11 @@ export default class Operators {
     );
   }
 
+  /**
+   * checks whether a string literal forces addition to join text.
+   * @param node - operand to inspect.
+   * @returns whether it is a string literal that forces text joining.
+   */
   private text (node: Expression) {
     return (
       node.type === NodeType.StringLiteral &&
@@ -48,6 +58,15 @@ export default class Operators {
     );
   }
 
+  /**
+   * evaluates operands in order and chooses the matching scratch operator.
+   * @param operator - binary operator symbol.
+   * @param lhs - left operand expression.
+   * @param rhs - right operand expression.
+   * @param scope - scope receiving evaluation blocks.
+   * @param [left] - already evaluated left input, if available.
+   * @returns the operator's result input.
+   */
   binary (
     operator: string,
     lhs: Expression,
@@ -96,6 +115,11 @@ export default class Operators {
     return ['!=', '<=', '>='].includes(operator) ? code.not(result) : result;
   }
 
+  /**
+   * checks whether an expression only uses literals, names, and operators.
+   * @param node - expression to inspect.
+   * @returns whether it only uses literals, names, and operators.
+   */
   private pure (node: Expression): boolean {
     switch (node.type) {
       case NodeType.BinaryExpression:
@@ -112,6 +136,16 @@ export default class Operators {
     }
   }
 
+  /**
+   * skips the right operand when needed to avoid unwanted side effects.
+   * @param and - whether this is logical and rather than logical or.
+   * @param left - evaluated left input.
+   * @param right - right input built in the next scope.
+   * @param scope - scope receiving the result and branch blocks.
+   * @param next - pending side effects from the right operand.
+   * @param rhs - right expression used to check for side effects.
+   * @returns the boolean result input.
+   */
   private logical (
     and: boolean,
     left: ScratchInput,
@@ -153,6 +187,15 @@ export default class Operators {
     });
   }
 
+  /**
+   * chooses numeric addition or text joining by checking the values at runtime.
+   * @param left - evaluated left input.
+   * @param right - evaluated right input.
+   * @param scope - scope receiving the numeric check and branches.
+   * @param checkLeft - whether the left value needs a numeric check.
+   * @param checkRight - whether the right value needs a numeric check.
+   * @returns the sum or joined text input.
+   */
   private dynamicSum (
     left: ScratchInput,
     right: ScratchInput,
@@ -160,7 +203,7 @@ export default class Operators {
     checkLeft: boolean,
     checkRight: boolean
   ) {
-    // Numeric strings still add. Only the genuinely ambiguous cases need both paths.
+    // numeric strings still add, so check before joining them as text.
     const code = this.code;
     const result = code.temporary(scope);
     code.write(result, left, scope);

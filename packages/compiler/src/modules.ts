@@ -29,6 +29,11 @@ export class Modules {
   private resolve: (source: string, importer: string) => Promise<string>;
   private testing: boolean;
 
+  /**
+   * connects type checking to the modules loaded by this resolver.
+   * @param resolve - resolver for imports that are not local files or extensions.
+   * @param testing - whether test files can use testing blocks.
+   */
   constructor (resolve: Modules['resolve'], testing: boolean) {
     this.resolve = resolve;
     this.testing = testing;
@@ -41,6 +46,12 @@ export class Modules {
     });
   }
 
+  /**
+   * parses a file once and queues its imports for loading.
+   * @param file - module file path.
+   * @returns the cached or newly parsed module.
+   * @throws {Error} when the file cannot be read or parsed.
+   */
   read (file: string) {
     let source: string;
 
@@ -70,8 +81,14 @@ export class Modules {
     return module;
   }
 
+  /**
+   * loads the queued imports, then checks the entry modules for type errors.
+   * @param entries - entry modules whose dependencies must be checked.
+   * @returns {Promise<void>}
+   * @throws {Error} when an import fails or type checking finds problems.
+   */
   async check (entries: Module[]) {
-    // Reading an import adds new files to the end of this queue.
+    // loading imports can add more files to this queue.
     for (const module of this.pending) {
       for (const statement of module.program.body) {
         if (statement.type !== NodeType.ImportStatement) {
@@ -108,6 +125,15 @@ export class Modules {
     }
   }
 
+  /**
+   * loads a local module, asset, or extension for an import.
+   * @param module - module containing the import.
+   * @param node - import statement to load.
+   * @param node.source - import specifier.
+   * @param node.typeOnly - whether the import only supplies types.
+   * @returns {Promise<void>}
+   * @throws {Error} when the import cannot be loaded or is unavailable in this file.
+   */
   private async load (module: Module, { source, typeOnly }: ImportStatement) {
     if (module.dependencies[source]) {
       return;
@@ -161,16 +187,32 @@ export class Modules {
     }
   }
 
+  /**
+   * gets the imported or exported names that need runtime bindings.
+   * @param node - import or export statement.
+   * @returns names that need runtime bindings.
+   */
   names (node: ImportStatement | ExportStatement) {
     return this.types.facts(node).runtimeNames ?? node.names;
   }
 
+  /**
+   * checks whether an import needs to run in the project.
+   * @param node - import statement to inspect.
+   * @returns whether the imported module needs to run.
+   */
   runtime (node: ImportStatement) {
     const names = this.names(node);
 
     return !node.typeOnly && (!node.names.length || names.length > 0);
   }
 
+  /**
+   * puts imported modules first and rejects runtime import cycles.
+   * @param entry - entry module for a sprite.
+   * @returns runtime modules in dependency order.
+   * @throws {Error} when runtime imports form a cycle.
+   */
   order (entry: Module) {
     const ordered: Module[] = [];
     const state: Record<string, 'visiting' | 'done'> = Object.create(null);

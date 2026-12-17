@@ -103,12 +103,24 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
   private readonly modules: Record<string, CheckedModule> = Object.create(null);
   private readonly extensions: Record<string, Bindings>;
 
+  /**
+   * checks a statement sequence and returns its possible completion flags.
+   * @param body - statements to check in order.
+   * @param scope - type scope for their bindings.
+   * @param module - module collecting exports and deferred checks.
+   * @returns flags for the ways the statements can finish.
+   */
   abstract checkStatements (
     body: Statement[],
     scope: TypeScope,
     module: CheckedModule
   ): number;
 
+  /**
+   * gets the type-checking notes attached to a syntax node or token.
+   * @param node - syntax node or token to annotate.
+   * @returns its shared type-checking notes.
+   */
   facts (node: object): TypeFacts {
     const { id } = sourceOf(node);
     this.annotations[id] ??= {};
@@ -120,6 +132,11 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
     return this.rules.describe(type);
   }
 
+  /**
+   * builds the starting type scope from the available block bindings.
+   * @param globals - block bindings available without imports.
+   * @param extensions - block bindings grouped by extension name.
+   */
   constructor (globals: Bindings, extensions: Record<string, Bindings>) {
     super();
     this.builtins = this.child();
@@ -127,6 +144,11 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
     this.extensions = extensions;
   }
 
+  /**
+   * checks a module once and resolves its exported types and function results.
+   * @param source - parsed module to check.
+   * @returns the cached or newly checked module.
+   */
   check (source: TypeModule) {
     if (this.modules[source.file]) {
       return this.modules[source.file];
@@ -160,6 +182,11 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
     return Object.hasOwn(this.modules, file);
   }
 
+  /**
+   * creates a nested scope that shares its parent's return tracking.
+   * @param [parent] - enclosing type scope.
+   * @returns an empty scope linked to its parent.
+   */
   child (parent?: TypeScope): TypeScope {
     return {
       parent,
@@ -170,6 +197,14 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
     };
   }
 
+  /**
+   * searches this scope and its parents for a value or type alias.
+   * @template K - value or alias table to search.
+   * @param scope - starting scope.
+   * @param name - binding name to find.
+   * @param kind - whether to search values or aliases.
+   * @returns the nearest matching binding, or undefined.
+   */
   lookup<K extends 'values' | 'aliases'> (
     scope: TypeScope,
     name: string,
@@ -182,6 +217,12 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
     }
   }
 
+  /**
+   * checks whether an assignment target can accept a list literal.
+   * @param target - assignment target to inspect.
+   * @param scope - type scope containing the target.
+   * @returns whether the target can take a list literal.
+   */
   acceptsListItems (target: Expression, scope: TypeScope) {
     if (target.type === NodeType.MemberExpression) {
       return !this.facts(target.object).struct;
@@ -206,6 +247,16 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
     return names?.[index] ?? location;
   }
 
+  /**
+   * adds a value binding and reports name clashes involving enums.
+   * @param scope - scope receiving the binding.
+   * @param module - module used for error locations.
+   * @param node - declaration or import that introduces the name.
+   * @param name - binding name.
+   * @param type - type to assign to the binding.
+   * @param [token] - token to mark if the name clashes.
+   * @returns {void}
+   */
   protected defineValue (
     scope: TypeScope,
     module: CheckedModule,
@@ -229,6 +280,14 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
     }
   }
 
+  /**
+   * records a type error at the given token or the node's source position.
+   * @param module - module containing the error.
+   * @param node - syntax node used for the default location.
+   * @param message - error message to record.
+   * @param [token] - token to mark instead of the node's starting token.
+   * @returns {void}
+   */
   report (
     module: CheckedModule,
     node: object,
@@ -244,6 +303,13 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
     }
   }
 
+  /**
+   * attaches a type and optional enum marker to a token for editor hints.
+   * @param token - token receiving the editor hint.
+   * @param type - type to show.
+   * @param [enumToken] - enum highlighting marker.
+   * @returns {void}
+   */
   hover (token: Token, type: ValueType, enumToken?: EnumToken) {
     if (token) {
       this.facts(token).hover = type;
@@ -256,6 +322,15 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
     }
   }
 
+  /**
+   * reports a type mismatch with an optional explanation of the assignment.
+   * @param actual - type of the supplied value.
+   * @param expected - type the destination accepts.
+   * @param node - syntax node to mark on a mismatch.
+   * @param module - module containing the assignment.
+   * @param [context] - explanation to put before the error message.
+   * @returns {void}
+   */
   requireAssignable (
     actual: ValueType,
     expected: ValueType,
@@ -273,6 +348,13 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
     }
   }
 
+  /**
+   * resolves type syntax using the aliases and builtins in scope.
+   * @param syntax - parsed type annotation.
+   * @param scope - scope containing referenced type names.
+   * @param module - module used for errors and type hints.
+   * @returns the resolved value type.
+   */
   resolveAnnotation (
     syntax: TypeSyntax,
     scope: TypeScope,
@@ -360,6 +442,14 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
     }
   }
 
+  /**
+   * applies a builtin utility type to its resolved arguments.
+   * @param name - utility type name.
+   * @param args - resolved type and optional keys or comparison type.
+   * @param syntax - annotation used for error locations.
+   * @param module - module containing the annotation.
+   * @returns the utility result, or any when its arguments are invalid.
+   */
   resolveUtilityType (
     name: string,
     [type, keys]: ValueType[],
@@ -455,6 +545,13 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
     }
   }
 
+  /**
+   * registers type names before checking their bodies so forward references work.
+   * @param body - statements whose type declarations should be registered.
+   * @param scope - scope receiving the aliases.
+   * @param module - module used for errors and deferred resolution.
+   * @returns {void}
+   */
   declareTypes (body: Statement[], scope: TypeScope, module: CheckedModule) {
     for (const statement of body) {
       if (
@@ -517,6 +614,13 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
     }
   }
 
+  /**
+   * lays out struct fields, flattening nested structs into scalar slots.
+   * @param statement - struct declaration to lay out.
+   * @param scope - scope containing field type names.
+   * @param module - module used for field errors.
+   * @returns the struct type with flat field offsets and widths.
+   */
   structDeclaration (
     statement: StructDeclaration,
     scope: TypeScope,
@@ -576,6 +680,13 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
     };
   }
 
+  /**
+   * brings imported types and values into scope and records runtime names.
+   * @param statement - import whose names should enter scope.
+   * @param scope - scope receiving imported bindings.
+   * @param module - module containing the import.
+   * @returns {void}
+   */
   importTypes (statement: ImportStatement, scope: TypeScope, module: CheckedModule) {
     const { source, names, typeOnly } = statement;
     let values: Record<string, ValueType>;
@@ -711,6 +822,13 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
     this.facts(statement).runtimeNames = runtime;
   }
 
+  /**
+   * collects exported types and values and records which names need blocks.
+   * @param statement - export listing the names to publish.
+   * @param scope - scope to look up the names in.
+   * @param module - module receiving the exported bindings.
+   * @returns {void}
+   */
   exportTypes (statement: ExportStatement, scope: TypeScope, module: CheckedModule) {
     const runtime: string[] = [];
 

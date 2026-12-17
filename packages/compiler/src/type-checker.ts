@@ -32,7 +32,7 @@ export {
 } from './check/values.ts';
 export type { TypeModule } from './check/environment.ts';
 
-// A statement can finish in several ways depending on which branch runs.
+// different branches can leave the same statement in different ways.
 const Completion = {
   Next: 1,
   Break: 2,
@@ -43,6 +43,14 @@ const Completion = {
 };
 
 class TypeChecker extends TypeEnvironment {
+  /**
+   * checks parameter types and defers return inference until the body is needed.
+   * @param node - function declaration or expression to check.
+   * @param scope - enclosing type scope.
+   * @param module - module collecting errors and deferred function checks.
+   * @param [context] - expected function type used for untyped parameters.
+   * @returns the function type with its deferred result resolver.
+   */
   checkProcedure (
     node: FunctionDeclaration | FunctionExpression,
     scope: TypeScope,
@@ -133,6 +141,14 @@ class TypeChecker extends TypeEnvironment {
     return type;
   }
 
+  /**
+   * checks a statement sequence and combines its possible completion flags.
+   * @param body - statements to check in order.
+   * @param scope - scope containing their type bindings.
+   * @param module - module collecting exports and deferred checks.
+   * @param [reachable=true] - whether execution can reach the sequence.
+   * @returns flags for the ways the sequence can finish.
+   */
   checkStatements (
     body: Statement[],
     scope: TypeScope,
@@ -163,6 +179,11 @@ class TypeChecker extends TypeEnvironment {
     return completion;
   }
 
+  /**
+   * gets a literal's truth value using scratch rules, if it is known.
+   * @param expression - literal or enum member to inspect.
+   * @returns its truth value, or undefined when it is not known.
+   */
   literalTruth (expression: Expression) {
     expression = this.facts(expression).enumMember || expression;
 
@@ -179,6 +200,14 @@ class TypeChecker extends TypeEnvironment {
     }
   }
 
+  /**
+   * checks a statement and returns the ways it can finish.
+   * @param node - statement to check.
+   * @param scope - scope containing its type bindings.
+   * @param module - module used for errors and exports.
+   * @param reachable - whether execution can reach the statement.
+   * @returns flags for the ways the statement can finish.
+   */
   checkStatement (
     node: Statement,
     scope: TypeScope,
@@ -551,6 +580,11 @@ class TypeChecker extends TypeEnvironment {
     return Completion.Next;
   }
 
+  /**
+   * checks whether a literal repeat count runs at least once after rounding.
+   * @param count - repeat count expression.
+   * @returns whether a known count runs, or undefined for a computed count.
+   */
   repeatRuns (count: Expression) {
     count = this.facts(count).enumMember || count;
 
@@ -563,6 +597,15 @@ class TypeChecker extends TypeEnvironment {
     }
   }
 
+  /**
+   * checks list method arguments and works out the result type.
+   * @param receiver - array type receiving the method call.
+   * @param node - call used for argument locations.
+   * @param property - list method name.
+   * @param args - checked argument types.
+   * @param module - module used for errors.
+   * @returns the method's result type.
+   */
   listCall (
     receiver: Extract<ValueType, { kind: 'array' }>,
     node: CallExpression,
@@ -675,6 +718,13 @@ class TypeChecker extends TypeEnvironment {
     }
   }
 
+  /**
+   * checks that list items are scalar values and combines their types.
+   * @param node - array literal containing the items.
+   * @param scope - scope used to check item expressions.
+   * @param module - module used for item errors.
+   * @returns the array type with its combined item type.
+   */
   listItems (
     node: ArrayExpression,
     scope: TypeScope,
@@ -698,6 +748,14 @@ class TypeChecker extends TypeEnvironment {
     };
   }
 
+  /**
+   * checks an expression and saves its type for block generation and editor hints.
+   * @param node - expression to check.
+   * @param scope - scope containing referenced bindings.
+   * @param module - module used for errors and editor hints.
+   * @param [expected] - expected type for function or struct literals.
+   * @returns the expression's type.
+   */
   checkExpression (
     node: Expression,
     scope: TypeScope,
@@ -752,6 +810,14 @@ class TypeChecker extends TypeEnvironment {
     return type;
   }
 
+  /**
+   * checks a struct literal for missing, duplicate, and mistyped fields.
+   * @param node - struct literal to check.
+   * @param scope - scope used to check field values.
+   * @param module - module used for field errors.
+   * @param [type] - expected struct layout.
+   * @returns the struct type, or any when no struct type was supplied.
+   */
   structLiteral (
     node: StructLiteral,
     scope: TypeScope,
@@ -810,6 +876,14 @@ class TypeChecker extends TypeEnvironment {
     return type;
   }
 
+  /**
+   * works out an expression's type from its inputs and bindings.
+   * @param node - expression other than a function or struct literal.
+   * @param scope - scope containing referenced bindings.
+   * @param module - module used for errors and editor hints.
+   * @param [expected] - expected struct type for conditional branches.
+   * @returns the inferred expression type.
+   */
   inferExpression (
     node: Exclude<Expression, FunctionExpression | StructLiteral>,
     scope: TypeScope,
@@ -1015,6 +1089,13 @@ class TypeChecker extends TypeEnvironment {
     }
   }
 
+  /**
+   * checks calls against function parameters or list method rules.
+   * @param node - function or list method call to check.
+   * @param scope - scope containing the callee and argument bindings.
+   * @param module - module used for call errors and editor hints.
+   * @returns the call's result type.
+   */
   private checkCall (
     node: CallExpression,
     scope: TypeScope,

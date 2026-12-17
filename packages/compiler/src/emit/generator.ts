@@ -44,6 +44,13 @@ export default class Generator extends Blocks {
     this.testing = testing;
   }
 
+  /**
+   * finds a name or object member, or binds an inline function.
+   * @param node - name, member access, or function expression.
+   * @param scope - scope to resolve the expression in.
+   * @returns the matching binding, or undefined.
+   * @throws {Error} when an object does not have the requested member.
+   */
   resolveBinding (node: Expression, scope: Scope): Binding | undefined {
     if (node.type === NodeType.FunctionExpression) {
       return this.procedures.bind(node, scope);
@@ -70,6 +77,13 @@ export default class Generator extends Blocks {
     return object.members[node.property];
   }
 
+  /**
+   * builds nested member bindings over a struct's flat storage fields.
+   * @param type - struct layout.
+   * @param fields - bindings for the flattened storage slots.
+   * @param constant - whether the whole struct is read-only.
+   * @returns the struct binding with nested member access.
+   */
   struct (
     type: StructType,
     fields: VariableBinding[],
@@ -96,6 +110,12 @@ export default class Generator extends Blocks {
     };
   }
 
+  /**
+   * emits a scalar or a struct's fields in order without repeating side effects.
+   * @param node - scalar or struct expression.
+   * @param scope - scope receiving evaluation blocks.
+   * @returns one scalar input or the flattened struct inputs.
+   */
   values (node: Expression, scope: Scope): ScratchInput[] {
     const type = this.types.facts(node).struct;
 
@@ -147,6 +167,12 @@ export default class Generator extends Blocks {
     }
   }
 
+  /**
+   * selects a property's slots from a computed struct value.
+   * @param node - property access on a struct expression.
+   * @param scope - scope receiving object evaluation blocks.
+   * @returns the inputs covering the selected property's slots.
+   */
   private member (
     node: Extract<Expression, { type: 'MemberExpression' }>,
     scope: Scope
@@ -157,6 +183,11 @@ export default class Generator extends Blocks {
     return this.values(node.object, scope).slice(offset, offset + width);
   }
 
+  /**
+   * reads a numeric literal input, returning nan for computed inputs.
+   * @param input - scratch input to inspect.
+   * @returns its numeric literal value, or nan for other inputs.
+   */
   literalNumber (input: ScratchInput) {
     if (
       input?.[0] === 1 &&
@@ -169,6 +200,14 @@ export default class Generator extends Blocks {
     return NaN;
   }
 
+  /**
+   * emits a scalar expression and appends any blocks needed to evaluate it.
+   * @param node - scalar expression to emit.
+   * @param scope - scope receiving evaluation blocks.
+   * @param [asValue=true] - whether a scalar result is required.
+   * @returns the value input, or a command block id when the result is unused.
+   * @throws {Error} when the expression cannot be used as a scalar value.
+   */
   value (node: Expression, scope: Scope, asValue = true): ScratchInput {
     node = this.types.facts(node).enumMember ?? node;
 
@@ -236,6 +275,13 @@ export default class Generator extends Blocks {
     }
   }
 
+  /**
+   * selects a known branch or stores the chosen branch's results in temporaries.
+   * @param node - conditional expression.
+   * @param scope - scope receiving the branch and any result storage.
+   * @param asValue - whether to collect the branch's result.
+   * @returns result inputs, or the last command block id in an array.
+   */
   private conditional (
     node: ConditionalExpression,
     scope: Scope,
@@ -280,6 +326,14 @@ export default class Generator extends Blocks {
     return asValue ? result.map(variable => this.read(variable)) : [scope.lastBlock];
   }
 
+  /**
+   * builds access to a list item, length, or contents for reading or writing.
+   * @param node - list index or property access.
+   * @param scope - scope receiving access blocks.
+   * @param [writing=false] - whether this access will be assigned to.
+   * @returns helpers for reading and updating the selected target.
+   * @throws {Error} when the object is not a list or the property cannot be assigned.
+   */
   private listTarget (
     node: Extract<Expression, { type: 'IndexExpression' | 'MemberExpression' }>,
     scope: Scope,
@@ -310,6 +364,15 @@ export default class Generator extends Blocks {
     return target;
   }
 
+  /**
+   * increments or decrements a target, saving the old value when it is used.
+   * @param node - target of the update.
+   * @param operator - increment or decrement operator.
+   * @param scope - scope receiving the update blocks.
+   * @param asValue - whether the old value is needed.
+   * @returns the old value input, or the last command block id.
+   * @throws {Error} when the target cannot be updated.
+   */
   private update (
     node: Expression,
     operator: string,
@@ -359,6 +422,13 @@ export default class Generator extends Blocks {
     return asValue ? old : scope.lastBlock;
   }
 
+  /**
+   * writes a scalar, list, or struct assignment and handles compound operators.
+   * @param node - assignment with its target, value, and optional operator.
+   * @param scope - scope receiving the assignment blocks.
+   * @returns {void}
+   * @throws {Error} when the target cannot be assigned.
+   */
   private assign (node: Extract<Statement, { type: 'Assignment' }>, scope: Scope) {
     const { target, value, operator } = node;
     const binding = this.resolveBinding(target, scope);
@@ -430,6 +500,12 @@ export default class Generator extends Blocks {
     }
   }
 
+  /**
+   * binds a declaration and allocates the storage its initial value needs.
+   * @param node - variable, list, or struct declaration.
+   * @param scope - scope receiving the new binding and initialization blocks.
+   * @returns {void}
+   */
   private declaration (node: VarDeclaration, scope: Scope) {
     const { name, init, constant, list } = node;
     const type = this.types.facts(node).struct;
@@ -475,6 +551,13 @@ export default class Generator extends Blocks {
     this.flow.statements(body, scope);
   }
 
+  /**
+   * emits a statement into the current scope.
+   * @param node - statement to emit.
+   * @param scope - scope receiving its bindings and blocks.
+   * @returns {void}
+   * @throws {Error} when a statement is used in an unsupported location.
+   */
   statement (node: Statement, scope: Scope): void {
     switch (node.type) {
       case NodeType.Block: {
@@ -570,6 +653,10 @@ export default class Generator extends Blocks {
     }
   }
 
+  /**
+   * adds recursive local saving and optimizes the completed sprite.
+   * @returns {void}
+   */
   finish () {
     this.procedures.preserveLocals();
     new Optimizer(this.root).run();

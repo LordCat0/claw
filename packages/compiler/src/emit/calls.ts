@@ -16,6 +16,14 @@ export default class Calls {
     this.code = code;
   }
 
+  /**
+   * resolves a call and sends it to the function or list method builder.
+   * @param node - function or list method call.
+   * @param scope - scope used for bindings and emitted blocks.
+   * @param asValue - whether the result is needed.
+   * @returns result inputs, or the last command block id in an array.
+   * @throws {Error} when the callee or its result use is invalid.
+   */
   emit (node: CallExpression, scope: Scope, asValue: boolean): ScratchInput[] {
     const { callee, arguments: args } = node;
     const binding = this.code.resolveBinding(callee, scope);
@@ -47,6 +55,15 @@ export default class Calls {
     throw new Error('Expected a function.');
   }
 
+  /**
+   * checks arguments and emits a procedure, event, reporter, or command call.
+   * @param fn - resolved function binding.
+   * @param expressions - unevaluated call arguments.
+   * @param scope - scope receiving the call blocks.
+   * @param asValue - whether the result is needed.
+   * @returns result inputs, or the last command block id in an array.
+   * @throws {Error} when the arguments, event placement, or result use is invalid.
+   */
   private invoke (
     fn: FunctionBinding,
     expressions: Expression[],
@@ -92,7 +109,7 @@ export default class Calls {
 
     if (fn.blockType === 'hat') {
       code.insertBlock(block);
-      // A hat can still read its inputs after the startup script finishes.
+      // hats can read these inputs later, so keep their temporaries out of the pool.
       scope.temporaries.values.splice(0, scope.temporaries.next);
       scope.temporaries.next = 0;
 
@@ -120,6 +137,14 @@ export default class Calls {
     return [code.append(scope, block)];
   }
 
+  /**
+   * evaluates arguments in order and binds dropdowns, callbacks, and data names.
+   * @param fn - binding describing the expected arguments.
+   * @param expressions - arguments in source order.
+   * @param scope - scope used for bindings and side effects.
+   * @returns the evaluated inputs, dropdown fields, and body stacks.
+   * @throws {Error} when a dropdown, data name, or callback is invalid.
+   */
   private arguments (
     fn: FunctionBinding,
     expressions: Expression[],

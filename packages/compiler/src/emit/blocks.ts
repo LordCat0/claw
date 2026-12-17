@@ -38,6 +38,11 @@ export default class Blocks {
     this.id = id;
   }
 
+  /**
+   * adds a block, copying any input blocks that already have a parent.
+   * @param options - block contents and existing child links.
+   * @returns the inserted block id.
+   */
   insertBlock (options: BlockOptions) {
     const id = this.id();
     const { blocks } = this.root;
@@ -48,7 +53,7 @@ export default class Blocks {
       blocks[block.next].parent = id;
     }
 
-    // Scratch insists that every reporter have just one parent.
+    // scratch insists that every reporter have just one parent.
     for (const [name, input] of Object.entries(block.inputs)) {
       if (!Array.isArray(input)) {
         continue;
@@ -73,6 +78,11 @@ export default class Blocks {
     return id;
   }
 
+  /**
+   * checks whether a stack ends with a return or a stop that has no next block.
+   * @param scope - stack to inspect.
+   * @returns whether its last block stops the stack, or undefined for an empty stack.
+   */
   endsWithStop (scope: Scope) {
     const last = this.root.blocks[scope.lastBlock];
 
@@ -83,6 +93,13 @@ export default class Blocks {
     );
   }
 
+  /**
+   * joins a stack to this scope unless the scope already ends with a stop.
+   * @param scope - stack receiving the new blocks.
+   * @param first - first block id in the added stack.
+   * @param last - last block id in the added stack.
+   * @returns {void}
+   */
   private link (scope: Scope, first: string, last: string) {
     if (!first || this.endsWithStop(scope)) {
       return;
@@ -108,6 +125,13 @@ export default class Blocks {
     this.link(scope, child.firstBlock, child.lastBlock);
   }
 
+  /**
+   * connects a scope's stack to a control block input.
+   * @param parent - control block id.
+   * @param input - substack input name.
+   * @param scope - stack to attach.
+   * @returns {void}
+   */
   attachSubstack (parent: string, input: string, scope: Scope) {
     if (!scope.firstBlock) {
       return;
@@ -117,6 +141,14 @@ export default class Blocks {
     this.root.blocks[scope.firstBlock].parent = parent;
   }
 
+  /**
+   * adds an if block with an optional else stack.
+   * @param scope - scope receiving the if block.
+   * @param condition - boolean input selecting the branch.
+   * @param yes - stack to run when true.
+   * @param [no] - stack to run when false.
+   * @returns the if block id.
+   */
   branch (scope: Scope, condition: ScratchInput, yes: Scope, no?: Scope) {
     const id = this.append(scope, {
       opcode: no?.firstBlock ? 'control_if_else' : 'control_if',
@@ -152,6 +184,14 @@ export default class Blocks {
     ];
   }
 
+  /**
+   * builds a dropdown shadow for a literal field or a computed input.
+   * @param opcode - dropdown shadow opcode.
+   * @param name - dropdown field name.
+   * @param field - literal dropdown value, if available.
+   * @param input - computed input used when no literal field is supplied.
+   * @returns the dropdown input with its shadow block.
+   */
   menu (
     opcode: string,
     name: string,
@@ -173,6 +213,12 @@ export default class Blocks {
     return field ? [1, shadow] : [3, input[1], shadow];
   }
 
+  /**
+   * allocates sprite storage and tracks it as a local when inside a procedure.
+   * @param name - base name for the scratch variable.
+   * @param [scope] - scope whose procedure owns the local.
+   * @returns the variable binding with its storage field.
+   */
   variable (name: string, scope?: Scope): VariableBinding {
     const id = this.id();
     const label = `${name}@${id}`;
@@ -187,6 +233,11 @@ export default class Blocks {
     return variable;
   }
 
+  /**
+   * reuses the next temporary variable or allocates one for this scope.
+   * @param scope - scope owning the temporary pool.
+   * @returns the next available temporary binding.
+   */
   temporary (scope: Scope) {
     const pool = scope.temporaries;
     const index = pool.next++;
@@ -206,6 +257,11 @@ export default class Blocks {
     });
   }
 
+  /**
+   * reads a binding from an inline value, argument, storage, or getter block.
+   * @param variable - binding to read.
+   * @returns the input that reads its value.
+   */
   read (variable: VariableBinding): ScratchInput {
     if (variable.inline) {
       return variable.inline;
@@ -229,6 +285,12 @@ export default class Blocks {
     );
   }
 
+  /**
+   * adds a reporter and tracks whether it already returns a boolean.
+   * @param block - reporter block to insert.
+   * @param [boolean=false] - whether the reporter already returns a boolean.
+   * @returns the reporter input.
+   */
   report (block: BlockOptions, boolean = false): ScratchInput {
     const id = this.insertBlock(block);
 
@@ -239,6 +301,14 @@ export default class Blocks {
     return [2, id];
   }
 
+  /**
+   * assigns through scratch storage or a binding's setter block.
+   * @param variable - binding to assign to.
+   * @param value - evaluated value input.
+   * @param scope - scope receiving the assignment.
+   * @returns the assignment block id.
+   * @throws {Error} when the binding cannot be assigned.
+   */
   write (variable: VariableBinding, value: ScratchInput, scope: Scope) {
     if (variable.constant) {
       throw new Error('This variable cannot be set.');
@@ -272,6 +342,13 @@ export default class Blocks {
     );
   }
 
+  /**
+   * increments scratch storage directly, or reads and writes a computed binding.
+   * @param variable - binding to increment.
+   * @param amount - evaluated amount to add.
+   * @param scope - scope receiving the update.
+   * @returns the update block id.
+   */
   change (variable: VariableBinding, amount: ScratchInput, scope: Scope) {
     if (variable.storage && !variable.constant) {
       return this.append(scope, {
@@ -293,6 +370,12 @@ export default class Blocks {
     return this.write(variable, sum, scope);
   }
 
+  /**
+   * saves a value before later blocks can change it, unless it is already stable.
+   * @param value - input that may change during later evaluation.
+   * @param scope - scope receiving any temporary assignment.
+   * @returns an input whose value is safe to reuse.
+   */
   capture (value: ScratchInput, scope: Scope) {
     const [mode, input] = value;
 
@@ -325,12 +408,22 @@ export default class Blocks {
     });
   }
 
+  /**
+   * builds a constant boolean reporter from empty not blocks.
+   * @param value - truth value to represent.
+   * @returns a constant boolean reporter input.
+   */
   booleanLiteral (value: boolean) {
     const truth = this.reporter('operator_not');
 
     return value ? truth : this.not(truth);
   }
 
+  /**
+   * converts an input to a boolean using scratch truth rules.
+   * @param input - value to convert.
+   * @returns a boolean reporter input using scratch truth rules.
+   */
   boolean (input: ScratchInput): ScratchInput {
     if (input[0] === 1 && Array.isArray(input[1])) {
       const value = String(input[1][1]).toLowerCase();
@@ -359,7 +452,7 @@ export default class Blocks {
       return input;
     }
 
-    // Scratch can handle numeric strings and mixed-case "false" for us.
+    // scratch can handle numeric strings and mixed-case "false" for us.
     return this.not(this.not(input));
   }
 }

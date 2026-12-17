@@ -52,6 +52,12 @@ export default class Tokenizer {
   line = 1;
   col = 1;
 
+  /**
+   * reads the source from the start and adds an end marker.
+   * @param source - claw source text.
+   * @returns tokens with source positions and a final end marker.
+   * @throws {Error} when a character is unknown or a string or comment is unclosed.
+   */
   tokenize (source: string) {
     this.source = source;
     this.tokens = [];
@@ -104,6 +110,11 @@ export default class Tokenizer {
     throw new Error(`${message} at line ${this.line}, col ${this.col}`);
   }
 
+  /**
+   * moves past text while tracking line and column positions.
+   * @param length - number of source characters to consume.
+   * @returns {void}
+   */
   private skip (length: number) {
     const end = this.pos + length;
 
@@ -117,6 +128,11 @@ export default class Tokenizer {
     }
   }
 
+  /**
+   * matches a sticky pattern at the current source position.
+   * @param pattern - sticky regular expression to run at the current position.
+   * @returns the matched text.
+   */
   private match (pattern: RegExp) {
     pattern.lastIndex = this.pos;
 
@@ -129,6 +145,10 @@ export default class Tokenizer {
     this.skip(text.length);
   }
 
+  /**
+   * reads a name or keyword, including the star in a warp function.
+   * @returns {void}
+   */
   readIdentifier () {
     const word = this.match(/function\*|\w+/y);
     const keyword = word !== Keyword.type && Object.hasOwn(Keyword, word);
@@ -136,6 +156,12 @@ export default class Tokenizer {
     this.skip(word.length);
   }
 
+  /**
+   * reads a quoted string, decoding escapes and rejecting line breaks.
+   * @param quote - opening quote character to match at the end.
+   * @returns {void}
+   * @throws {Error} when the string has a line break or no closing quote.
+   */
   readString (quote: string) {
     let end = this.pos + 1;
     let value = '';
@@ -173,6 +199,11 @@ export default class Tokenizer {
     this.skip((end < 0 ? this.source.length : end) - this.pos);
   }
 
+  /**
+   * skips a block comment and reports a missing closing marker.
+   * @returns {void}
+   * @throws {Error} when the closing comment marker is missing.
+   */
   skipBlockComment () {
     const end = this.source.indexOf('*/', this.pos + 2);
     this.skip((end < 0 ? this.source.length : end + 2) - this.pos);

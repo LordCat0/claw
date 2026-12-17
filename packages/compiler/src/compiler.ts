@@ -67,6 +67,10 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
     this.reset();
   }
 
+  /**
+   * starts a fresh project with a stage and console list.
+   * @returns {void}
+   */
   private reset () {
     this.serial = 0;
     this.zip = new JSZip();
@@ -109,6 +113,12 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
     });
   }
 
+  /**
+   * asks the registered import resolver to find a module.
+   * @param source - import specifier to resolve.
+   * @param importer - file containing the import.
+   * @returns a promise for the resolved module path.
+   */
   private resolve = (source: string, importer: string) =>
     new Promise<string>((resolve, reject) => {
       const handled = this.emit('resolveImport', {
@@ -123,6 +133,14 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
       }
     });
 
+  /**
+   * checks the sprite scripts and packs their blocks and assets into the project.
+   * @param sprites - script and optional costume paths keyed by sprite name.
+   * @param [target='scratch'] - scratch or turbowarp output format.
+   * @param [testing=false] - whether test files can use testing blocks.
+   * @returns {Promise<void>}
+   * @throws {Error} when the target, source files, imports, or assets are invalid.
+   */
   async compile (
     sprites: Record<string, SpriteFiles>,
     target: keyof typeof adapters = 'scratch',
@@ -192,6 +210,13 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
     });
   }
 
+  /**
+   * builds one sprite, running imports before the code that uses them.
+   * @param modules - checked modules and their dependencies.
+   * @param entry - entry module for the current sprite.
+   * @param code - block generator for the current sprite.
+   * @returns {void}
+   */
   private emitTarget (modules: Modules, entry: Module, code: Generator) {
     const exports: Record<string, Bindings> = Object.create(null);
     const global = new Scope();
@@ -256,6 +281,15 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
     code.finish();
   }
 
+  /**
+   * adds the requested exports to the importing scope.
+   * @param source - import specifier used in error messages.
+   * @param names - names requested by the import.
+   * @param bindings - bindings published by the imported module.
+   * @param scope - scope receiving the names.
+   * @returns {void}
+   * @throws {Error} when a requested name is not exported.
+   */
   private importNames (
     source: string,
     names: string[],
@@ -271,6 +305,14 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
     }
   }
 
+  /**
+   * collects the bindings that other modules can import.
+   * @param names - names requested by the export.
+   * @param scope - scope to resolve the names in.
+   * @param published - output table for the module's exports.
+   * @returns {void}
+   * @throws {Error} when an exported name is not defined.
+   */
   private exportNames (names: string[], scope: Scope, published: Bindings) {
     for (const name of names) {
       const binding = scope.resolve(name);
@@ -283,6 +325,13 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
     }
   }
 
+  /**
+   * binds an asset or extension import and adds it to the project.
+   * @param module - module containing the import.
+   * @param node - asset or extension import.
+   * @returns the bindings exposed by the import.
+   * @throws {Error} when an imported asset cannot be loaded.
+   */
   private external (module: Module, node: ImportStatement): Bindings {
     const { source, names } = node;
     const asset = assetImport(source);
@@ -331,6 +380,12 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
     };
   }
 
+  /**
+   * packs an asset and gives it a name that is unique within the sprite.
+   * @param file - costume or sound file to pack.
+   * @returns the asset's name within the sprite.
+   * @throws {Error} when the asset file cannot be read.
+   */
   private asset (file: string) {
     const { type, dataFormat } = assetImport(file);
     let data: Buffer;

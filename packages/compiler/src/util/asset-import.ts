@@ -15,6 +15,11 @@ const formats: Record<string, AssetType> = {
   mp3: AssetType.Sound
 };
 
+/**
+ * recognizes supported costume and sound imports by file extension.
+ * @param source - import specifier or asset path.
+ * @returns the asset kind and format, or undefined for unsupported imports.
+ */
 export function assetImport (source: string) {
   const dataFormat = path.extname(source).slice(1).toLowerCase();
 

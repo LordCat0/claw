@@ -12,6 +12,12 @@ export default class Optimizer {
   private calls: Record<string, ScratchBlock[]> = Object.create(null);
   private definitions: Blocks = Object.create(null);
 
+  /**
+   * indexes procedure definitions and calls for the optimization passes.
+   * @param sprite - sprite to optimize.
+   * @param sprite.blocks - generated blocks to rewrite.
+   * @param sprite.lists - list contents that can be preloaded.
+   */
   constructor ({ blocks, lists }: Sprite) {
     this.blocks = blocks;
     this.lists = lists;
@@ -28,6 +34,10 @@ export default class Optimizer {
     }
   }
 
+  /**
+   * simplifies procedures and lists, then removes unreachable blocks.
+   * @returns {void}
+   */
   run () {
     for (const [name, prototype] of Object.entries(this.definitions)) {
       const definition = this.blocks[prototype.parent];
@@ -46,8 +56,11 @@ export default class Optimizer {
     this.prune();
   }
 
+  /**
+   * moves literal list setup into project data when nothing else writes the list.
+   * @returns {void}
+   */
   private preloadLists () {
-    // A read-only list can pack its bags before the green flag.
     const writes: Record<string, number> = Object.create(null);
     const mutations = [
       'data_addtolist',
@@ -122,8 +135,12 @@ export default class Optimizer {
     }
   }
 
+  /**
+   * removes a final stop block when reaching the end already returns.
+   * @param definition - procedure definition whose final block should be checked.
+   * @returns {void}
+   */
   private trimReturn (definition: ScratchBlock) {
-    // Falling off the end of a custom block already returns to the caller.
     let tail = definition;
 
     while (tail.next) {
@@ -138,6 +155,12 @@ export default class Optimizer {
     }
   }
 
+  /**
+   * visits each reachable block once, following stack links and inputs.
+   * @param roots - pending block ids, consumed and extended during the walk.
+   * @param [seen] - shared table of visited block ids.
+   * @yields {string} a reachable block id.
+   */
   private *walk (
     roots: string[],
     seen: Record<string, boolean> = Object.create(null)
@@ -168,6 +191,13 @@ export default class Optimizer {
     }
   }
 
+  /**
+   * drops unused arguments and replaces arguments that are always the same literal.
+   * @param definition - procedure definition containing the body.
+   * @param prototype - procedure prototype describing the parameters.
+   * @param calls - all generated calls to this procedure.
+   * @returns {void}
+   */
   private simplifyArguments (
     definition: ScratchBlock,
     prototype: ScratchBlock,
@@ -251,6 +281,11 @@ export default class Optimizer {
     }
   }
 
+  /**
+   * checks whether an unused input can be dropped without losing side effects.
+   * @param input - unused argument input to inspect.
+   * @returns whether dropping the input has no side effects.
+   */
   private safeToDrop (input: ScratchInput) {
     return (
       Array.isArray(input[1]) ||
@@ -258,6 +293,10 @@ export default class Optimizer {
     );
   }
 
+  /**
+   * removes blocks that no event script or called procedure can reach.
+   * @returns {void}
+   */
   private prune () {
     const roots = Object.keys(this.blocks).filter(id => {
       const block = this.blocks[id];

@@ -38,6 +38,10 @@ class ListOperations {
   readonly builtins = new Scope();
   private template: FunctionDeclaration;
 
+  /**
+   * sets up the internal bindings used by the list helpers.
+   * @param compiler - block generator for the current sprite.
+   */
   constructor (compiler: Generator) {
     this.code = compiler;
     this.helpers = {};
@@ -45,6 +49,10 @@ class ListOperations {
     Object.assign(this.builtins.bindings, globals, internals);
   }
 
+  /**
+   * parses the list helpers once and binds their shared functions.
+   * @returns {void}
+   */
   private load () {
     if (this.template) {
       return;
@@ -66,6 +74,14 @@ class ListOperations {
     }
   }
 
+  /**
+   * loads and calls a shared list helper, returning its first result.
+   * @param name - helper name or function binding.
+   * @param args - already evaluated helper inputs.
+   * @param scope - scope receiving the call blocks.
+   * @param [asValue=true] - whether the helper's result is needed.
+   * @returns the helper's first result or the last command block id.
+   */
   private builtin (
     name: string | FunctionBinding,
     args: ScratchInput[],
@@ -83,6 +99,12 @@ class ListOperations {
     return this.code.procedures.invoke(binding, args, scope, asValue)[0];
   }
 
+  /**
+   * allocates an empty scratch list and returns its binding.
+   * @param name - base name for the scratch list.
+   * @param [constant=false] - whether the list binding is read-only.
+   * @returns the new list binding.
+   */
   create (name: string, constant = false): ListBinding {
     const id = this.code.id();
     const field: ListBinding['field'] = [`${name}@${id}`, id];
@@ -95,6 +117,13 @@ class ListOperations {
     };
   }
 
+  /**
+   * finds a list binding or emits a list-producing call into the optional target.
+   * @param expression - list reference or list-producing call.
+   * @param scope - scope used to resolve names and emit calls.
+   * @param [target] - existing list to use for a new result.
+   * @returns the list binding, or null when the expression is not a list.
+   */
   resolve (
     expression: Expression,
     scope: Scope,
@@ -142,6 +171,12 @@ class ListOperations {
     return this.emitBlock(list, 'contents');
   }
 
+  /**
+   * checks a computed list index or length unless it is already a valid integer.
+   * @param value - index or length input to check.
+   * @param scope - scope receiving any runtime checks.
+   * @returns an input holding the checked integer.
+   */
   private integer (value: ScratchInput, scope: Scope) {
     const literal = this.code.literalNumber(value);
 
@@ -158,13 +193,20 @@ class ListOperations {
     return this.builtin('integer', [value], scope);
   }
 
+  /**
+   * builds access to an item or list length, checking an assignment index only once.
+   * @param list - list being accessed.
+   * @param input - zero-based item index, or null for the list length.
+   * @param scope - scope receiving access and update blocks.
+   * @param writing - whether the index must stay stable during an assignment.
+   * @returns helpers to read, write, and change the selected target.
+   */
   target (
     list: ListBinding,
     input: ScratchInput | null,
     scope: Scope,
     writing: boolean
   ) {
-    // An assignment can read and write the same index. Check it just once.
     let index = input && this.integer(input, scope);
 
     if (writing && index) {
@@ -201,6 +243,15 @@ class ListOperations {
     };
   }
 
+  /**
+   * fills a list from a literal or copies another list into it.
+   * @param target - list to fill.
+   * @param expression - value to assign, or null for an empty list.
+   * @param scope - scope receiving the assignment blocks.
+   * @param [initializing=false] - whether this is the list's first assignment.
+   * @returns {void}
+   * @throws {Error} when the value is not a list or exceeds the size limit.
+   */
   assign (
     target: ListBinding,
     expression: Expression | null,
@@ -240,6 +291,17 @@ class ListOperations {
     }
   }
 
+  /**
+   * checks a list method call and emits its blocks or helper calls.
+   * @param list - list receiving the method call.
+   * @param name - method name.
+   * @param expressions - unevaluated method arguments.
+   * @param scope - scope receiving the call blocks.
+   * @param asValue - whether the result is needed.
+   * @param [target] - list to use for a new result.
+   * @returns the result input, result list, or last command block id.
+   * @throws {Error} when the method, arguments, or result use is invalid.
+   */
   call (
     list: ListBinding,
     name: string,
@@ -433,6 +495,15 @@ class ListOperations {
     }
   }
 
+  /**
+   * deletes a range and optionally copies the removed items into a result list.
+   * @param list - list to remove items from.
+   * @param start - zero-based start position.
+   * @param count - number of items to remove.
+   * @param scope - scope receiving the removal blocks.
+   * @param [result] - list to fill with the removed items.
+   * @returns {void}
+   */
   private remove (
     list: ListBinding,
     start: ScratchInput,
@@ -478,6 +549,14 @@ class ListOperations {
     this.callHelper('listDelete', list, scope, [start, removed], false);
   }
 
+  /**
+   * binds a scratch list block to its list and emits it as a command or reporter.
+   * @param list - list bound to the block's list field.
+   * @param method - scratch list operation to build.
+   * @param [inputs] - inputs after the list argument.
+   * @param [scope] - command destination, omitted for reporters.
+   * @returns the command block id or reporter input.
+   */
   private emitBlock (
     list: ListBinding,
     method: keyof typeof listBlocks,
@@ -500,6 +579,12 @@ class ListOperations {
       : compiler.reporter(block.opcode, block.inputs, block.fields);
   }
 
+  /**
+   * adds an index offset, folding it into a literal when possible.
+   * @param value - index input to adjust.
+   * @param offset - amount to add.
+   * @returns the adjusted input.
+   */
   private offset (value: ScratchInput, offset: number) {
     const literal = this.code.literalNumber(value);
 
@@ -513,6 +598,14 @@ class ListOperations {
     });
   }
 
+  /**
+   * evaluates scalar items in order, saving earlier values before side effects.
+   * @param expressions - scalar item expressions in evaluation order.
+   * @param scope - scope receiving their side effects.
+   * @param [capture=false] - whether to save every item before later changes.
+   * @returns the evaluated item inputs.
+   * @throws {Error} when an item is an array literal.
+   */
   private parseItems (expressions: Expression[], scope: Scope, capture = false) {
     const values: ScratchInput[] = [];
     const compiler = this.code;
@@ -538,6 +631,14 @@ class ListOperations {
     return values;
   }
 
+  /**
+   * checks the size limit and appends or inserts the given items.
+   * @param list - list to add items to.
+   * @param values - evaluated item inputs.
+   * @param scope - scope receiving the insertion blocks.
+   * @param [start] - zero-based insertion position, omitted to append.
+   * @returns {void}
+   */
   private add (
     list: ListBinding,
     values: ScratchInput[],
@@ -569,6 +670,13 @@ class ListOperations {
     }
   }
 
+  /**
+   * emits a runtime failure when a list check fails.
+   * @param condition - boolean input that triggers the failure.
+   * @param message - message to report at runtime.
+   * @param scope - scope receiving the check.
+   * @returns {void}
+   */
   private failIf (condition: ScratchInput, message: string, scope: Scope) {
     const compiler = this.code;
     const failure = scope.createChild();
@@ -576,6 +684,14 @@ class ListOperations {
     compiler.branch(scope, condition, failure);
   }
 
+  /**
+   * clears the target and copies the source or a selected range into it.
+   * @param source - list to read from.
+   * @param target - list to clear and fill.
+   * @param scope - scope receiving the copy blocks.
+   * @param [range] - start and end inputs, omitted to copy the whole list.
+   * @returns {void}
+   */
   private copy (
     source: ListBinding,
     target: ListBinding,
@@ -598,6 +714,16 @@ class ListOperations {
     }
   }
 
+  /**
+   * reuses helpers bound to the same lists and calls the requested one.
+   * @param name - helper function name.
+   * @param source - list to bind as the helper's source.
+   * @param scope - scope receiving the call blocks.
+   * @param args - evaluated helper arguments.
+   * @param [asValue=true] - whether the helper's result is needed.
+   * @param [target] - list to bind as the helper's output.
+   * @returns the helper's first result or the last command block id.
+   */
   private callHelper (
     name: string,
     source: ListBinding,
@@ -608,7 +734,7 @@ class ListOperations {
   ) {
     const compiler = this.code;
     const sort = name === 'listSort';
-    // Scratch list fields are fixed when a procedure is compiled.
+    // each helper is tied to the lists it was compiled for.
     const key = `$${source.field[1]}:${sort ? 'sort' : target?.field[1] || ''}`;
     let helperScope = this.helpers[key];
 
@@ -643,6 +769,16 @@ class ListOperations {
     );
   }
 
+  /**
+   * binds a list callback and runs the matching map, filter, or for-each helper.
+   * @param source - list to iterate over.
+   * @param method - map, filter, or for-each operation.
+   * @param expression - callback expression.
+   * @param target - output list, or null when no list is produced.
+   * @param scope - scope receiving the callback loop.
+   * @returns {void}
+   * @throws {Error} when the callback has unsupported parameters.
+   */
   private transform (
     source: ListBinding,
     method: string,

@@ -2,7 +2,7 @@ import type Blocks from './emit/blocks.ts';
 import type Scope from './emit/scope.ts';
 import type { StructType, ValueType } from './type-checker.ts';
 
-// Tokens
+// tokens
 
 export const TokenType = {
   NUMBER: 'NUMBER',
@@ -65,7 +65,7 @@ export interface Token {
   col: number;
 }
 
-// Abstract syntax tree
+// abstract syntax tree
 
 export const NodeType = {
   Program: 'Program',
@@ -400,7 +400,7 @@ export interface Identifier {
   name: string;
 }
 
-// Scratch project
+// scratch project
 
 type ScratchValue = string | number | boolean | null | ScratchValue[];
 
@@ -482,9 +482,9 @@ export interface SpriteOptions extends Partial<Sprite> {
   name: string;
 }
 
-// Scope bindings
+// scope bindings
 
-// Numeric arguments use Scratch's primitive input tags.
+// numbers here are scratch input tags.
 export type FunctionArgument =
   number | 'field' | 'body' | 'variable' | 'list' | 'broadcast';
 
@@ -549,7 +549,7 @@ export interface Adapter {
   };
 }
 
-// Compiler output
+// compiler output
 
 export interface ProjectMeta {
   agent: string;

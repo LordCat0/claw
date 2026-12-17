@@ -5,7 +5,7 @@ import type {
 } from '../types.ts';
 import type { Procedure } from './procedures.ts';
 
-// A hat runs independently of its neighbours, even when they call the same function.
+// keeps procedure storage separate for each event script.
 export class Script {
   procedures: Record<symbol, Procedure> = Object.create(null);
   status?: VariableBinding;
@@ -32,6 +32,11 @@ export default class Scope {
     next: 0
   };
 
+  /**
+   * inherits control state and shares temporaries only within the same script.
+   * @param [parent] - enclosing scope for bindings and control state.
+   * @param [script] - event script to share, or a new one for an independent stack.
+   */
   constructor (parent?: Scope, script = parent?.script ?? new Script()) {
     this.parent = parent;
     this.script = script;

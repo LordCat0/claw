@@ -50,6 +50,12 @@ export default class Procedures {
     this.code = code;
   }
 
+  /**
+   * finds possible exits and functions that need command blocks before generation.
+   * @param node - syntax node or child object to inspect.
+   * @param [procedure] - enclosing function, if any.
+   * @returns {void}
+   */
   scan (node: object, procedure?: object) {
     if ('type' in node) {
       if (
@@ -71,7 +77,7 @@ export default class Procedures {
         this.possibleExits |= Stop;
       }
 
-      // TurboWarp reporters cannot restore locals around a recursive command call.
+      // use command blocks so recursive calls can save and restore locals.
       if (
         procedure &&
         (node.type === NodeType.CallExpression ||
@@ -90,6 +96,13 @@ export default class Procedures {
     }
   }
 
+  /**
+   * captures a function's scope and parameters for compilation when it is called.
+   * @param node - function declaration or expression.
+   * @param scope - scope captured by the function.
+   * @param [list] - list bound to a callback's final parameter.
+   * @returns the deferred function binding.
+   */
   bind (
     node: FunctionDeclaration | FunctionExpression,
     scope: Scope,
@@ -117,6 +130,14 @@ export default class Procedures {
     return binding;
   }
 
+  /**
+   * builds a custom block definition and returns a builder for its calls.
+   * @param scope - scope receiving the procedure definition.
+   * @param name - base name for the custom block.
+   * @param parameters - flattened scratch parameter names.
+   * @param warp - whether the procedure runs without screen refresh.
+   * @returns a function that builds calls from evaluated inputs.
+   */
   private define (scope: Scope, name: string, parameters: string[], warp: boolean) {
     const code = this.code;
     const ids = parameters.map(() => code.id());
@@ -166,6 +187,12 @@ export default class Procedures {
     });
   }
 
+  /**
+   * creates a function scope with fresh control state and flattened parameters.
+   * @param binding - function binding to compile.
+   * @param script - event script that owns the procedure storage.
+   * @returns the new function scope with its parameter bindings.
+   */
   private procedureScope (binding: FunctionBinding, script: Script) {
     const { node, scope, list } = binding.procedure;
     const code = this.code;
@@ -213,6 +240,12 @@ export default class Procedures {
     return local;
   }
 
+  /**
+   * builds a function once per script and marks any recursive calls.
+   * @param binding - function binding to compile.
+   * @param script - script owning the compiled procedure.
+   * @returns the cached or newly compiled procedure.
+   */
   private compile (binding: FunctionBinding, script: Script) {
     const { id, node, scope } = binding.procedure;
     const code = this.code;
@@ -281,6 +314,11 @@ export default class Procedures {
     return procedure;
   }
 
+  /**
+   * estimates how much work an expression would add when inlined.
+   * @param node - return expression to inspect.
+   * @returns its estimated block cost, or infinity when it should not be inlined.
+   */
   private cost (node: Expression): number {
     switch (node.type) {
       case NodeType.Identifier:
@@ -307,6 +345,13 @@ export default class Procedures {
     }
   }
 
+  /**
+   * expands a small return expression when its inputs are safe to reuse.
+   * @param binding - function that may be small enough to inline.
+   * @param inputs - evaluated call inputs.
+   * @param scope - scope receiving any inlined blocks.
+   * @returns the inlined value input, or undefined when a call is needed.
+   */
   private inline (binding: FunctionBinding, inputs: ScratchInput[], scope: Scope) {
     const { node, scope: parent, list } = binding.procedure;
     const [statement] = node.body.body;
@@ -323,7 +368,7 @@ export default class Procedures {
       return;
     }
 
-    // Don't roll the dice twice when a parameter is reused.
+    // don't roll the dice twice when a parameter is reused.
     for (const input of inputs) {
       if (Array.isArray(input[1])) {
         continue;
@@ -356,6 +401,14 @@ export default class Procedures {
     return value;
   }
 
+  /**
+   * calls a function with captured parameters and handles its results and exits.
+   * @param binding - function binding to call.
+   * @param inputs - evaluated arguments to extend with captured parameters.
+   * @param scope - scope receiving the call blocks.
+   * @param asValue - whether result values are needed.
+   * @returns result inputs, or the last command block id in an array.
+   */
   invoke (
     binding: FunctionBinding,
     inputs: ScratchInput[],
@@ -410,8 +463,10 @@ export default class Procedures {
       : [blank];
   }
 
-  // Scratch saves arguments across recursion. Let it babysit the caller's
-  // locals too, but only for calls that can re-enter the same procedure.
+  /**
+   * saves locals in scratch arguments and restores them after recursive calls.
+   * @returns {void}
+   */
   preserveLocals () {
     const code = this.code;
 
@@ -463,6 +518,12 @@ export default class Procedures {
     return this.code.append(scope, control.thread.stop.create());
   }
 
+  /**
+   * records an exit reason for the caller and stops the current stack.
+   * @param scope - scope leaving the current stack.
+   * @param reason - exit flag to pass to the caller.
+   * @returns the stop block id.
+   */
   exit (scope: Scope, reason: number) {
     if (scope.inTry || scope.procedure) {
       scope.effects.mask |= reason;
@@ -476,6 +537,12 @@ export default class Procedures {
     return this.exit(scope, Stop);
   }
 
+  /**
+   * passes an error to the caller, or reports it and stops the project.
+   * @param value - evaluated error value.
+   * @param scope - scope receiving error and exit blocks.
+   * @returns the final stop block id.
+   */
   throwValue (value: ScratchInput, scope: Scope) {
     const code = this.code;
 
@@ -501,6 +568,13 @@ export default class Procedures {
     return code.append(scope, control.project.stopAll.create());
   }
 
+  /**
+   * returns through a reporter or result variables, passing through try blocks.
+   * @param values - evaluated scalar or flattened struct results.
+   * @param scope - function scope receiving the return blocks.
+   * @returns the return or stop block id.
+   * @throws {Error} when there is no enclosing function.
+   */
   returnValues (values: ScratchInput[], scope: Scope) {
     const { procedure } = scope;
 
@@ -533,6 +607,12 @@ export default class Procedures {
     );
   }
 
+  /**
+   * passes a called function's exit to the surrounding handler or script.
+   * @param scope - scope that called the procedure.
+   * @param mask - possible exit flags from the callee.
+   * @returns {void}
+   */
   private propagate (scope: Scope, mask: number) {
     const code = this.code;
 
@@ -559,6 +639,12 @@ export default class Procedures {
     }
   }
 
+  /**
+   * runs a try block as a custom block and routes throws to its catch handler.
+   * @param node - try statement and its catch handler.
+   * @param scope - scope receiving the try call and handler blocks.
+   * @returns {void}
+   */
   attempt (node: TryStatement, scope: Scope) {
     const code = this.code;
     const body = scope.createChild();
