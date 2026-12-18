@@ -154,3 +154,14 @@ test('marks only the statements after a return in the same function', () => {
     end: source.indexOf(lastUnreachable) + lastUnreachable.length
   }]);
 });
+
+test('accepts list forEach callbacks with a value, index and source list', () => {
+  const analysis = new Analysis(`
+    list scores = [1, 2];
+    scores.forEach(function(value, index, source) {
+      print(value + index + source.length);
+    });
+  `);
+  assert.deepEqual(analysis.syntax.errors, []);
+  assert.deepEqual(analysis.errors, []);
+});

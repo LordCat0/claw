@@ -6,7 +6,7 @@ import {
   type SuccessOrFail
 } from 'quickjs-emscripten-core';
 
-// Supply Scratch APIs used during registration.
+// give extensions enough of the scratch api to register their blocks.
 const setup = String.raw`
   (() => {
     const scripts = [];
@@ -124,7 +124,7 @@ const setup = String.raw`
       },
       WebAssembly: {
         async instantiate () {
-          // The metadata worker does not run guest WebAssembly modules.
+          // registration only needs a stub here, so skip running the module.
           return { instance: { exports: stub({ buffer: new ArrayBuffer(65536) }) } };
         }
       },
@@ -212,6 +212,13 @@ const setup = String.raw`
   })();
 `;
 
+/**
+ * runs registration in a limited javascript runtime and reads the metadata.
+ * @param source - extension registration script.
+ * @param deadline - latest finish time in milliseconds since the epoch.
+ * @returns a promise for the extension metadata as json text.
+ * @throws {Error} when evaluation fails, times out, or produces invalid metadata.
+ */
 async function evaluate (source: string, deadline: number) {
   const quickjs = await newQuickJSWASMModuleFromVariant(variant);
   const timedOut = () => Date.now() >= deadline;
@@ -226,6 +233,13 @@ async function evaluate (source: string, deadline: number) {
   using readInfo = context.getProp(helpers, 'readInfo');
   using readScript = context.getProp(helpers, 'readScript');
 
+  /**
+   * unwraps a runtime result or throws a bounded error message.
+   * @template T - successful runtime result.
+   * @param result - runtime result containing a value or error handle.
+   * @returns the successful value.
+   * @throws {Error} when the runtime result contains an error.
+   */
   function unwrap<T> (result: SuccessOrFail<T, QuickJSHandle>): T {
     if ('value' in result) {
       return result.value;
@@ -237,7 +251,7 @@ async function evaluate (source: string, deadline: number) {
       : 'Extension evaluation failed.');
   }
 
-  // Some gallery scripts bundle modules as blob URLs.
+  // some gallery scripts bundle their modules as blob urls.
   runtime.setModuleLoader(name => {
     const index = /^blob:claw:(\d+)$/.exec(name)?.[1];
     if (index) {

@@ -31,6 +31,12 @@ export interface LoadedExtension {
   url: string;
 }
 
+/**
+ * reads extension metadata in an isolated worker with size and time limits.
+ * @param source - extension javascript source.
+ * @returns a promise for the validated extension metadata.
+ * @throws {Error} when the source, worker run, or returned metadata is invalid.
+ */
 export async function readExtensionMetadata (source: string): Promise<ExtensionInfo[]> {
   if (source.length > 16 * 1024 * 1024) {
     throw new Error('Extension source is too large.');
@@ -89,6 +95,11 @@ function isBlockArgument (value: unknown) {
   );
 }
 
+/**
+ * checks an extension's id, menus, and block metadata.
+ * @param value - untrusted extension metadata.
+ * @returns whether the value has supported extension metadata.
+ */
 function isExtensionInfo (value: unknown): value is ExtensionInfo {
   if (!isRecord(value) || !isMetadataName(value.id)) {
     return false;
@@ -100,6 +111,11 @@ function isExtensionInfo (value: unknown): value is ExtensionInfo {
   return Array.isArray(blocks) && blocks.every(isExtensionBlock);
 }
 
+/**
+ * checks block metadata before turning it into a compiler binding.
+ * @param value - untrusted block metadata or display text.
+ * @returns whether the value can be safely read as block metadata.
+ */
 function isExtensionBlock (value: unknown): value is ExtensionBlock | string {
   if (typeof value === 'string') {
     return true;
@@ -145,6 +161,13 @@ const shadows: Record<string, [string, string]> = {
   sound: ['sound_sounds_menu', 'SOUND_MENU']
 };
 
+/**
+ * turns extension block metadata into argument rules and a block builder.
+ * @param id - extension id used in block opcodes.
+ * @param block - validated block metadata.
+ * @param menus - extension menu definitions.
+ * @returns the function binding for the extension block.
+ */
 function bindBlock(
   id: string, 
   block: ExtensionBlock,
@@ -211,7 +234,7 @@ function bindBlock(
       const blockInputs: BlockOptions['inputs'] = Object.create(null);
       const blockFields: BlockOptions['fields'] = Object.create(null);
 
-      // Create the serialized block
+      // fill in the block inputs and dropdowns.
       for (const [index, param] of parameters.entries()) {
         if (param.argument === 'field') {
           blockFields[param.name] = [String(fields[index][0]), null];
@@ -249,6 +272,13 @@ export function isExtensionImport (source: string) {
   return source.startsWith('tw:') || source.endsWith('.js');
 }
 
+/**
+ * resolves a gallery name to a url or a local import to its file path.
+ * @param source - gallery specifier or local javascript path.
+ * @param importer - path of the importing module.
+ * @returns the gallery url or resolved local path.
+ * @throws {Error} when a local extension file cannot be resolved.
+ */
 export function resolveExtensionImport (source: string, importer: string) {
   if (source.startsWith('tw:')) {
     const slug = source.slice(3)
@@ -261,6 +291,12 @@ export function resolveExtensionImport (source: string, importer: string) {
   return fs.realpathSync(path.resolve(path.dirname(importer), source));
 }
 
+/**
+ * loads an extension and builds bindings from its registered blocks.
+ * @param location - extension url or resolved file path.
+ * @returns a promise for the bindings, extension ids, and project url.
+ * @throws {Error} when loading or reading the extension metadata fails.
+ */
 export default async function loadExtension (location: string): Promise<LoadedExtension> {
   let url = location;
   let source: string;
@@ -285,7 +321,7 @@ export default async function loadExtension (location: string): Promise<LoadedEx
       if (typeof block === 'string' || displayBlocks.includes(block.blockType?.toLowerCase())) {
         continue;
       }
-      // Convert block names to camelCase.
+      // turn block names into camel case.
       const name = block.opcode.replace(/^_+|_+$/g, '').replace(
         /^[A-Z]+(?=[A-Z][a-z]|_|$)|^[A-Z]|_+([a-zA-Z0-9]+)/g,
         (part, word: string) => {

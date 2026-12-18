@@ -9,8 +9,9 @@
   "scripts": {
     "build": "tsc && node scripts/copy-assets.js",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-transform-types --test test/*.test.ts",
-    "profile": "node --experimental-transform-types profiling/index.js",
+    "test": "node --test test/*.test.ts",
+    "profile": "node profiling/index.js",
+    "test:runtime": "node --test profiling/runtime.test.js",
     "profile:install": "npm install --prefix profiling --no-save --package-lock=false scratch-vm@5.0.300"
   },
   "repository": {

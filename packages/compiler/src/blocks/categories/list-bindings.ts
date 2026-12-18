@@ -45,6 +45,7 @@ export const listMethods: Record<string, [minimum: number, maximum: number]> = {
   lastIndexOf: [1, 2],
   includes: [1, 2],
   join: [0, 1],
+  forEach: [1, 1],
   map: [1, 1],
   filter: [1, 1]
 };

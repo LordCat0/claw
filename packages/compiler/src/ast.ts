@@ -1,60 +1,88 @@
 import {
-  TokenType,
   Keyword,
   NodeType,
-  type Token,
-  type Statement,
+  TokenType,
+  type Block,
+  type EnumDeclaration,
   type Expression,
+  type FunctionExpression,
+  type IfStatement,
   type Literal,
   type MemberExpression,
   type Program,
-  type Block,
-  type VarDeclaration,
-  type IfStatement,
+  type Statement,
   type SwitchStatement,
-  type WhileStatement,
-  type RepeatStatement,
-  type ForStatement,
-  type FunctionDeclaration,
-  type FunctionExpression,
-  type ReturnStatement,
-  type TryStatement,
-  type ThrowStatement,
-  type ImportStatement,
-  type ExportStatement,
-  type TypeDeclaration,
-  type StructDeclaration,
-  type EnumDeclaration,
-  type StructLiteral,
+  type Token,
   type TypeSyntax
 } from './types.ts';
 
-class ASTBuilder {
-  tokens: Token[];
-  pos: number;
-  locations: WeakMap<object, Token>;
-  names: WeakMap<object, Token[]>;
-  typeTokens: Token[];
+const precedence: Record<string, number> = {
+  '||': 1,
+  '&&': 2,
+  '==': 3,
+  '!=': 3,
+  '<': 3,
+  '>': 3,
+  '<=': 3,
+  '>=': 3,
+  '+': 4,
+  '-': 4,
+  '*': 5,
+  '/': 5,
+  '%': 5
+};
 
-  constructor () {
-    this.tokens = [];
-    this.pos = 0;
-    this.locations = new WeakMap();
-    this.names = new WeakMap();
-    this.typeTokens = [];
+interface SourceInfo<T extends Token> {
+  id: symbol;
+  location?: T;
+  names?: T[];
+}
+
+// keep source notes out of json, spreads, and tree walks.
+const source = Symbol('source');
+
+/**
+ * gets or creates source notes without adding them to the visible tree.
+ * @template T - token type stored in the notes.
+ * @param node - syntax node or token to annotate.
+ * @returns the node's source notes.
+ */
+export function sourceOf<T extends Token = Token> (node: object): SourceInfo<T> {
+  if (!Object.hasOwn(node, source)) {
+    Object.defineProperty(node, source, {
+      value: {
+        id: Symbol()
+      }
+    });
   }
 
+  return (node as {
+    [source]: SourceInfo<T>;
+  })[source];
+}
+
+export default class ASTBuilder {
+  tokens: Token[] = [];
+  pos = 0;
+  typeTokens: Token[] = [];
+
+  /**
+   * parses the token stream into a complete program.
+   * @param tokens - tokens ending with an end marker.
+   * @returns the parsed program.
+   * @throws {Error} when the tokens contain invalid syntax.
+   */
   build (tokens: Token[]): Program {
     this.tokens = tokens;
     this.pos = 0;
-    this.locations = new WeakMap();
-    this.names = new WeakMap();
     this.typeTokens = [];
 
     const body: Statement[] = [];
+
     while (!this.isAtEnd()) {
       body.push(this.parseStatement());
     }
+
     return {
       type: NodeType.Program,
       body
@@ -66,177 +94,373 @@ class ASTBuilder {
   }
 
   advance () {
-    const token = this.tokens[this.pos];
-    this.pos++;
-    return token;
+    return this.tokens[this.pos++];
   }
 
   isAtEnd () {
     return this.current().type === TokenType.EOF;
   }
 
-  expect (type: TokenType, value?: Token['value']) {
+  private at (type: TokenType, value?: string) {
     const token = this.current();
-    if (token.type !== type || (value !== undefined && token.value !== value)) {
-      throw new Error(
-        `Expected ${type}${value !== undefined ? ` '${value}'` : ''} ` +
-        `but got ${token.type} '${token.value}' at line ${token.line}, col ${token.col}`
-      );
+
+    return token.type === type && (value === undefined || token.value === value);
+  }
+
+  private take (type: TokenType, value?: string) {
+    if (this.at(type, value)) {
+      return this.advance();
     }
+  }
+
+  private fail (message: string, token = this.current()): never {
+    throw new Error(`${message} at line ${token.line}, col ${token.col}`);
+  }
+
+  /**
+   * consumes a matching token or reports what was expected at that position.
+   * @param type - required token kind.
+   * @param [value] - required token text, if any.
+   * @returns the consumed token.
+   * @throws {Error} when the current token does not match.
+   */
+  expect (type: TokenType, value?: string) {
+    const token = this.current();
+
+    if (!this.at(type, value)) {
+      const expected = value === undefined ? type : `${type} '${value}'`;
+      this.fail(`Expected ${expected} but got ${token.type} '${token.value}'`);
+    }
+
     return this.advance();
   }
 
-  private recordLocation<T extends object> (node: T, token: Token): T {
-    if (!this.locations.has(node)) {
-      this.locations.set(node, token);
-    }
+  private locate<U extends object> (node: U, token: Token): U {
+    sourceOf(node).location ??= token;
+
     return node;
   }
 
-  private recordNameTokens<T extends object> (node: T, tokens: Token[]): T {
-    this.names.set(node, tokens);
+  private named<U extends object> (node: U, ...names: Token[]): U {
+    sourceOf(node).names = names;
+
     return node;
   }
 
-  // Statements
+  /**
+   * reads comma-separated items and consumes the closing token.
+   * @template U - item returned by the parser.
+   * @param close - token that ends the list.
+   * @param parse - reads one item.
+   * @returns the parsed items.
+   */
+  private items<U> (close: TokenType, parse: () => U) {
+    const result: U[] = [];
 
-  parseStatement (): Statement {
-    const token = this.current();
-    return this.recordLocation(this.parseStatementBody(), token);
-  }
+    while (!this.at(close)) {
+      result.push(parse());
 
-  parseStatementBody (): Statement {
-    const token = this.current();
-
-    if (token.value === Keyword.type && this.tokens[this.pos + 1].type === TokenType.IDENTIFIER) {
-      return this.parseTypeDeclaration();
-    }
-
-    if (token.type === TokenType.LBRACE) {
-      return this.parseBlock();
-    }
-
-    if (token.type === TokenType.KEYWORD) {
-      switch (token.value) {
-        case Keyword.const:
-        case Keyword.var:
-        case Keyword.list:
-          return this.parseVarDeclaration();
-        case Keyword.struct:
-          return this.parseStructDeclaration();
-        case Keyword.enum:
-          return this.parseEnumDeclaration();
-        case Keyword.if:
-          return this.parseIf();
-        case Keyword.switch:
-          return this.parseSwitch();
-        case Keyword.while:
-          return this.parseWhile();
-        case Keyword.repeat:
-          return this.parseRepeat();
-        case Keyword.for:
-          return this.parseFor();
-        case Keyword.break: {
-          this.advance();
-          this.expect(TokenType.SEMICOLON);
-          return {
-            type: NodeType.BreakStatement
-          };
-        }
-        case Keyword.continue: {
-          this.advance();
-          this.expect(TokenType.SEMICOLON);
-          return {
-            type: NodeType.ContinueStatement
-          };
-        }
-        case Keyword.function:
-          return this.parseFunctionDeclaration(false);
-        case Keyword['function*']:
-          return this.parseFunctionDeclaration(true);
-        case Keyword.return:
-          return this.parseReturn();
-        case Keyword.try:
-          return this.parseTry();
-        case Keyword.throw:
-          return this.parseThrow();
-        case Keyword.import:
-          return this.parseImport();
-        case Keyword.export:
-          return this.parseExport();
+      if (!this.take(TokenType.COMMA)) {
+        break;
       }
     }
 
-    const statement = this.parseSimpleStatement();
-    this.expect(TokenType.SEMICOLON);
-    return statement;
+    this.expect(close);
+
+    return result;
   }
 
-  parseSimpleStatement (): Statement {
-    const expression = this.parseExpression();
-    const token = this.current();
+  private identifier () {
+    return this.expect(TokenType.IDENTIFIER) as Token & { value: string };
+  }
 
-    const compound = token.type === TokenType.OPERATOR &&
-      ['+=', '-=', '*=', '/=', '%='].includes(token.value as string);
+  private property () {
+    return this.take(TokenType.KEYWORD) || this.identifier();
+  }
 
-    if (token.type === TokenType.EQUALS || compound) {
-      this.advance();
-      const value = this.parseExpression();
+  /**
+   * reads the statements between a pair of braces.
+   * @returns the parsed block.
+   */
+  parseBlock (): Block {
+    this.expect(TokenType.LBRACE);
 
-      return {
-        type: NodeType.Assignment,
-        target: expression,
-        value,
-        operator: compound ? (token.value as string)[0] : undefined
-      };
+    const body: Statement[] = [];
+
+    while (!this.take(TokenType.RBRACE)) {
+      body.push(this.parseStatement());
     }
 
     return {
-      type: NodeType.ExpressionStatement,
-      expression: expression
+      type: NodeType.Block,
+      body
     };
   }
 
-  parseVarDeclaration (): VarDeclaration {
-    const constant = this.current().value === Keyword.const;
-    if (constant) {
-      this.advance();
+  /**
+   * reads one statement and records its starting token.
+   * @returns the statement with its source position attached.
+   */
+  parseStatement (): Statement {
+    const start = this.current();
+
+    return this.locate(this.statement(start), start);
+  }
+
+  /**
+   * chooses a statement parser, treating type as a keyword only in declarations.
+   * @param start - first token of the statement.
+   * @returns the parsed statement.
+   */
+  private statement (start: Token): Statement {
+    if (this.at(TokenType.LBRACE)) {
+      return this.parseBlock();
     }
-    const list = this.current().value === Keyword.list;
-    this.expect(TokenType.KEYWORD, list ? Keyword.list : Keyword.var);
-    const name = this.expect(TokenType.IDENTIFIER);
-    const annotation = this.parseAnnotation();
-    let init = null;
-    if (this.current().type === TokenType.EQUALS) {
-      this.advance();
-      init = this.parseExpression();
+
+    if (
+      this.at(TokenType.IDENTIFIER, 'type') &&
+      this.tokens[this.pos + 1].type === TokenType.IDENTIFIER
+    ) {
+      return this.declaration(false);
     }
+
+    if (this.at(TokenType.KEYWORD)) {
+      return this.keywordStatement(start);
+    }
+
+    return this.expressionStatement();
+  }
+
+  /**
+   * reads a declaration or control statement from its opening keyword.
+   * @param start - keyword that opens the statement.
+   * @returns the parsed statement.
+   */
+  private keywordStatement (start: Token): Statement {
+    switch (start.value) {
+      case 'const':
+      case 'var':
+      case 'list':
+        return this.variableDeclaration();
+
+      case 'struct':
+      case 'enum':
+        return this.declaration(false);
+
+      case 'export':
+      case 'import':
+        return this.moduleStatement();
+
+      case 'if':
+        return this.parseIf();
+
+      case 'switch':
+        return this.parseSwitch();
+
+      case 'for':
+        return this.parseFor();
+
+      case 'try':
+        return this.parseTry();
+
+      case 'while':
+        this.advance();
+
+        return {
+          type: NodeType.WhileStatement,
+          test: this.group(),
+          body: this.parseBlock()
+        };
+
+      case 'repeat':
+        this.advance();
+
+        return {
+          type: NodeType.RepeatStatement,
+          count: this.group(),
+          body: this.parseBlock()
+        };
+
+      case 'break':
+      case 'continue': {
+        const stop = this.advance().value === 'break';
+        this.expect(TokenType.SEMICOLON);
+
+        return {
+          type: stop ? NodeType.BreakStatement : NodeType.ContinueStatement
+        };
+      }
+
+      case 'function':
+      case 'function*': {
+        this.advance();
+        const name = this.identifier();
+
+        return this.named({
+          ...this.functionBody(start),
+          type: NodeType.FunctionDeclaration,
+          name: name.value
+        }, name);
+      }
+
+      case 'return': {
+        this.advance();
+        const value = this.at(TokenType.SEMICOLON) ? null : this.parseExpression();
+        this.expect(TokenType.SEMICOLON);
+
+        return {
+          type: NodeType.ReturnStatement,
+          value
+        };
+      }
+
+      case 'throw': {
+        this.advance();
+
+        if (this.current().line !== start.line) {
+          this.fail("Unexpected line break after 'throw'", start);
+        }
+
+        const value = this.parseExpression();
+        this.expect(TokenType.SEMICOLON);
+
+        return {
+          type: NodeType.ThrowStatement,
+          value
+        };
+      }
+
+      default:
+        return this.expressionStatement();
+    }
+  }
+
+  /**
+   * reads a variable or list declaration with its optional type and value.
+   * @returns the parsed declaration.
+   */
+  private variableDeclaration (): Statement {
+    const constant = !!this.take(TokenType.KEYWORD, 'const');
+    const list = !!this.take(TokenType.KEYWORD, 'list');
+
+    if (!list) {
+      this.expect(TokenType.KEYWORD, 'var');
+    }
+
+    const name = this.identifier();
+    const annotation = this.annotation();
+    const init = this.take(TokenType.EQUALS) ? this.parseExpression() : null;
     this.expect(TokenType.SEMICOLON);
-    return this.recordNameTokens({
+
+    return this.named({
       type: NodeType.VarDeclaration,
-      name: name.value as string,
+      name: name.value,
       constant,
       list,
       init,
-      ...(annotation && { annotation })
-    }, [name]);
+      ...(annotation && {
+        annotation
+      })
+    }, name);
   }
 
-  parseIf (): IfStatement {
+  /**
+   * reads a for loop, including its initializer, test, and update.
+   * @returns the loop and its header expressions.
+   */
+  private parseFor (): Statement {
     this.advance();
     this.expect(TokenType.LPAREN);
+
+    const init = this.parseStatement();
     const test = this.parseExpression();
+    this.expect(TokenType.SEMICOLON);
+
+    const update = this.simpleStatement();
     this.expect(TokenType.RPAREN);
-    const consequent = this.parseBlock();
-    let alternate = null;
-    if (this.current().type === TokenType.KEYWORD && this.current().value === Keyword.else) {
-      this.advance();
-      if (this.current().type === TokenType.KEYWORD && this.current().value === Keyword.if) {
-        alternate = this.parseIf();
-      } else {
-        alternate = this.parseBlock();
-      }
+
+    return {
+      type: NodeType.ForStatement,
+      init,
+      test,
+      update,
+      body: this.parseBlock()
+    };
+  }
+
+  /**
+   * reads a try block and a catch handler with an optional error name.
+   * @returns the try statement and its handler.
+   */
+  private parseTry (): Statement {
+    this.advance();
+    const body = this.parseBlock();
+    this.expect(TokenType.KEYWORD, 'catch');
+
+    const param = this.take(TokenType.LPAREN) && this.identifier();
+
+    if (param) {
+      this.expect(TokenType.RPAREN);
     }
+
+    return this.named({
+      type: NodeType.TryStatement,
+      body,
+      parameter: param?.value ?? null,
+      handler: this.parseBlock()
+    }, ...(param ? [param] : []));
+  }
+
+  private expressionStatement (): Statement {
+    const statement = this.simpleStatement();
+    this.expect(TokenType.SEMICOLON);
+
+    return statement;
+  }
+
+  /**
+   * reads an expression or assignment without consuming a semicolon.
+   * @returns an assignment or expression statement.
+   */
+  private simpleStatement (): Statement {
+    const expression = this.parseExpression();
+    const { type, value } = this.current();
+    const compound = type === TokenType.OPERATOR && String(value).endsWith('=');
+
+    if (type !== TokenType.EQUALS && !compound) {
+      return {
+        type: NodeType.ExpressionStatement,
+        expression
+      };
+    }
+
+    this.advance();
+
+    return {
+      type: NodeType.Assignment,
+      target: expression,
+      value: this.parseExpression(),
+      operator: compound ? String(value)[0] : undefined
+    };
+  }
+
+  /**
+   * reads an if branch and any following else or else-if branch.
+   * @returns the if statement and its branches.
+   */
+  parseIf (): IfStatement {
+    this.expect(TokenType.KEYWORD, 'if');
+
+    const test = this.group();
+    const consequent = this.parseBlock();
+    let alternate: IfStatement['alternate'] = null;
+
+    if (this.take(TokenType.KEYWORD, 'else')) {
+      alternate = this.at(TokenType.KEYWORD, 'if')
+        ? this.parseIf()
+        : this.parseBlock();
+    }
+
     return {
       type: NodeType.IfStatement,
       test,
@@ -245,43 +469,39 @@ class ASTBuilder {
     };
   }
 
-  parseSwitch (): SwitchStatement {
+  /**
+   * groups statements under case labels and allows one default label.
+   * @returns the switch and its case bodies.
+   */
+  private parseSwitch (): SwitchStatement {
     this.advance();
-    this.expect(TokenType.LPAREN);
-    const discriminant = this.parseExpression();
-    this.expect(TokenType.RPAREN);
+
+    const discriminant = this.group();
     this.expect(TokenType.LBRACE);
 
     const cases: SwitchStatement['cases'] = [];
-    let hasDefault = false;
 
-    while (this.current().type !== TokenType.RBRACE) {
-      const label = this.current();
-      let test = null;
+    while (!this.take(TokenType.RBRACE)) {
+      const label = this.take(TokenType.KEYWORD, 'default');
 
-      if (label.type === TokenType.KEYWORD && label.value === Keyword.default) {
-        if (hasDefault) {
-          throw new Error(`Unexpected 'default' at line ${label.line}, col ${label.col}`);
-        }
-
-        this.advance();
-        hasDefault = true;
-      } else {
-        this.expect(TokenType.KEYWORD, Keyword.case);
-        test = this.parseExpression();
+      if (label && cases.some(clause => !clause.test)) {
+        this.fail("Unexpected 'default'", label);
       }
 
+      if (!label) {
+        this.expect(TokenType.KEYWORD, 'case');
+      }
+
+      const test = label ? null : this.parseExpression();
       this.expect(TokenType.COLON);
+
       const body: Statement[] = [];
 
-      while (this.current().type !== TokenType.RBRACE) {
-        const token = this.current();
-
-        if (token.type === TokenType.KEYWORD &&
-            (token.value === Keyword.case || token.value === Keyword.default)) {
-          break;
-        }
-
+      while (
+        !this.at(TokenType.RBRACE) &&
+        !this.at(TokenType.KEYWORD, 'case') &&
+        !this.at(TokenType.KEYWORD, 'default')
+      ) {
         body.push(this.parseStatement());
       }
 
@@ -291,7 +511,6 @@ class ASTBuilder {
       });
     }
 
-    this.expect(TokenType.RBRACE);
     return {
       type: NodeType.SwitchStatement,
       discriminant,
@@ -299,440 +518,291 @@ class ASTBuilder {
     };
   }
 
-  parseWhile (): WhileStatement {
-    this.advance();
+  /**
+   * reads parameters, optional types, and a function body.
+   * @param start - function keyword, including its optional star.
+   * @returns the function expression with its parameters and body.
+   */
+  private functionBody (start: Token): FunctionExpression {
     this.expect(TokenType.LPAREN);
-    const test = this.parseExpression();
-    this.expect(TokenType.RPAREN);
-    const body = this.parseBlock();
-    return {
-      type: NodeType.WhileStatement,
-      test,
-      body
-    };
-  }
 
-  parseRepeat (): RepeatStatement {
-    this.advance();
-    this.expect(TokenType.LPAREN);
-    const count = this.parseExpression();
-    this.expect(TokenType.RPAREN);
-    const body = this.parseBlock();
-    return {
-      type: NodeType.RepeatStatement,
-      count,
-      body
-    };
-  }
-
-  parseFor (): ForStatement {
-    this.advance();
-    this.expect(TokenType.LPAREN);
-    const init = this.parseStatement();
-    const test = this.parseExpression();
-    this.expect(TokenType.SEMICOLON);
-    const update = this.parseSimpleStatement();
-    this.expect(TokenType.RPAREN);
-    const body = this.parseBlock();
-    return {
-      type: NodeType.ForStatement,
-      init,
-      test,
-      update,
-      body
-    };
-  }
-
-  parseFunctionDeclaration (warp: boolean): FunctionDeclaration {
-    this.advance();
-    const name = this.expect(TokenType.IDENTIFIER);
-
-    return this.recordNameTokens({
-      ...this.parseFunctionExpression(warp),
-      type: NodeType.FunctionDeclaration,
-      name: name.value as string
-    }, [name]);
-  }
-
-  parseFunctionExpression (warp: boolean): FunctionExpression {
-    this.expect(TokenType.LPAREN);
-    const parameters: Token[] = [];
     const paramTypes: (TypeSyntax | undefined)[] = [];
-    while (this.current().type !== TokenType.RPAREN) {
-      parameters.push(this.expect(TokenType.IDENTIFIER));
-      paramTypes.push(this.parseAnnotation());
-      if (this.current().type !== TokenType.COMMA) {
-        break;
-      }
-      this.advance();
-    }
-    this.expect(TokenType.RPAREN);
-    const returnType = this.parseAnnotation();
-    const body = this.recordNameTokens(this.parseBlock(), parameters);
+    const parameters = this.items(TokenType.RPAREN, () => {
+      const name = this.identifier();
+      paramTypes.push(this.annotation());
+
+      return name;
+    });
+    const returnType = this.annotation();
+
     return {
       type: NodeType.FunctionExpression,
-      params: parameters.map(parameter => parameter.value as string),
-      warp,
-      body,
-      ...(paramTypes.some(Boolean) && { paramTypes }),
-      ...(returnType && { returnType })
+      params: parameters.map(token => token.value),
+      warp: start.value === 'function*',
+      body: this.named(this.parseBlock(), ...parameters),
+      ...(paramTypes.some(Boolean) && {
+        paramTypes
+      }),
+      ...(returnType && {
+        returnType
+      })
     };
   }
 
-  parseReturn (): ReturnStatement {
-    this.advance();
-    let value = null;
-    if (this.current().type !== TokenType.SEMICOLON) {
-      value = this.parseExpression();
-    }
-    this.expect(TokenType.SEMICOLON);
-    return {
-      type: NodeType.ReturnStatement,
-      value
-    };
-  }
+  /**
+   * reads imports and exports, including declarations and type-only names.
+   * @returns the import, export, or exported declaration.
+   */
+  private moduleStatement (): Statement {
+    const exporting = this.advance().value === 'export';
+    const next = this.tokens[this.pos + 1];
+    const type = this.at(TokenType.IDENTIFIER, Keyword.type);
 
-  parseTry (): TryStatement {
-    this.advance();
-    const body = this.parseBlock();
-    this.expect(TokenType.KEYWORD, Keyword.catch);
-
-    let parameter: Token | undefined;
-    if (this.current().type === TokenType.LPAREN) {
-      this.advance();
-      parameter = this.expect(TokenType.IDENTIFIER);
-      this.expect(TokenType.RPAREN);
+    if (
+      exporting &&
+      (this.at(TokenType.KEYWORD, 'struct') ||
+        this.at(TokenType.KEYWORD, 'enum') ||
+        (type && this.tokens[this.pos + 2]?.type === TokenType.EQUALS))
+    ) {
+      return this.declaration(true);
     }
 
-    return this.recordNameTokens({
-      type: NodeType.TryStatement,
-      body,
-      parameter: (parameter?.value as string) || null,
-      handler: this.parseBlock()
-    }, parameter ? [parameter] : []);
-  }
+    const typeOnly =
+      type &&
+      (exporting ? next.type !== TokenType.SEMICOLON : next.value !== 'from');
 
-  parseThrow (): ThrowStatement {
-    const keyword = this.advance();
-    const token = this.current();
-
-    if (token.line !== keyword.line) {
-      throw new Error(
-        `Unexpected line break after 'throw' at line ${keyword.line}, col ${keyword.col}`
-      );
-    }
-
-    const value = this.parseExpression();
-    this.expect(TokenType.SEMICOLON);
-    return {
-      type: NodeType.ThrowStatement,
-      value
-    };
-  }
-
-  parseImport (): ImportStatement {
-    this.advance();
-    const typeOnly = this.current().value === Keyword.type &&
-      this.tokens[this.pos + 1].value !== 'from';
     if (typeOnly) {
       this.typeTokens.push(this.advance());
     }
 
-    const defaultImport = this.current().type !== TokenType.LBRACE;
-    let names: Token[];
-    if (defaultImport) {
-      names = [this.expect(TokenType.IDENTIFIER)];
-    } else {
-      this.advance();
-      names = this.current().type === TokenType.RBRACE ? [] : this.parseNameList();
-      this.expect(TokenType.RBRACE);
+    const defaultImport = !this.take(TokenType.LBRACE);
+    const tokens = defaultImport
+      ? [this.identifier()]
+      : this.items(TokenType.RBRACE, () => this.identifier());
+    const spec = {
+      names: tokens.map(token => token.value),
+      ...(typeOnly && {
+        typeOnly
+      })
+    };
+
+    if (exporting) {
+      this.expect(TokenType.SEMICOLON);
+
+      return this.named({
+        type: NodeType.ExportStatement,
+        ...spec
+      }, ...tokens);
     }
 
-    const fromToken = this.expect(TokenType.IDENTIFIER);
-    if (fromToken.value !== 'from') {
-      throw new Error(
-        `Expected 'from' but got '${fromToken.value}' ` +
-        `at line ${fromToken.line}, col ${fromToken.col}`
-      );
-    }
-    const source = this.expect(TokenType.STRING).value as string;
+    this.expect(TokenType.IDENTIFIER, 'from');
+
+    const source = String(this.expect(TokenType.STRING).value);
     this.expect(TokenType.SEMICOLON);
-    return this.recordNameTokens({
+
+    return this.named({
       type: NodeType.ImportStatement,
-      names: names.map(name => name.value as string),
       source,
       defaultImport,
-      ...(typeOnly && { typeOnly })
-    }, names);
+      ...spec
+    }, ...tokens);
   }
 
-  parseExport (): ExportStatement | TypeDeclaration | StructDeclaration | EnumDeclaration {
-    this.advance();
-    const token = this.current();
-    if (token.type === TokenType.KEYWORD) {
-      switch (token.value) {
-        case Keyword.struct:
-          return this.parseStructDeclaration(true);
-        case Keyword.enum:
-          return this.parseEnumDeclaration(true);
-      }
-    }
-    const typeOnly = (
-      this.current().value === Keyword.type &&
-      this.tokens[this.pos + 1].type !== TokenType.SEMICOLON
-    );
-    if (
-      typeOnly &&
-      this.tokens[this.pos + 2]?.type === TokenType.EQUALS
-    ) {
-      return this.parseTypeDeclaration(true);
-    }
-    if (typeOnly) {
-      this.typeTokens.push(this.advance());
+  /**
+   * reads a type alias, struct, or enum and records its declared names.
+   * @param exported - whether other modules can import this declaration.
+   * @returns the type, struct, or enum declaration.
+   */
+  private declaration (exported: boolean): Statement {
+    const keyword = this.advance();
+    const name = this.identifier();
+    const spec = {
+      name: name.value,
+      ...(exported && {
+        exported
+      })
+    };
+
+    if (keyword.value === 'type') {
+      this.typeTokens.push(keyword);
     }
 
-    let names: Token[];
-    if (this.current().type === TokenType.LBRACE) {
-      this.advance();
-      names = this.parseNameList();
-      this.expect(TokenType.RBRACE);
-    } else {
-      names = [this.expect(TokenType.IDENTIFIER)];
-    }
-    this.expect(TokenType.SEMICOLON);
-    return this.recordNameTokens({
-      type: NodeType.ExportStatement,
-      names: names.map(name => name.value as string),
-      ...(typeOnly && { typeOnly })
-    }, names);
-  }
-
-  private parseNameList () {
-    const names = [this.expect(TokenType.IDENTIFIER)];
-    while (this.current().type === TokenType.COMMA) {
-      this.advance();
-      names.push(this.expect(TokenType.IDENTIFIER));
-    }
-
-    return names;
-  }
-
-  parseTypeDeclaration (exported = false): TypeDeclaration {
-    this.typeTokens.push(this.advance());
-    const name = this.expect(TokenType.IDENTIFIER);
     this.typeTokens.push(name);
-    this.expect(TokenType.EQUALS);
-    const annotation = this.parseType();
-    this.expect(TokenType.SEMICOLON);
-    return this.recordNameTokens({
-      type: NodeType.TypeDeclaration,
-      name: name.value as string,
-      annotation,
-      ...(exported && { exported })
-    }, [name]);
-  }
 
-  parseStructDeclaration (exported = false): StructDeclaration {
-    this.expect(TokenType.KEYWORD, Keyword.struct);
-    const name = this.expect(TokenType.IDENTIFIER);
-    this.typeTokens.push(name);
-    const properties: StructDeclaration['properties'] = [];
+    if (keyword.value === 'type') {
+      this.expect(TokenType.EQUALS);
+
+      const annotation = this.parseType();
+      this.expect(TokenType.SEMICOLON);
+
+      return this.named({
+        type: NodeType.TypeDeclaration,
+        ...spec,
+        annotation
+      }, name);
+    }
 
     this.expect(TokenType.LBRACE);
-    while (this.current().type !== TokenType.RBRACE) {
-      const property = this.expect(TokenType.IDENTIFIER);
-      properties.push(this.recordLocation({
-        name: property.value as string,
-        annotation: this.parseAnnotation()
-      }, property));
 
-      if (this.current().type !== TokenType.COMMA) {
-        break;
-      }
+    if (keyword.value === 'struct') {
+      const properties = this.items(TokenType.RBRACE, () => {
+        const token = this.property();
 
-      this.advance();
+        return this.locate({
+          name: String(token.value),
+          annotation: this.annotation()
+        }, token);
+      });
+      this.take(TokenType.SEMICOLON);
+
+      return this.named({
+        type: NodeType.StructDeclaration,
+        ...spec,
+        properties
+      }, name);
     }
-    this.expect(TokenType.RBRACE);
-    if (this.current().type === TokenType.SEMICOLON) {
-      this.advance();
-    }
 
-    return this.recordNameTokens({
-      type: NodeType.StructDeclaration,
-      name: name.value as string,
-      properties,
-      ...(exported && { exported })
-    }, [name]);
-  }
+    let next: number | undefined = 0;
+    const members: EnumDeclaration['members'] = this.items(TokenType.RBRACE, () => {
+      const token = this.property();
+      const key = String(token.value);
+      const value = this.take(TokenType.EQUALS) ? this.literal() : (next ?? key);
+      next = typeof value === 'number' ? value + 1 : undefined;
 
-  parseEnumDeclaration (exported = false): EnumDeclaration {
-    this.expect(TokenType.KEYWORD, Keyword.enum);
-    const name = this.expect(TokenType.IDENTIFIER);
-    this.typeTokens.push(name);
-    const members: EnumDeclaration['members'] = [];
-    let nextNumber: number | undefined = 0;
-
-    this.expect(TokenType.LBRACE);
-    while (this.current().type !== TokenType.RBRACE) {
-      const token = this.current();
-      if (token.type === TokenType.KEYWORD) {
-        this.advance();
-      } else {
-        this.expect(TokenType.IDENTIFIER);
-      }
-      const member = token.value as string;
-      let value: Literal['value'] = nextNumber === undefined ? member : nextNumber;
-      if (this.current().type === TokenType.EQUALS) {
-        this.advance();
-        const initializer = this.current();
-        if (initializer.type === TokenType.STRING || initializer.type === TokenType.NUMBER) {
-          value = this.advance().value as string | number;
-        } else if (
-          initializer.type === TokenType.KEYWORD &&
-          (initializer.value === Keyword.true || initializer.value === Keyword.false)
-        ) {
-          value = this.advance().value === Keyword.true;
-        } else if (initializer.type === TokenType.OPERATOR && initializer.value === '-') {
-          this.advance();
-          value = -Number(this.expect(TokenType.NUMBER).value);
-        } else {
-          throw new Error(
-            `Expected a string, number, or boolean but got ${initializer.type} '${initializer.value}' ` +
-            `at line ${initializer.line}, col ${initializer.col}`
-          );
-        }
-      }
-
-      members.push(this.recordLocation({
-        name: member,
+      return this.locate({
+        name: key,
         value
-      }, token));
-      nextNumber = typeof value === 'number' ? value + 1 : undefined;
-      if (this.current().type !== TokenType.COMMA) {
-        break;
-      }
-      this.advance();
-    }
-    this.expect(TokenType.RBRACE);
-    if (this.current().type === TokenType.SEMICOLON) {
-      this.advance();
-    }
+      }, token);
+    });
+    this.take(TokenType.SEMICOLON);
 
-    return this.recordNameTokens({
+    return this.named({
       type: NodeType.EnumDeclaration,
-      name: name.value as string,
-      members,
-      ...(exported && { exported })
-    }, [name]);
+      ...spec,
+      members
+    }, name);
   }
 
-  parseAnnotation () {
-    if (this.current().type === TokenType.COLON) {
-      this.advance();
+  /**
+   * reads a literal value for a type or enum member.
+   * @returns the string, number, or boolean value.
+   * @throws {Error} when the next token is not a supported literal.
+   */
+  private literal (): Literal['value'] {
+    if (this.at(TokenType.STRING) || this.at(TokenType.NUMBER)) {
+      return this.advance().value;
+    }
+
+    if (this.take(TokenType.OPERATOR, '-')) {
+      return -Number(this.expect(TokenType.NUMBER).value);
+    }
+
+    if (this.take(TokenType.KEYWORD, 'true')) {
+      return true;
+    }
+
+    if (this.take(TokenType.KEYWORD, 'false')) {
+      return false;
+    }
+
+    this.fail('Expected a string, number, or boolean');
+  }
+
+  private annotation () {
+    if (this.take(TokenType.COLON)) {
       return this.parseType();
     }
   }
 
-  parseType (): TypeSyntax {
+  /**
+   * reads a type with array suffixes and union members.
+   * @returns the parsed type syntax.
+   */
+  private parseType (): TypeSyntax {
     const start = this.current();
-    const members = [this.parseArrayType()];
-    while (this.current().value === '|') {
-      this.advance();
-      members.push(this.parseArrayType());
-    }
+    const members: TypeSyntax[] = [];
+
+    do {
+      const token = this.current();
+      let element = this.primaryType(token);
+
+      while (this.take(TokenType.LBRACKET)) {
+        this.expect(TokenType.RBRACKET);
+        element = this.locate({
+          kind: 'array',
+          element
+        }, token);
+      }
+
+      members.push(element);
+    } while (this.take(TokenType.OPERATOR, '|'));
 
     if (members.length === 1) {
       return members[0];
     }
 
-    return this.recordLocation({
+    return this.locate({
       kind: 'union',
       members
     }, start);
   }
 
-  parseArrayType (): TypeSyntax {
-    const start = this.current();
-    let element = this.parsePrimaryType();
-    while (this.current().type === TokenType.LBRACKET) {
-      this.advance();
-      this.expect(TokenType.RBRACKET);
-      element = this.recordLocation({
-        kind: 'array',
-        element
-      }, start);
-    }
-    return element;
-  }
-
-  parsePrimaryType (): TypeSyntax {
-    const token = this.current();
-    if (token.type === TokenType.LPAREN) {
-      this.advance();
-      if (this.current().type !== TokenType.RPAREN &&
+  /**
+   * reads a named, literal, grouped, or function type.
+   * @param token - starting token used for source notes.
+   * @returns the type before array suffixes or unions.
+   */
+  private primaryType (token: Token): TypeSyntax {
+    if (this.take(TokenType.LPAREN)) {
+      if (
+        !this.at(TokenType.RPAREN) &&
         this.tokens[this.pos + 1]?.type !== TokenType.COLON
       ) {
         const group = this.parseType();
         this.expect(TokenType.RPAREN);
+
         return group;
       }
 
-      const params: { name: string; annotation: TypeSyntax }[] = [];
-      while (this.current().type !== TokenType.RPAREN) {
-        const name = this.expect(TokenType.IDENTIFIER);
+      const params = this.items(TokenType.RPAREN, () => {
+        const name = this.identifier().value;
         this.expect(TokenType.COLON);
-        params.push({
-          name: name.value as string,
+
+        return {
+          name,
           annotation: this.parseType()
-        });
-        if (this.current().type !== TokenType.COMMA) {
-          break;
-        }
-        this.advance();
-      }
-      this.expect(TokenType.RPAREN);
+        };
+      });
       this.expect(TokenType.OPERATOR, '->');
-      return this.recordLocation({
+
+      return this.locate({
         kind: 'function',
         params,
         result: this.parseType()
       }, token);
     }
 
-    if (token.type === TokenType.STRING || token.type === TokenType.NUMBER ||
-        token.value === Keyword.true || token.value === Keyword.false ||
-        (token.type === TokenType.OPERATOR && token.value === '-')) {
-      this.advance();
-      let value = token.value;
-      if (token.type === TokenType.KEYWORD) {
-        return this.recordLocation({
-          kind: 'literal',
-          value: value === Keyword.true
-        }, token);
-      }
-      if (token.type === TokenType.OPERATOR) {
-        value = -Number(this.expect(TokenType.NUMBER).value);
-      }
-      return this.recordLocation({
+    if (!this.at(TokenType.IDENTIFIER)) {
+      return this.locate({
         kind: 'literal',
-        value
+        value: this.literal()
       }, token);
     }
 
-    this.expect(TokenType.IDENTIFIER);
+    const name = this.identifier().value;
     this.typeTokens.push(token);
 
     const args: TypeSyntax[] = [];
-    if (this.current().value === '<') {
-      this.advance();
-      args.push(this.parseType());
-      while (this.current().type === TokenType.COMMA) {
-        this.advance();
+
+    if (this.take(TokenType.COMPARISON, '<')) {
+      do {
         args.push(this.parseType());
-      }
+      } while (this.take(TokenType.COMMA));
+
+      // leave the '=' for the assignment after the type.
       const close = this.current();
-      if (close.type === TokenType.COMPARISON && close.value === '>=') {
-        // The closing type argument can sit directly before an assignment.
+
+      if (this.at(TokenType.COMPARISON, '>=')) {
         this.tokens[this.pos] = {
           ...close,
           type: TokenType.EQUALS,
@@ -743,297 +813,237 @@ class ASTBuilder {
         this.expect(TokenType.COMPARISON, '>');
       }
     }
-    return this.recordLocation({
+
+    return this.locate({
       kind: 'reference',
-      name: token.value as string,
+      name,
       args
     }, token);
   }
 
-  parseBlock (): Block {
-    this.expect(TokenType.LBRACE);
-    const body: Statement[] = [];
-    while (this.current().type !== TokenType.RBRACE) {
-      body.push(this.parseStatement());
-    }
-    this.expect(TokenType.RBRACE);
-    return {
-      type: NodeType.Block,
-      body
-    };
+  /**
+   * reads an expression between parentheses.
+   * @returns the expression inside the parentheses.
+   */
+  private group () {
+    this.expect(TokenType.LPAREN);
+
+    const value = this.parseExpression();
+    this.expect(TokenType.RPAREN);
+
+    return value;
   }
 
-  // Expressions
-
+  /**
+   * reads an expression, including a trailing conditional expression.
+   * @returns the parsed expression.
+   */
   parseExpression (): Expression {
     const start = this.current();
-    return this.recordLocation(this.parseConditional(), start);
-  }
+    const test = this.binary(1);
 
-  parseConditional (): Expression {
-    const test = this.parseOr();
-
-    if (this.current().type !== TokenType.QUESTION) {
+    if (!this.take(TokenType.QUESTION)) {
       return test;
     }
 
-    this.advance();
     const consequent = this.parseExpression();
     this.expect(TokenType.COLON);
-    const alternate = this.parseExpression();
 
-    return {
+    return this.locate({
       type: NodeType.ConditionalExpression,
       test,
       consequent,
-      alternate
-    };
+      alternate: this.parseExpression()
+    }, start);
   }
 
-  parseOr (): Expression {
-    return this.parseBinary(() => this.parseAnd(), TokenType.OPERATOR, ['||']);
-  }
+  /**
+   * groups binary operators by precedence, starting at the given minimum.
+   * @param minimum - lowest operator precedence to consume.
+   * @returns the expression grouped by precedence.
+   */
+  private binary (minimum: number): Expression {
+    const start = this.current();
+    let left = this.unary();
 
-  parseAnd (): Expression {
-    return this.parseBinary(() => this.parseComparison(), TokenType.OPERATOR, ['&&']);
-  }
+    while (this.at(TokenType.OPERATOR) || this.at(TokenType.COMPARISON)) {
+      const operator = String(this.current().value);
+      const rank = precedence[operator];
 
-  parseComparison (): Expression {
-    return this.parseBinary(() => this.parseAddition(), TokenType.COMPARISON);
-  }
-
-  parseAddition (): Expression {
-    return this.parseBinary(() => this.parseMultiplication(), TokenType.OPERATOR, ['+', '-']);
-  }
-
-  parseMultiplication (): Expression {
-    return this.parseBinary(() => this.parseUnary(), TokenType.OPERATOR, ['*', '/', '%']);
-  }
-
-  private parseBinary (
-    parseOperand: () => Expression,
-    type: TokenType,
-    operators?: string[]
-  ): Expression {
-    let left = parseOperand();
-
-    while (this.current().type === type) {
-      const operator = this.current().value as string;
-      if (operators && !operators.includes(operator)) {
+      if (!rank || rank < minimum) {
         break;
       }
 
       this.advance();
-      left = {
+      left = this.locate({
         type: NodeType.BinaryExpression,
         operator,
         left,
-        right: parseOperand()
-      };
+        right: this.binary(rank + 1)
+      }, start);
     }
 
     return left;
   }
 
-  parseUnary (): Expression {
-    const token = this.current();
-    if (token.type === TokenType.NOT ||
-        (token.type === TokenType.OPERATOR && token.value === '-')) {
-      this.advance();
-      return {
-        type: NodeType.UnaryExpression,
-        operator: token.type === TokenType.NOT ? '!' : '-',
-        value: this.parseUnary()
-      };
-    }
-    return this.parseCallExpression();
-  }
+  /**
+   * reads leading negation operators before calls and other expressions.
+   * @returns the expression with any leading negation operators.
+   */
+  private unary (): Expression {
+    const token = this.take(TokenType.NOT) || this.take(TokenType.OPERATOR, '-');
 
-  parseCallExpression (): Expression {
-    const start = this.current();
-    let expression = this.recordLocation(this.parsePrimary(), start);
-
-    while (
-      this.current().type === TokenType.LPAREN ||
-      this.current().type === TokenType.DOT ||
-      this.current().type === TokenType.LBRACKET
-    ) {
-      if (this.current().type === TokenType.LBRACKET) {
-        this.advance();
-        const index = this.parseExpression();
-        this.expect(TokenType.RBRACKET);
-        expression = this.recordLocation({
-          type: NodeType.IndexExpression,
-          object: expression,
-          index
-        }, start);
-        continue;
-      }
-
-      if (this.current().type === TokenType.DOT) {
-        expression = this.parseMemberExpression(expression);
-        continue;
-      }
-
-      this.advance();
-      const args: Expression[] = [];
-      if (this.current().type !== TokenType.RPAREN) {
-        args.push(this.parseExpression());
-        while (this.current().type === TokenType.COMMA) {
-          this.advance();
-          args.push(this.parseExpression());
-        }
-      }
-      this.expect(TokenType.RPAREN);
-      expression = this.recordLocation({
-        type: NodeType.CallExpression,
-        callee: expression,
-        arguments: args
-      }, start);
+    if (!token) {
+      return this.parseCallExpression();
     }
 
-    if (
-      this.current().type === TokenType.OPERATOR &&
-      (this.current().value === '++' || this.current().value === '--')
-    ) {
-      const operator = this.advance().value as string;
-      expression = this.recordLocation({
-        type: NodeType.UpdateExpression,
-        operator,
-        argument: expression
-      }, start);
-    }
-
-    return expression;
-  }
-
-  parseMemberExpression (object: Expression): MemberExpression {
-    this.advance();
-    const token = this.current();
-    if (token.type !== TokenType.IDENTIFIER && token.type !== TokenType.KEYWORD) {
-      this.expect(TokenType.IDENTIFIER);
-    }
-    this.advance();
-
-    return this.recordLocation({
-      type: NodeType.MemberExpression,
-      object,
-      property: token.value as string
+    return this.locate({
+      type: NodeType.UnaryExpression,
+      operator: String(token.value),
+      value: this.unary()
     }, token);
   }
 
-  parseStructLiteral (): StructLiteral {
-    this.expect(TokenType.LBRACE);
-    const properties: StructLiteral['properties'] = [];
-    while (this.current().type !== TokenType.RBRACE) {
-      const token = this.expect(TokenType.IDENTIFIER);
-      const name = token.value as string;
-      let value: Expression;
-      if (this.current().type === TokenType.COLON) {
-        this.advance();
-        value = this.parseExpression();
-      } else {
-        value = this.recordLocation({
-          type: NodeType.Identifier,
-          name
-        }, token);
-      }
+  /**
+   * reads chained calls, member access, indexing, and a trailing update.
+   * @returns the expression after calls, access, and updates.
+   */
+  parseCallExpression (): Expression {
+    const start = this.current();
+    let value = this.locate(this.parsePrimary(), start);
 
-      properties.push(this.recordLocation({
-        name,
-        value
-      }, token));
-      if (this.current().type !== TokenType.COMMA) {
+    while (true) {
+      if (this.take(TokenType.LBRACKET)) {
+        const index = this.parseExpression();
+        this.expect(TokenType.RBRACKET);
+        value = this.locate({
+          type: NodeType.IndexExpression,
+          object: value,
+          index
+        }, start);
+      } else if (this.at(TokenType.DOT)) {
+        value = this.parseMemberExpression(value);
+      } else if (this.take(TokenType.LPAREN)) {
+        const args = this.items(TokenType.RPAREN, () => this.parseExpression());
+        value = this.locate({
+          type: NodeType.CallExpression,
+          callee: value,
+          arguments: args
+        }, start);
+      } else {
         break;
       }
-
-      this.advance();
     }
-    this.expect(TokenType.RBRACE);
-    return {
-      type: NodeType.StructLiteral,
-      properties
-    };
+
+    const update =
+      this.take(TokenType.OPERATOR, '++') || this.take(TokenType.OPERATOR, '--');
+
+    if (!update) {
+      return value;
+    }
+
+    return this.locate({
+      type: NodeType.UpdateExpression,
+      operator: String(update.value),
+      argument: value
+    }, start);
   }
 
+  /**
+   * reads a property after a dot, allowing keywords as property names.
+   * @param object - expression before the dot.
+   * @returns the member access with its property position attached.
+   */
+  parseMemberExpression (object: Expression): MemberExpression {
+    this.advance();
+
+    const token = this.property();
+
+    return this.locate({
+      type: NodeType.MemberExpression,
+      object,
+      property: String(token.value)
+    }, token);
+  }
+
+  /**
+   * reads a literal, name, function, or grouped expression.
+   * @returns the starting expression before calls or operators.
+   */
   parsePrimary (): Expression {
     const token = this.current();
 
     switch (token.type) {
-      case TokenType.LBRACE:
-        return this.parseStructLiteral();
-      case TokenType.LBRACKET: {
+      case TokenType.LPAREN:
+        return this.group();
+      case TokenType.LBRACKET:
         this.advance();
-        const elements: Expression[] = [];
 
-        while (this.current().type !== TokenType.RBRACKET) {
-          elements.push(this.parseExpression());
-
-          if (this.current().type !== TokenType.COMMA) {
-            break;
-          }
-
-          this.advance();
-        }
-
-        this.expect(TokenType.RBRACKET);
         return {
           type: NodeType.ArrayExpression,
-          elements
+          elements: this.items(TokenType.RBRACKET, () => this.parseExpression())
+        };
+
+      case TokenType.LBRACE: {
+        this.advance();
+
+        const properties = this.items(TokenType.RBRACE, () => {
+          const key = this.property();
+          const name = String(key.value);
+          let value: Expression;
+
+          if (this.take(TokenType.COLON)) {
+            value = this.parseExpression();
+          } else {
+            value = this.locate({
+              type: NodeType.Identifier,
+              name
+            }, key);
+          }
+
+          return this.locate({
+            name,
+            value
+          }, key);
+        });
+
+        return {
+          type: NodeType.StructLiteral,
+          properties
         };
       }
 
       case TokenType.NUMBER:
-        this.advance();
         return {
           type: NodeType.NumberLiteral,
-          value: token.value as number
+          value: Number(this.advance().value)
         };
-
       case TokenType.STRING:
-        this.advance();
         return {
           type: NodeType.StringLiteral,
-          value: token.value as string
+          value: String(this.advance().value)
         };
-
-      case TokenType.KEYWORD:
-        if (token.value === Keyword.function || token.value === Keyword['function*']) {
-          this.advance();
-          return this.parseFunctionExpression(token.value === Keyword['function*']);
-        }
-
-        if (token.value === Keyword.true || token.value === Keyword.false) {
-          this.advance();
-          return {
-            type: NodeType.BooleanLiteral,
-            value: token.value === Keyword.true
-          };
-        }
-        throw new Error(
-          `Unexpected keyword '${token.value}' at line ${token.line}, col ${token.col}`
-        );
-
       case TokenType.IDENTIFIER:
-        this.advance();
         return {
           type: NodeType.Identifier,
-          name: token.value as string
+          name: this.identifier().value
         };
+      case TokenType.KEYWORD:
+        if (token.value === 'function' || token.value === 'function*') {
+          return this.functionBody(this.advance());
+        }
 
-      case TokenType.LPAREN:
-        this.advance();
-        const expression = this.parseExpression();
-        this.expect(TokenType.RPAREN);
-        return expression;
+        if (token.value === 'true' || token.value === 'false') {
+          return {
+            type: NodeType.BooleanLiteral,
+            value: this.advance().value === 'true'
+          };
+        }
+
+        this.fail(`Unexpected keyword '${token.value}'`);
 
       default:
-        throw new Error(
-          `Unexpected token ${token.type} '${token.value}' ` +
-          `at line ${token.line}, col ${token.col}`
-        );
+        this.fail(`Unexpected token ${token.type} '${token.value}'`);
     }
   }
 }
-
-export default ASTBuilder;

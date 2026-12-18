@@ -1,3 +1,4 @@
+import { sourceOf } from '../../compiler/src/ast.ts';
 import { extensions, globals } from '../../compiler/src/blocks/index.ts';
 import { internals, listMethods } from '../../compiler/src/blocks/categories/list-bindings.ts';
 import TypeChecker, { type ValueType } from '../../compiler/src/type-checker.ts';
@@ -102,7 +103,7 @@ const listMembers: Symbols = {
     return [name, {
       name,
       kind: 'function',
-      blockType: name === 'show' || name === 'hide' ? 'command' : undefined,
+      blockType: ['show', 'hide', 'forEach'].includes(name) ? 'command' : undefined,
       parameters,
       arity: [min, max]
     }];
@@ -312,7 +313,7 @@ export class Analysis {
 
   addProcedure (body: Block, parent: Scope) {
     const scope = this.addScope(body, parent, 'function');
-    for (const parameter of this.syntax.names.get(body)) {
+    for (const parameter of sourceOf<SourceToken>(body).names) {
       this.define(scope, parameter, { kind: 'parameter' });
     }
     const procedure: Procedure = {
@@ -356,10 +357,10 @@ export class Analysis {
         if (custom) {
           members = describeBindings(custom.bindings, `Import from '${node.source}'`);
         }
-        const runtime = this.types.imports.get(node);
+        const runtime = this.types.facts(node).runtimeNames;
         const declarations = dependency?.program.body.filter(statement => {
           return 'name' in statement || statement.type === NodeType.ImportStatement;
-        }).flatMap(statement => dependency.names.get(statement) || []);
+        }).flatMap(statement => sourceOf<SourceToken>(statement).names || []);
         const { first, end } = this.syntax.spans.get(node);
         const sourceToken = this.syntax.tokens.find(token => {
           return token.start >= this.syntax.tokens[first].start && token.end <= end &&
@@ -375,8 +376,8 @@ export class Analysis {
           });
         }
         for (const [index, name] of node.names.entries()) {
-          const token = this.syntax.names.get(node)[index];
-          const type = this.types.hovers.get(token);
+          const token = sourceOf<SourceToken>(node).names[index];
+          const type = this.types.facts(token).hover;
           const declaration = declarations?.findLast(token => token.value === name);
           const definition = declaration ? {
             file: importFile,
@@ -416,7 +417,7 @@ export class Analysis {
             this.define(scope, token, this.importSymbol(node.source, type, definition));
           }
         }
-        for (const token of this.syntax.names.get(node)) {
+        for (const token of sourceOf<SourceToken>(node).names) {
           const symbol = [...(scope.types || []), ...scope.symbols].find(symbol => {
             return symbol.declaration === token;
           });
@@ -427,10 +428,10 @@ export class Analysis {
         return false;
       }
       case NodeType.ExportStatement: {
-        const runtime = this.types.exports.get(node);
+        const runtime = this.types.facts(node).runtimeNames;
         for (const [index, name] of node.names.entries()) {
           if (node.typeOnly || (runtime && !runtime.includes(name))) {
-            this.syntax.typeTokens.push(this.syntax.names.get(node)[index]);
+            this.syntax.typeTokens.push(sourceOf<SourceToken>(node).names[index]);
           }
         }
         return false;
@@ -439,14 +440,14 @@ export class Analysis {
         return false;
       case NodeType.StructDeclaration:
         for (const property of node.properties) {
-          this.structFields.push(this.syntax.locations.get(property) as SourceToken);
+          this.structFields.push(sourceOf<SourceToken>(property).location);
         }
         return false;
       case NodeType.EnumDeclaration: {
-        const [token] = this.syntax.names.get(node);
+        const [token] = sourceOf<SourceToken>(node).names;
         this.defineEnum(scope, token, node.members.map(member => ({
           name: member.name,
-          declaration: this.syntax.locations.get(member) as SourceToken
+          declaration: sourceOf<SourceToken>(member).location
         })));
         return false;
       }
@@ -473,7 +474,7 @@ export class Analysis {
         const stopped = this.visitBody(node.body.body, bodyScope);
         const handlerScope = this.addScope(node.handler, scope);
         if (node.parameter) {
-          const [parameter] = this.syntax.names.get(node);
+          const [parameter] = sourceOf<SourceToken>(node).names;
           handlerScope.start = parameter.start;
           this.define(handlerScope, parameter, { kind: 'variable' });
         }
@@ -487,7 +488,7 @@ export class Analysis {
         this.visitExpression(node.test, scope);
         const consequent = this.visit(node.consequent, scope);
         const alternate = node.alternate && this.visit(node.alternate, scope);
-        const test = this.types.enumMembers.get(node.test) || node.test;
+        const test = this.types.facts(node.test).enumMember || node.test;
         if (test.type === NodeType.BooleanLiteral) {
           const unreachable = test.value ? node.alternate : node.consequent;
           if (unreachable) {
@@ -514,7 +515,7 @@ export class Analysis {
         this.visitExpression(node.test, forScope);
         this.visitBody(node.body.body, this.addScope(node.body, forScope, 'loop'));
         this.visit(node.update, forScope);
-        const test = this.types.enumMembers.get(node.test) || node.test;
+        const test = this.types.facts(node.test).enumMember || node.test;
         if (test.type === NodeType.BooleanLiteral && !test.value) {
           this.markUnreachable(node.body);
         }
@@ -523,7 +524,7 @@ export class Analysis {
       case NodeType.WhileStatement: {
         this.visitExpression(node.test, scope);
         this.visitBody(node.body.body, this.addScope(node.body, scope, 'loop'));
-        const test = this.types.enumMembers.get(node.test) || node.test;
+        const test = this.types.facts(node.test).enumMember || node.test;
         if (test.type === NodeType.BooleanLiteral && !test.value) {
           this.markUnreachable(node.body);
         }
@@ -560,8 +561,8 @@ export class Analysis {
   }
 
   visitExpression (node: Expression, scope: Scope, use: ExpressionUse = 'value'): Symbol | undefined {
-    const { expressions, locations } = this.syntax;
-    const range = expressions.get(node) || locations.get(node) as SourceToken;
+    const { expressions } = this.syntax;
+    const range = expressions.get(node) || sourceOf<SourceToken>(node).location;
     switch (node.type) {
       case NodeType.Identifier: {
         const symbol = this.lookup(node.name, scope);
@@ -575,9 +576,9 @@ export class Analysis {
       case NodeType.MemberExpression: {
         const errorCount = this.errors.length;
         const object = this.visitExpression(node.object, scope, 'binding');
-        const struct = this.types.structs.get(node.object);
+        const struct = this.types.facts(node.object).struct;
         if (struct) {
-          this.structFields.push(locations.get(node) as SourceToken);
+          this.structFields.push(sourceOf<SourceToken>(node).location);
           if (struct.properties[node.property]) {
             return this.checkUse({
               name: node.property,
@@ -609,7 +610,7 @@ export class Analysis {
       }
       case NodeType.StructLiteral:
         for (const property of node.properties) {
-          this.structFields.push(locations.get(property) as SourceToken);
+          this.structFields.push(sourceOf<SourceToken>(property).location);
           this.visitExpression(property.value, scope);
         }
         break;
@@ -640,7 +641,7 @@ export class Analysis {
       case NodeType.ConditionalExpression: {
         const branchUse = use === 'statement' ? 'statement' : 'value';
         this.visitExpression(node.test, scope);
-        const test = this.types.enumMembers.get(node.test) || node.test;
+        const test = this.types.facts(node.test).enumMember || node.test;
         if (test.type === NodeType.BooleanLiteral || test.type === NodeType.NumberLiteral ||
             test.type === NodeType.StringLiteral) {
           const truthy = Boolean(test.value) && test.value !== '0' && String(test.value).toLowerCase() !== 'false';
@@ -714,18 +715,21 @@ export class Analysis {
 
   visitArgument (argument: Expression, scope: Scope, callee: Symbol | undefined, index: number) {
     const kind = callee?.args?.[index];
-    const listCallback = index === 0 && callee?.arity && (callee.name === 'map' || callee.name === 'filter');
+    const listCallback = index === 0 && callee?.arity &&
+      ['map', 'filter', 'forEach'].includes(callee.name);
     if (kind === 'body' || listCallback) {
       const errorCount = this.errors.length;
       const callback = this.visitExpression(argument, scope, 'binding');
       const max = listCallback ? 3 : 0;
+      const disallowed = listCallback ? 'command' : 'reporter';
 
       if (this.errors.length === errorCount && callback?.kind !== 'import' &&
           (callback?.kind !== 'function' || callback.blockType === 'hat' ||
-            callback.blockType === (listCallback ? 'command' : 'reporter') || callback.parameters.length > max ||
+            (callee.name !== 'forEach' && callback.blockType === disallowed) ||
+            callback.parameters.length > max ||
             (listCallback && callback.args?.some(arg => typeof arg !== 'number')))) {
         const message = listCallback
-          ? 'List callbacks need a function that returns a value and accepts up to three value parameters.'
+          ? 'List callbacks need a function accepting up to three value parameters.'
           : 'Block bodies need a command or function without parameters.';
 
         this.report(message, this.syntax.expressions.get(argument));
@@ -735,7 +739,7 @@ export class Analysis {
       return;
     }
 
-    const value = this.types.enumMembers.get(argument) || argument;
+    const value = this.types.facts(argument).enumMember || argument;
     const literal = value.type === NodeType.StringLiteral ||
       value.type === NodeType.NumberLiteral || value.type === NodeType.BooleanLiteral;
     const listName = kind === 'list' && argument.type === NodeType.Identifier;
@@ -776,11 +780,12 @@ export class Analysis {
     const origin = `Import from '${source}'`;
     for (const statement of dependency.program.body) {
       if (statement.type === NodeType.ExportStatement) {
-        const runtime = this.types.exports.get(statement) || [];
+        const runtime = this.types.facts(statement).runtimeNames || [];
         for (const [index, name] of statement.names.entries()) {
-          const token = dependency.names.get(statement)[index];
+          const token = sourceOf<SourceToken>(statement).names[index];
           const declared = this.declaredSymbol(dependency, name);
-          const symbol = declared || this.importSymbol(source, this.types.hovers.get(token));
+          const type = this.types.facts(token).hover;
+          const symbol = declared || this.importSymbol(source, type);
           if (statement.typeOnly || (!runtime.includes(name) && symbol.kind !== 'enum')) {
             symbol.kind = 'type';
           }
@@ -853,7 +858,8 @@ export class Analysis {
 
   resolve (index: number, symbols: Symbols): Symbol | undefined {
     const { tokens } = this.syntax;
-    if (!tokens[index] || ![TokenType.IDENTIFIER, TokenType.KEYWORD].includes(tokens[index].type)) {
+    const type = tokens[index]?.type;
+    if (type !== TokenType.IDENTIFIER && type !== TokenType.KEYWORD) {
       return;
     }
 

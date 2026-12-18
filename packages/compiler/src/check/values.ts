@@ -1,0 +1,466 @@
+import type { AssetType } from '../util/asset-import.ts';
+import type { Bindings } from '../types.ts';
+
+export type Primitive =
+  | 'any'
+  | 'unknown'
+  | 'never'
+  | 'void'
+  | 'number'
+  | 'string'
+  | 'boolean'
+  | `${AssetType}`;
+export type LiteralValue = number | string | boolean;
+export type ValueType =
+  | Primitive
+  | {
+      kind: 'literal';
+      value: LiteralValue;
+    }
+  | {
+      kind: 'array';
+      element: ValueType;
+    }
+  | {
+      kind: 'union';
+      members: ValueType[];
+    }
+  | FunctionType
+  | StructType
+  | EnumValue
+  | {
+      kind: 'object';
+      members: Record<string, ValueType>;
+    };
+
+export interface EnumValue {
+  kind: 'enum';
+  name: string;
+  members: Record<string, LiteralValue>;
+}
+
+export function isEnum (type: ValueType): type is EnumValue {
+  return typeof type === 'object' && type.kind === 'enum';
+}
+
+export interface StructType {
+  kind: 'struct';
+  name: string;
+  fields: string[];
+  properties: Record<
+    string,
+    {
+      type: ValueType;
+      offset: number;
+      width: number;
+    }
+  >;
+}
+
+export function structType (type: ValueType) {
+  if (typeof type === 'object' && type.kind === 'struct') {
+    return type;
+  }
+}
+
+export interface FunctionType {
+  kind: 'function';
+  params: {
+    name: string;
+    type: ValueType;
+  }[];
+  result: () => ValueType;
+}
+
+export const primitives: Primitive[] = [
+  'any',
+  'unknown',
+  'never',
+  'void',
+  'number',
+  'string',
+  'boolean',
+  'costume',
+  'sound'
+];
+
+export class TypeSystem {
+  /**
+   * turns compiler bindings into the types visible to claw programs.
+   * @param bindings - compiler bindings to expose to the type checker.
+   * @returns the type of each named binding.
+   */
+  bindingTypes (bindings: Bindings): Record<string, ValueType> {
+    return Object.fromEntries(
+      Object.entries(bindings).map(([name, binding]) => {
+        switch (binding.kind) {
+          case 'object':
+            return [
+              name,
+              binding.struct?.type || {
+                kind: 'object',
+                members: this.bindingTypes(binding.members)
+              }
+            ];
+          case 'function':
+            return [
+              name,
+              {
+                kind: 'function',
+                params: binding.args.map((_, index) => {
+                  const types = binding.argumentTypes?.[index];
+
+                  return {
+                    name: `arg${index + 1}`,
+                    type: types ? this.union(types) : 'any'
+                  };
+                }),
+                result: () =>
+                  binding.resultType ||
+                  (binding.blockType === 'reporter' ? 'any' : 'void')
+              }
+            ];
+          case 'list':
+            return [
+              name,
+              {
+                kind: 'array',
+                element: 'any'
+              }
+            ];
+          default:
+            if (Array.isArray(binding.get)) {
+              return [name, 'string'];
+            }
+
+            return [name, binding.get?.resultType || 'any'];
+        }
+      })
+    );
+  }
+
+  /**
+   * formats a type for error messages and hover text.
+   * @param type - type to format.
+   * @returns readable type text for errors and editor hints.
+   */
+  describe (type: ValueType): string {
+    if (typeof type === 'string') {
+      return type;
+    }
+
+    switch (type.kind) {
+      case 'struct':
+        return type.name;
+      case 'enum':
+        return `typeof ${type.name}`;
+      case 'literal':
+        return JSON.stringify(type.value);
+      case 'array': {
+        const element = this.describe(type.element);
+        const group =
+          typeof type.element === 'object' &&
+          (type.element.kind === 'union' || type.element.kind === 'function');
+
+        return group ? `(${element})[]` : `${element}[]`;
+      }
+
+      case 'union':
+        return type.members
+          .map(member => {
+            const text = this.describe(member);
+
+            return typeof member === 'object' && member.kind === 'function'
+              ? `(${text})`
+              : text;
+          })
+          .join(' | ');
+      case 'function': {
+        const params = type.params.map(
+          param => `${param.name}: ${this.describe(param.type)}`
+        );
+
+        return `(${params.join(', ')}) -> ${this.describe(type.result())}`;
+      }
+
+      case 'object':
+        return `{ ${Object.keys(type.members).join(', ')} }`;
+    }
+  }
+
+  primitive (value: LiteralValue): Primitive {
+    return typeof value as Primitive;
+  }
+
+  members (type: ValueType) {
+    return typeof type === 'object' && type.kind === 'union' ? type.members : [type];
+  }
+
+  /**
+   * flattens a union and removes duplicate or already-covered members.
+   * @param types - types to combine.
+   * @returns the simplified union, or never when it has no members.
+   */
+  union (types: ValueType[]): ValueType {
+    const flattened = types.flatMap(type => this.members(type));
+
+    if (flattened.includes('any')) {
+      return 'any';
+    }
+
+    if (flattened.includes('unknown')) {
+      return 'unknown';
+    }
+
+    const primitives: Record<string, boolean> = Object.create(null);
+    const literals: Record<string, boolean> = Object.create(null);
+    const members: ValueType[] = [];
+
+    for (const type of flattened) {
+      if (typeof type === 'string') {
+        primitives[type] = true;
+      }
+    }
+
+    for (const type of flattened) {
+      if (type === 'never') {
+        continue;
+      }
+
+      if (typeof type === 'object' && type.kind === 'literal') {
+        const primitive = this.primitive(type.value);
+        const key = primitive + ':' + type.value;
+
+        if (primitives[primitive] || literals[key]) {
+          continue;
+        }
+
+        literals[key] = true;
+      } else if (members.includes(type)) {
+        continue;
+      }
+
+      members.push(type);
+    }
+
+    if (members.length < 2) {
+      return members[0] ?? 'never';
+    }
+
+    return {
+      kind: 'union',
+      members
+    };
+  }
+
+  /**
+   * replaces literal types with their primitive types, including inside arrays.
+   * @param type - type whose literal members should be widened.
+   * @returns the widened type.
+   */
+  widen (type: ValueType): ValueType {
+    if (typeof type === 'string') {
+      return type;
+    }
+
+    switch (type.kind) {
+      case 'literal':
+        return this.primitive(type.value);
+      case 'union':
+        return this.union(type.members.map(member => this.widen(member)));
+      case 'array':
+        return {
+          kind: 'array',
+          element: this.widen(type.element)
+        };
+      default:
+        return type;
+    }
+  }
+
+  /**
+   * checks whether a value of the actual type fits the expected type.
+   * @param actual - type of the supplied value.
+   * @param expected - type the destination accepts.
+   * @returns whether the actual type fits the expected type.
+   */
+  isAssignable (actual: ValueType, expected: ValueType): boolean {
+    if (structType(actual) || structType(expected)) {
+      return actual === expected || actual === 'never';
+    }
+
+    if (
+      actual === expected ||
+      actual === 'never' ||
+      actual === 'any' ||
+      expected === 'any' ||
+      expected === 'unknown'
+    ) {
+      return true;
+    }
+
+    if (typeof actual === 'object' && actual.kind === 'union') {
+      return actual.members.every(member => this.isAssignable(member, expected));
+    }
+
+    if (typeof expected === 'object' && expected.kind === 'union') {
+      return expected.members.some(member => this.isAssignable(actual, member));
+    }
+
+    if (typeof actual === 'object' && actual.kind === 'literal') {
+      return (
+        this.primitive(actual.value) === expected ||
+        (typeof expected === 'object' &&
+          expected.kind === 'literal' &&
+          actual.value === expected.value)
+      );
+    }
+
+    if (typeof actual !== 'object' || typeof expected !== 'object') {
+      return false;
+    }
+
+    if (actual.kind === 'array' && expected.kind === 'array') {
+      return this.isAssignable(actual.element, expected.element);
+    }
+
+    if (actual.kind === 'function' && expected.kind === 'function') {
+      return (
+        actual.params.length === expected.params.length &&
+        expected.params.every((param, index) =>
+          this.isAssignable(param.type, actual.params[index].type)
+        ) &&
+        this.isAssignable(actual.result(), expected.result())
+      );
+    }
+
+    if (actual.kind === 'object' && expected.kind === 'object') {
+      return Object.entries(expected.members).every(([name, type]) => {
+        return (
+          Object.hasOwn(actual.members, name) &&
+          this.isAssignable(actual.members[name], type)
+        );
+      });
+    }
+
+    return false;
+  }
+
+  /**
+   * finds an operator result type, accounting for numeric and text addition.
+   * @param operator - binary operator symbol.
+   * @param left - left operand type.
+   * @param right - right operand type.
+   * @returns the operator's result type.
+   */
+  binary (operator: string, left: ValueType, right: ValueType): ValueType {
+    if (['==', '!=', '<', '>', '<=', '>=', '&&', '||'].includes(operator)) {
+      return 'boolean';
+    }
+
+    if (operator !== '+') {
+      return 'number';
+    }
+
+    if (
+      [left, right].some(
+        type =>
+          typeof type === 'object' &&
+          type.kind === 'literal' &&
+          typeof type.value === 'string' &&
+          (type.value.trim() === '' || Number.isNaN(Number(type.value)))
+      )
+    ) {
+      return 'string';
+    }
+
+    if (
+      [left, right].every(
+        type =>
+          type === 'number' ||
+          (typeof type === 'object' &&
+            type.kind === 'literal' &&
+            typeof type.value === 'number')
+      )
+    ) {
+      return 'number';
+    }
+
+    if (left === 'any' || right === 'any') {
+      return 'any';
+    }
+
+    return this.union(['number', 'string']);
+  }
+
+  /**
+   * looks up a property, requiring it to exist on every union member.
+   * @param type - type being accessed.
+   * @param property - property name.
+   * @returns the property type, or undefined when it is unavailable.
+   */
+  member (type: ValueType, property: string): ValueType {
+    if (type === 'any') {
+      return 'any';
+    }
+
+    if (typeof type !== 'object') {
+      return;
+    }
+
+    if (type.kind === 'object' && Object.hasOwn(type.members, property)) {
+      return type.members[property];
+    }
+
+    if (type.kind === 'struct') {
+      return type.properties[property]?.type;
+    }
+
+    if (type.kind === 'array') {
+      if (property === 'length') {
+        return 'number';
+      }
+
+      if (property === 'contents') {
+        return 'string';
+      }
+    }
+
+    if (type.kind === 'union') {
+      const members = type.members.map(member => this.member(member, property));
+
+      if (members.every(Boolean)) {
+        return this.union(members);
+      }
+    }
+  }
+
+  /**
+   * gets the item type when every union member can be indexed.
+   * @param type - type being indexed.
+   * @returns the item type, or undefined when it cannot be indexed.
+   */
+  element (type: ValueType): ValueType {
+    if (type === 'any') {
+      return 'any';
+    }
+
+    if (typeof type === 'object' && type.kind === 'array') {
+      return type.element;
+    }
+
+    if (typeof type === 'object' && type.kind === 'union') {
+      const elements = type.members.map(member => this.element(member));
+
+      if (elements.every(Boolean)) {
+        return this.union(elements);
+      }
+    }
+  }
+
+  isScalar (type: ValueType) {
+    return this.members(type).every(
+      member => typeof member === 'string' || member.kind === 'literal'
+    );
+  }
+}

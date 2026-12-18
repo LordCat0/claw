@@ -1,12 +1,10 @@
 import {
-  TokenType,
   Keyword,
+  TokenType,
   type Token
 } from './types.ts';
 
-const TWO_CHAR_COMPARISONS = ['==', '!=', '<=', '>='];
-const TWO_CHAR_OPERATORS = ['+=', '-=', '*=', '/=', '%=', '++', '--', '&&', '||', '->'];
-const SINGLE_CHAR_TOKENS: Record<string, TokenType> = {
+const punctuation: Record<string, TokenType> = {
   '(': TokenType.LPAREN,
   ')': TokenType.RPAREN,
   '{': TokenType.LBRACE,
@@ -19,104 +17,84 @@ const SINGLE_CHAR_TOKENS: Record<string, TokenType> = {
   '?': TokenType.QUESTION,
   ':': TokenType.COLON,
   '=': TokenType.EQUALS,
-  '!': TokenType.NOT,
-  '<': TokenType.COMPARISON,
-  '>': TokenType.COMPARISON,
-  '+': TokenType.OPERATOR,
-  '-': TokenType.OPERATOR,
-  '*': TokenType.OPERATOR,
-  '/': TokenType.OPERATOR,
-  '%': TokenType.OPERATOR,
-  '|': TokenType.OPERATOR
+  '!': TokenType.NOT
 };
 
-class Tokenizer {
-  tokens: Token[];
-  pos: number;
-  line: number;
-  col: number;
-  source: string;
+for (const operator of ['==', '!=', '<=', '>=', '<', '>']) {
+  punctuation[operator] = TokenType.COMPARISON;
+}
 
-  constructor () {
+for (const operator of [
+  '+',
+  '-',
+  '*',
+  '/',
+  '%',
+  '|',
+  '+=',
+  '-=',
+  '*=',
+  '/=',
+  '%=',
+  '++',
+  '--',
+  '&&',
+  '||',
+  '->'
+]) {
+  punctuation[operator] = TokenType.OPERATOR;
+}
+
+export default class Tokenizer {
+  tokens: Token[] = [];
+  source = '';
+  pos = 0;
+  line = 1;
+  col = 1;
+
+  /**
+   * reads the source from the start and adds an end marker.
+   * @param source - claw source text.
+   * @returns tokens with source positions and a final end marker.
+   * @throws {Error} when a character is unknown or a string or comment is unclosed.
+   */
+  tokenize (source: string) {
+    this.source = source;
     this.tokens = [];
     this.pos = 0;
-    this.line = 1;
-    this.col = 1;
-    this.source = '';
-  }
+    this.line = this.col = 1;
 
-  tokenize (script: string) {
-    this.tokens = [];
-    this.pos = 0;
-    this.line = 1;
-    this.col = 1;
-    this.source = script;
+    while (this.pos < source.length) {
+      const char = source[this.pos];
+      const pair = source.slice(this.pos, this.pos + 2);
 
-    while (this.pos < this.source.length) {
-      const character = this.source[this.pos];
-      const next = this.source[this.pos + 1];
-
-      if (/\s/.test(character)) {
-        this.advancePosition(character);
-        continue;
-      }
-
-      if (character === '/' && next === '/') {
+      if (/\s/.test(char)) {
+        this.skip(1);
+      } else if (pair === '//') {
         this.skipLineComment();
-        continue;
-      }
-
-      if (character === '/' && next === '*') {
+      } else if (pair === '/*') {
         this.skipBlockComment();
-        continue;
-      }
-
-      if (/[0-9]/.test(character) || (character === '.' && /[0-9]/.test(next))) {
+      } else if (char === '"' || char === "'") {
+        this.readString(char);
+      } else if (/^\.?\d/.test(pair)) {
         this.readNumber();
-        continue;
-      }
-
-      if (character === '"' || character === "'") {
-        this.readString(character);
-        continue;
-      }
-
-      if (/[a-zA-Z_]/.test(character)) {
+      } else if (/[a-zA-Z_]/.test(char)) {
         this.readIdentifier();
-        continue;
-      }
+      } else {
+        const symbol = punctuation[pair] ? pair : char;
 
-      const operator = character + next;
-      const isComparison = TWO_CHAR_COMPARISONS.includes(operator);
-      if (isComparison || TWO_CHAR_OPERATORS.includes(operator)) {
-        this.push(isComparison ? TokenType.COMPARISON : TokenType.OPERATOR, operator);
-        this.pos += 2;
-        this.col += 2;
-        continue;
-      }
+        if (!punctuation[symbol]) {
+          this.fail(`Unexpected character '${char}'`);
+        }
 
-      const type = SINGLE_CHAR_TOKENS[character];
-      if (!type) {
-        throw new Error(`Unexpected character '${character}' at line ${this.line}, col ${this.col}`);
+        this.push(punctuation[symbol], symbol);
+        this.skip(symbol.length);
       }
-
-      this.push(type, character);
-      this.pos++;
-      this.col++;
     }
 
     this.push(TokenType.EOF, null);
-    return this.tokens;
-  }
 
-  private advancePosition (character: string) {
-    this.pos++;
-    if (character === '\n') {
-      this.line++;
-      this.col = 1;
-    } else {
-      this.col++;
-    }
+    return this.tokens;
   }
 
   push (type: TokenType, value: Token['value']) {
@@ -128,103 +106,110 @@ class Tokenizer {
     });
   }
 
-  readNumber () {
-    const start = this.pos;
-    let hasDecimalPoint = false;
-    while (this.pos < this.source.length) {
-      const character = this.source[this.pos];
-      if (character === '.' && !hasDecimalPoint) {
-        hasDecimalPoint = true;
-        this.pos++;
-      } else if (/[0-9]/.test(character)) {
-        this.pos++;
-      } else {
-        break;
-      }
-    }
-    const value = this.source.slice(start, this.pos);
-    this.push(TokenType.NUMBER, Number(value));
-    this.col += value.length;
+  private fail (message: string): never {
+    throw new Error(`${message} at line ${this.line}, col ${this.col}`);
   }
 
-  readString (quote: string) {
-    const { line, col } = this;
-    this.pos++; // skip opening quote
-    this.col++;
-    let value = '';
-    while (this.pos < this.source.length) {
-      const character = this.source[this.pos];
-      if (character === '\\') {
-        this.pos++;
-        const escaped = this.source[this.pos];
-        switch (escaped) {
-          case 'n':
-            value += '\n';
-            break;
-          case 't':
-            value += '\t';
-            break;
-          default:
-            value += escaped;
-        }
-        this.pos++;
-        this.col += 2;
-        continue;
-      }
-      if (character === quote) {
-        this.pos++; // skip closing quote
+  /**
+   * moves past text while tracking line and column positions.
+   * @param length - number of source characters to consume.
+   * @returns {void}
+   */
+  private skip (length: number) {
+    const end = this.pos + length;
+
+    while (this.pos < end) {
+      if (this.source[this.pos++] === '\n') {
+        this.line++;
+        this.col = 1;
+      } else {
         this.col++;
+      }
+    }
+  }
+
+  /**
+   * matches a sticky pattern at the current source position.
+   * @param pattern - sticky regular expression to run at the current position.
+   * @returns the matched text.
+   */
+  private match (pattern: RegExp) {
+    pattern.lastIndex = this.pos;
+
+    return pattern.exec(this.source)[0];
+  }
+
+  readNumber () {
+    const text = this.match(/(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/y);
+    this.push(TokenType.NUMBER, Number(text));
+    this.skip(text.length);
+  }
+
+  /**
+   * reads a name or keyword, including the star in a warp function.
+   * @returns {void}
+   */
+  readIdentifier () {
+    const word = this.match(/function\*|\w+/y);
+    const keyword = word !== Keyword.type && Object.hasOwn(Keyword, word);
+    this.push(keyword ? TokenType.KEYWORD : TokenType.IDENTIFIER, word);
+    this.skip(word.length);
+  }
+
+  /**
+   * reads a quoted string, decoding escapes and rejecting line breaks.
+   * @param quote - opening quote character to match at the end.
+   * @returns {void}
+   * @throws {Error} when the string has a line break or no closing quote.
+   */
+  readString (quote: string) {
+    let end = this.pos + 1;
+    let value = '';
+
+    while (end < this.source.length) {
+      const char = this.source[end];
+
+      if (char === quote) {
         this.push(TokenType.STRING, value);
-        Object.assign(this.tokens.at(-1), {
-          line,
-          col
-        });
+        this.skip(end + 1 - this.pos);
+
         return;
       }
-      if (character === '\n') {
-        throw new Error(`Unterminated string at line ${this.line}, col ${this.col}`);
+
+      if (char === '\n') {
+        break;
       }
-      value += character;
-      this.pos++;
-      this.col++;
-    }
-    throw new Error(`Unterminated string at line ${this.line}, col ${this.col}`);
-  }
 
-  readIdentifier () {
-    const start = this.pos;
-    while (this.pos < this.source.length && /[a-zA-Z0-9_]/.test(this.source[this.pos])) {
-      this.pos++;
-    }
-    if (this.source.slice(start, this.pos) === 'function' && this.source[this.pos] === '*') {
-      this.pos++;
-    }
-    const value = this.source.slice(start, this.pos);
-    const isKeyword = value !== Keyword.type && Object.hasOwn(Keyword, value);
+      if (char === '\\') {
+        const escape = this.source[++end];
+        value += escape === 'n' ? '\n' : escape === 't' ? '\t' : escape;
+      } else {
+        value += char;
+      }
 
-    this.push(isKeyword ? TokenType.KEYWORD : TokenType.IDENTIFIER, value);
-    this.col += value.length;
+      end++;
+    }
+
+    this.col += Math.min(end, this.source.length) - this.pos;
+    this.fail('Unterminated string');
   }
 
   skipLineComment () {
-    while (this.pos < this.source.length && this.source[this.pos] !== '\n') {
-      this.pos++;
-    }
+    const end = this.source.indexOf('\n', this.pos + 2);
+    this.skip((end < 0 ? this.source.length : end) - this.pos);
   }
 
+  /**
+   * skips a block comment and reports a missing closing marker.
+   * @returns {void}
+   * @throws {Error} when the closing comment marker is missing.
+   */
   skipBlockComment () {
-    this.pos += 2; // skip /*
-    this.col += 2;
-    while (this.pos < this.source.length) {
-      if (this.source[this.pos] === '*' && this.source[this.pos + 1] === '/') {
-        this.pos += 2;
-        this.col += 2;
-        return;
-      }
-      this.advancePosition(this.source[this.pos]);
+    const end = this.source.indexOf('*/', this.pos + 2);
+    this.skip((end < 0 ? this.source.length : end + 2) - this.pos);
+
+    if (end < 0) {
+      this.fail('Unterminated block comment');
     }
-    throw new Error(`Unterminated block comment at line ${this.line}, col ${this.col}`);
   }
 }
-
-export default Tokenizer;
