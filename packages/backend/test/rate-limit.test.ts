@@ -4,17 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import './env.ts';
 
-test('rate-limits API requests', async context => {
-  const railwayEnvironment = process.env.RAILWAY_ENVIRONMENT_NAME;
-  process.env.RAILWAY_ENVIRONMENT_NAME = 'test';
-  context.after(() => {
-    if (railwayEnvironment === undefined) {
-      delete process.env.RAILWAY_ENVIRONMENT_NAME;
-    } else {
-      process.env.RAILWAY_ENVIRONMENT_NAME = railwayEnvironment;
-    }
-  });
-
+test('rate-limits API requests', async () => {
   const { default: app } = await import('../src/app.ts');
   await using server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');

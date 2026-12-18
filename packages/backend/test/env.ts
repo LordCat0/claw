@@ -1,4 +1,5 @@
 Object.assign(process.env, {
+  RAILWAY_ENVIRONMENT_NAME: 'test',
   PORT: '3000',
   DATABASE_URL: 'postgres://unused:unused@localhost/claw_test',
   CLERK_PUBLISHABLE_KEY: 'unused',
