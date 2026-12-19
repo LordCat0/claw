@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Analysis } from '../src/analysis.ts';
 import { Imports } from '../src/imports.ts';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const testFile = fileURLToPath(new URL('example.test.claw', import.meta.url));
@@ -162,6 +163,13 @@ test('accepts list forEach callbacks with a value, index and source list', () =>
       print(value + index + source.length);
     });
   `);
+  assert.deepEqual(analysis.syntax.errors, []);
+  assert.deepEqual(analysis.errors, []);
+});
+
+test('reports no problems in the internal lists helpers', async () => {
+  const file = fileURLToPath(new URL('../../compiler/src/internal/lists.claw', import.meta.url));
+  const analysis = await Analysis.create(readFileSync(file, 'utf8'), true, file);
   assert.deepEqual(analysis.syntax.errors, []);
   assert.deepEqual(analysis.errors, []);
 });

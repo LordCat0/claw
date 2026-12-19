@@ -77,7 +77,17 @@ function describeBindings (bindings: Bindings, origin: string): Symbols {
 }
 
 const builtins = describeBindings(globals, 'Claw built-in');
-const internalBuiltins = { ...builtins, ...describeBindings(internals, 'Claw compiler') };
+const internalBuiltins: Symbols = {
+  ...builtins,
+  ...describeBindings(internals, 'Claw compiler'),
+  // The compiler binds the list helpers' callback when it emits map, filter, or forEach.
+  callback: {
+    name: 'callback',
+    kind: 'function',
+    origin: 'Claw compiler',
+    parameters: ['value', 'index']
+  }
+};
 const modules = Object.fromEntries(Object.entries(extensions).map(([name, members]) => {
   return [name, describeBindings(members, `${name} extension`)];
 }));
