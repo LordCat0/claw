@@ -1,60 +1,62 @@
-import type CallFrame from './util/call-frame.ts';
-import type Compiler from './compiler.ts';
+import type Blocks from './emit/blocks.ts';
+import type Scope from './emit/scope.ts';
 import type { StructType, ValueType } from './type-checker.ts';
 
-// Tokens
+// tokens
 
-export const enum TokenType {
-  NUMBER = 'NUMBER',
-  STRING = 'STRING',
-  IDENTIFIER = 'IDENTIFIER',
-  KEYWORD = 'KEYWORD',
-  LPAREN = 'LPAREN',
-  RPAREN = 'RPAREN',
-  LBRACE = 'LBRACE',
-  RBRACE = 'RBRACE',
-  LBRACKET = 'LBRACKET',
-  RBRACKET = 'RBRACKET',
-  SEMICOLON = 'SEMICOLON',
-  COMMA = 'COMMA',
-  DOT = 'DOT',
-  QUESTION = 'QUESTION',
-  COLON = 'COLON',
-  OPERATOR = 'OPERATOR',
-  EQUALS = 'EQUALS',
-  COMPARISON = 'COMPARISON',
-  NOT = 'NOT',
-  EOF = 'EOF'
-}
+export const TokenType = {
+  NUMBER: 'NUMBER',
+  STRING: 'STRING',
+  IDENTIFIER: 'IDENTIFIER',
+  KEYWORD: 'KEYWORD',
+  LPAREN: 'LPAREN',
+  RPAREN: 'RPAREN',
+  LBRACE: 'LBRACE',
+  RBRACE: 'RBRACE',
+  LBRACKET: 'LBRACKET',
+  RBRACKET: 'RBRACKET',
+  SEMICOLON: 'SEMICOLON',
+  COMMA: 'COMMA',
+  DOT: 'DOT',
+  QUESTION: 'QUESTION',
+  COLON: 'COLON',
+  OPERATOR: 'OPERATOR',
+  EQUALS: 'EQUALS',
+  COMPARISON: 'COMPARISON',
+  NOT: 'NOT',
+  EOF: 'EOF'
+} as const;
+export type TokenType = (typeof TokenType)[keyof typeof TokenType];
 
-export enum Keyword {
-  if = 'if',
-  else = 'else',
-  switch = 'switch',
-  case = 'case',
-  default = 'default',
-  while = 'while',
-  for = 'for',
-  repeat = 'repeat',
-  break = 'break',
-  continue = 'continue',
-  function = 'function',
-  'function*' = 'function*',
-  return = 'return',
-  try = 'try',
-  catch = 'catch',
-  throw = 'throw',
-  const = 'const',
-  var = 'var',
-  list = 'list',
-  struct = 'struct',
-  enum = 'enum',
-  true = 'true',
-  false = 'false',
-  import = 'import',
-  export = 'export',
-  type = 'type'
-}
+export const Keyword = {
+  if: 'if',
+  else: 'else',
+  switch: 'switch',
+  case: 'case',
+  default: 'default',
+  while: 'while',
+  for: 'for',
+  repeat: 'repeat',
+  break: 'break',
+  continue: 'continue',
+  function: 'function',
+  'function*': 'function*',
+  return: 'return',
+  try: 'try',
+  catch: 'catch',
+  throw: 'throw',
+  const: 'const',
+  var: 'var',
+  list: 'list',
+  struct: 'struct',
+  enum: 'enum',
+  true: 'true',
+  false: 'false',
+  import: 'import',
+  export: 'export',
+  type: 'type'
+} as const;
+export type Keyword = (typeof Keyword)[keyof typeof Keyword];
 
 export interface Token {
   type: TokenType;
@@ -63,45 +65,46 @@ export interface Token {
   col: number;
 }
 
-// Abstract syntax tree
+// abstract syntax tree
 
-export const enum NodeType {
-  Program = 'Program',
-  Block = 'Block',
-  Assignment = 'Assignment',
-  ExpressionStatement = 'ExpressionStatement',
-  VarDeclaration = 'VarDeclaration',
-  IfStatement = 'IfStatement',
-  SwitchStatement = 'SwitchStatement',
-  WhileStatement = 'WhileStatement',
-  RepeatStatement = 'RepeatStatement',
-  ForStatement = 'ForStatement',
-  BreakStatement = 'BreakStatement',
-  ContinueStatement = 'ContinueStatement',
-  FunctionDeclaration = 'FunctionDeclaration',
-  FunctionExpression = 'FunctionExpression',
-  ReturnStatement = 'ReturnStatement',
-  TryStatement = 'TryStatement',
-  ThrowStatement = 'ThrowStatement',
-  ImportStatement = 'ImportStatement',
-  ExportStatement = 'ExportStatement',
-  TypeDeclaration = 'TypeDeclaration',
-  StructDeclaration = 'StructDeclaration',
-  EnumDeclaration = 'EnumDeclaration',
-  BinaryExpression = 'BinaryExpression',
-  ConditionalExpression = 'ConditionalExpression',
-  UnaryExpression = 'UnaryExpression',
-  CallExpression = 'CallExpression',
-  MemberExpression = 'MemberExpression',
-  IndexExpression = 'IndexExpression',
-  ArrayExpression = 'ArrayExpression',
-  StructLiteral = 'StructLiteral',
-  UpdateExpression = 'UpdateExpression',
-  NumberLiteral = 'NumberLiteral',
-  StringLiteral = 'StringLiteral',
-  BooleanLiteral = 'BooleanLiteral',
-  Identifier = 'Identifier'
-}
+export const NodeType = {
+  Program: 'Program',
+  Block: 'Block',
+  Assignment: 'Assignment',
+  ExpressionStatement: 'ExpressionStatement',
+  VarDeclaration: 'VarDeclaration',
+  IfStatement: 'IfStatement',
+  SwitchStatement: 'SwitchStatement',
+  WhileStatement: 'WhileStatement',
+  RepeatStatement: 'RepeatStatement',
+  ForStatement: 'ForStatement',
+  BreakStatement: 'BreakStatement',
+  ContinueStatement: 'ContinueStatement',
+  FunctionDeclaration: 'FunctionDeclaration',
+  FunctionExpression: 'FunctionExpression',
+  ReturnStatement: 'ReturnStatement',
+  TryStatement: 'TryStatement',
+  ThrowStatement: 'ThrowStatement',
+  ImportStatement: 'ImportStatement',
+  ExportStatement: 'ExportStatement',
+  TypeDeclaration: 'TypeDeclaration',
+  StructDeclaration: 'StructDeclaration',
+  EnumDeclaration: 'EnumDeclaration',
+  BinaryExpression: 'BinaryExpression',
+  ConditionalExpression: 'ConditionalExpression',
+  UnaryExpression: 'UnaryExpression',
+  CallExpression: 'CallExpression',
+  MemberExpression: 'MemberExpression',
+  IndexExpression: 'IndexExpression',
+  ArrayExpression: 'ArrayExpression',
+  StructLiteral: 'StructLiteral',
+  UpdateExpression: 'UpdateExpression',
+  NumberLiteral: 'NumberLiteral',
+  StringLiteral: 'StringLiteral',
+  BooleanLiteral: 'BooleanLiteral',
+  Identifier: 'Identifier'
+} as const;
+export type NodeType = (typeof NodeType)[keyof typeof NodeType];
 
 export type Statement =
   | Block
@@ -127,40 +130,40 @@ export type Statement =
 
 export type TypeSyntax =
   | {
-    kind: 'reference';
-    name: string;
-    args: TypeSyntax[];
-  }
-  | {
-    kind: 'literal';
-    value: string | number | boolean;
-  }
-  | {
-    kind: 'array';
-    element: TypeSyntax;
-  }
-  | {
-    kind: 'union';
-    members: TypeSyntax[];
-  }
-  | {
-    kind: 'function';
-    params: {
+      kind: 'reference';
       name: string;
-      annotation: TypeSyntax;
-    }[];
-    result: TypeSyntax;
-  };
+      args: TypeSyntax[];
+    }
+  | {
+      kind: 'literal';
+      value: string | number | boolean;
+    }
+  | {
+      kind: 'array';
+      element: TypeSyntax;
+    }
+  | {
+      kind: 'union';
+      members: TypeSyntax[];
+    }
+  | {
+      kind: 'function';
+      params: {
+        name: string;
+        annotation: TypeSyntax;
+      }[];
+      result: TypeSyntax;
+    };
 
 export interface TypeDeclaration {
-  type: NodeType.TypeDeclaration;
+  type: typeof NodeType.TypeDeclaration;
   name: string;
   annotation: TypeSyntax;
   exported?: boolean;
 }
 
 export interface StructDeclaration {
-  type: NodeType.StructDeclaration;
+  type: typeof NodeType.StructDeclaration;
   name: string;
   properties: {
     name: string;
@@ -170,7 +173,7 @@ export interface StructDeclaration {
 }
 
 export interface EnumDeclaration {
-  type: NodeType.EnumDeclaration;
+  type: typeof NodeType.EnumDeclaration;
   name: string;
   members: {
     name: string;
@@ -196,29 +199,29 @@ export type Expression =
 export type Literal = NumberLiteral | StringLiteral | BooleanLiteral;
 
 export interface Program {
-  type: NodeType.Program;
+  type: typeof NodeType.Program;
   body: Statement[];
 }
 
 export interface Block {
-  type: NodeType.Block;
+  type: typeof NodeType.Block;
   body: Statement[];
 }
 
 interface Assignment {
-  type: NodeType.Assignment;
+  type: typeof NodeType.Assignment;
   target: Expression;
   value: Expression;
   operator?: string;
 }
 
 interface ExpressionStatement {
-  type: NodeType.ExpressionStatement;
+  type: typeof NodeType.ExpressionStatement;
   expression: Expression;
 }
 
 export interface VarDeclaration {
-  type: NodeType.VarDeclaration;
+  type: typeof NodeType.VarDeclaration;
   name: string;
   constant: boolean;
   list: boolean;
@@ -227,14 +230,14 @@ export interface VarDeclaration {
 }
 
 export interface IfStatement {
-  type: NodeType.IfStatement;
+  type: typeof NodeType.IfStatement;
   test: Expression;
   consequent: Block;
   alternate: IfStatement | Block | null;
 }
 
 export interface SwitchStatement {
-  type: NodeType.SwitchStatement;
+  type: typeof NodeType.SwitchStatement;
   discriminant: Expression;
   cases: {
     test: Expression | null;
@@ -243,19 +246,19 @@ export interface SwitchStatement {
 }
 
 export interface WhileStatement {
-  type: NodeType.WhileStatement;
+  type: typeof NodeType.WhileStatement;
   test: Expression;
   body: Block;
 }
 
 export interface RepeatStatement {
-  type: NodeType.RepeatStatement;
+  type: typeof NodeType.RepeatStatement;
   count: Expression;
   body: Block;
 }
 
 export interface ForStatement {
-  type: NodeType.ForStatement;
+  type: typeof NodeType.ForStatement;
   init: Statement;
   test: Expression;
   update: Statement;
@@ -263,15 +266,15 @@ export interface ForStatement {
 }
 
 export interface BreakStatement {
-  type: NodeType.BreakStatement;
+  type: typeof NodeType.BreakStatement;
 }
 
 export interface ContinueStatement {
-  type: NodeType.ContinueStatement;
+  type: typeof NodeType.ContinueStatement;
 }
 
 export interface FunctionDeclaration {
-  type: NodeType.FunctionDeclaration;
+  type: typeof NodeType.FunctionDeclaration;
   name: string;
   params: string[];
   paramTypes?: (TypeSyntax | undefined)[];
@@ -281,7 +284,7 @@ export interface FunctionDeclaration {
 }
 
 export interface FunctionExpression {
-  type: NodeType.FunctionExpression;
+  type: typeof NodeType.FunctionExpression;
   params: string[];
   paramTypes?: (TypeSyntax | undefined)[];
   returnType?: TypeSyntax;
@@ -290,24 +293,24 @@ export interface FunctionExpression {
 }
 
 export interface ReturnStatement {
-  type: NodeType.ReturnStatement;
+  type: typeof NodeType.ReturnStatement;
   value: Expression | null;
 }
 
 export interface TryStatement {
-  type: NodeType.TryStatement;
+  type: typeof NodeType.TryStatement;
   body: Block;
   parameter: string | null;
   handler: Block;
 }
 
 export interface ThrowStatement {
-  type: NodeType.ThrowStatement;
+  type: typeof NodeType.ThrowStatement;
   value: Expression;
 }
 
 export interface ImportStatement {
-  type: NodeType.ImportStatement;
+  type: typeof NodeType.ImportStatement;
   names: string[];
   source: string;
   defaultImport: boolean;
@@ -315,56 +318,56 @@ export interface ImportStatement {
 }
 
 export interface ExportStatement {
-  type: NodeType.ExportStatement;
+  type: typeof NodeType.ExportStatement;
   names: string[];
   typeOnly?: boolean;
 }
 
 export interface BinaryExpression {
-  type: NodeType.BinaryExpression;
+  type: typeof NodeType.BinaryExpression;
   operator: string;
   left: Expression;
   right: Expression;
 }
 
 export interface ConditionalExpression {
-  type: NodeType.ConditionalExpression;
+  type: typeof NodeType.ConditionalExpression;
   test: Expression;
   consequent: Expression;
   alternate: Expression;
 }
 
 export interface UnaryExpression {
-  type: NodeType.UnaryExpression;
+  type: typeof NodeType.UnaryExpression;
   operator: string;
   value: Expression;
 }
 
 export interface CallExpression {
-  type: NodeType.CallExpression;
+  type: typeof NodeType.CallExpression;
   callee: Expression;
   arguments: Expression[];
 }
 
 export interface MemberExpression {
-  type: NodeType.MemberExpression;
+  type: typeof NodeType.MemberExpression;
   object: Expression;
   property: string;
 }
 
 export interface IndexExpression {
-  type: NodeType.IndexExpression;
+  type: typeof NodeType.IndexExpression;
   object: Expression;
   index: Expression;
 }
 
 export interface ArrayExpression {
-  type: NodeType.ArrayExpression;
+  type: typeof NodeType.ArrayExpression;
   elements: Expression[];
 }
 
 export interface StructLiteral {
-  type: NodeType.StructLiteral;
+  type: typeof NodeType.StructLiteral;
   properties: {
     name: string;
     value: Expression;
@@ -372,36 +375,37 @@ export interface StructLiteral {
 }
 
 export interface UpdateExpression {
-  type: NodeType.UpdateExpression;
+  type: typeof NodeType.UpdateExpression;
   operator: string;
   argument: Expression;
 }
 
 interface NumberLiteral {
-  type: NodeType.NumberLiteral;
+  type: typeof NodeType.NumberLiteral;
   value: number;
 }
 
 interface StringLiteral {
-  type: NodeType.StringLiteral;
+  type: typeof NodeType.StringLiteral;
   value: string;
 }
 
 interface BooleanLiteral {
-  type: NodeType.BooleanLiteral;
+  type: typeof NodeType.BooleanLiteral;
   value: boolean;
 }
 
 export interface Identifier {
-  type: NodeType.Identifier;
+  type: typeof NodeType.Identifier;
   name: string;
 }
 
-// Scratch project
+// scratch project
 
 type ScratchValue = string | number | boolean | null | ScratchValue[];
 
-export type ScratchInput = string | [mode: number, value: ScratchValue, ...shadows: ScratchValue[]];
+export type ScratchInput =
+  string | [mode: number, value: ScratchValue, ...shadows: ScratchValue[]];
 
 export interface Mutation {
   tagName: string;
@@ -424,8 +428,8 @@ export interface ScratchBlock {
   shadow: boolean;
   topLevel: boolean;
   mutation?: Mutation;
-  x: number;
-  y: number;
+  x?: number;
+  y?: number;
 }
 
 export interface Sprite {
@@ -478,16 +482,11 @@ export interface SpriteOptions extends Partial<Sprite> {
   name: string;
 }
 
-// Scope bindings
+// scope bindings
 
-// Numeric arguments use Scratch's primitive input tags.
+// numbers here are scratch input tags.
 export type FunctionArgument =
-  | number
-  | 'field'
-  | 'body'
-  | 'variable'
-  | 'list'
-  | 'broadcast';
+  number | 'field' | 'body' | 'variable' | 'list' | 'broadcast';
 
 export interface CallArguments {
   inputs: ScratchInput[];
@@ -499,32 +498,29 @@ export interface FunctionBinding {
   kind: 'function';
   blockType: 'command' | 'reporter' | 'hat';
   resultType?: 'number' | 'string' | 'boolean' | 'never';
-  compile?: () => Promise<void>;
-  listCallback?: (list: ListBinding) => Promise<FunctionBinding>;
   args: FunctionArgument[];
+  ignoreExtraArguments?: boolean;
   argumentTypes?: ValueType[][];
   structParams?: (StructType | undefined)[];
-  create: (args: CallArguments, compiler: Compiler) => BlockOptions;
-  shared?: boolean;
+  create?: (args: CallArguments, compiler: Blocks) => BlockOptions;
   procedure?: {
-    frame: CallFrame | null;
-    captures: string[];
-    results: VariableBinding[];
-    returnsWithReporter: boolean;
+    id: symbol;
+    node: FunctionDeclaration | FunctionExpression;
+    scope: Scope;
+    list?: ListBinding;
+    // overrides the star on the function, if set
+    warp?: boolean;
   };
 }
 
 export interface VariableBinding {
   kind: 'variable';
-  temporary?: boolean;
-  boolean?: boolean;
-  constantValue?: Literal;
-  get: FunctionBinding | [1, [10, string]];
+  storage?: [string, string];
+  parameter?: string;
+  inline?: ScratchInput;
+  constant?: boolean;
+  get?: FunctionBinding | [1, [10, string]];
   set?: FunctionBinding;
-  storage?: {
-    name: string;
-    id: string;
-  };
 }
 
 export interface ObjectBinding {
@@ -543,7 +539,8 @@ export interface ListBinding {
   constant: boolean;
 }
 
-export type Binding = VariableBinding | FunctionBinding | ObjectBinding | ListBinding;
+export type Binding =
+  VariableBinding | FunctionBinding | ObjectBinding | ListBinding;
 export type Bindings = Record<string, Binding>;
 
 export interface Adapter {
@@ -554,7 +551,7 @@ export interface Adapter {
   };
 }
 
-// Compiler output
+// compiler output
 
 export interface ProjectMeta {
   agent: string;

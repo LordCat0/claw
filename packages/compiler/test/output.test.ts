@@ -1,0 +1,170 @@
+import assert from 'node:assert/strict';
+import { readdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import Compiler from '../src/compiler.ts';
+import type { Sprite } from '../src/types.ts';
+
+const directory = fileURLToPath(new URL('../profiling/fixtures/', import.meta.url));
+
+function checkGraph ({ blocks }: Sprite) {
+  const signatures = Object.fromEntries(
+    Object.values(blocks)
+      .filter(block => block.opcode === 'procedures_prototype')
+      .map(({ mutation }) => [mutation.proccode, mutation.argumentids])
+  );
+  const seen: Record<string, boolean> = Object.create(null);
+  const pending = Object.keys(blocks).filter(id => blocks[id].topLevel);
+
+  while (pending.length) {
+    const id = pending.pop();
+    assert.ok(!seen[id], `Block ${id} has more than one parent`);
+    seen[id] = true;
+
+    const { inputs, mutation, opcode, next } = blocks[id];
+
+    if (opcode === 'procedures_call') {
+      assert.equal(signatures[mutation.proccode], mutation.argumentids);
+      assert.deepEqual(JSON.parse(mutation.argumentids), Object.keys(inputs));
+    }
+
+    const children = Object.values(inputs).flatMap(input => input.slice(1));
+
+    if (next) {
+      children.push(next);
+    }
+
+    for (const child of children) {
+      if (typeof child !== 'string') {
+        continue;
+      }
+
+      assert.equal(blocks[child]?.parent, id, `Incorrect parent of ${child}`);
+      pending.push(child);
+    }
+  }
+
+  assert.equal(
+    Object.keys(seen).length,
+    Object.keys(blocks).length,
+    'Found orphaned blocks'
+  );
+}
+
+for (const target of ['scratch', 'turbowarp'] as const) {
+  test(`${target} block trees and procedure signatures match`, async () => {
+    for (const name of await readdir(directory)) {
+      if (!name.endsWith('.claw')) {
+        continue;
+      }
+
+      const compiler = new Compiler();
+      await compiler.compile(
+        {
+          Cat: {
+            script: join(directory, name)
+          }
+        },
+        target
+      );
+      compiler.targets.forEach(checkGraph);
+    }
+  });
+}
+
+test('numeric functions update variables without storage lists', async () => {
+  const compiler = new Compiler();
+  const script = join(directory, 'accumulate.claw');
+  await compiler.compile({
+    Cat: {
+      script
+    }
+  });
+  assert.deepEqual(Object.keys(compiler.stage.lists), [compiler.consoleList]);
+  assert.deepEqual(compiler.root.lists, {});
+
+  const opcodes = Object.values(compiler.root.blocks).map(block => block.opcode);
+  assert.ok(opcodes.includes('data_changevariableby'));
+  assert.ok(!opcodes.includes('operator_join'));
+  assert.ok(!opcodes.includes('data_itemoflist'));
+});
+
+test('preloads read-only literal lists and keeps mutation resets', async () => {
+  const compiler = new Compiler();
+  const script = fileURLToPath(new URL('./fixtures/project.claw', import.meta.url));
+  await compiler.compile({
+    Sprite: {
+      script
+    }
+  });
+
+  const values = Object.values(compiler.root.lists).find(([name]) =>
+    name.startsWith('values@')
+  );
+  assert.deepEqual(values[1], ['2', '5']);
+  assert.ok(
+    !Object.values(compiler.root.blocks).some(
+      block => block.opcode === 'data_addtolist'
+    )
+  );
+
+  const mutable = new Compiler();
+  await mutable.compile({
+    Sprite: {
+      script: join(directory, 'list-mutation.claw')
+    }
+  });
+
+  const items = Object.values(mutable.root.lists).find(([name]) =>
+    name.startsWith('items@')
+  );
+  assert.deepEqual(items[1], []);
+});
+
+test('a second build drops stale targets and blocks', async () => {
+  const compiler = new Compiler();
+  const script = join(directory, 'structs.claw');
+  await compiler.compile({
+    Cat: {
+      script
+    }
+  });
+
+  const first = JSON.stringify(compiler.toJSON());
+  await compiler.compile({
+    Cat: {
+      script
+    }
+  });
+  assert.equal(JSON.stringify(compiler.toJSON()), first);
+});
+
+test('sprites stack up in the order they were compiled', async () => {
+  const compiler = new Compiler();
+  const script = join(directory, 'accumulate.claw');
+  await compiler.compile({
+    Stage: {
+      script
+    },
+    A: {
+      script
+    },
+    B: {
+      script
+    },
+    C: {
+      script
+    }
+  });
+
+  assert.deepEqual(
+    compiler.targets.map(({ name, layerOrder }) => [name, layerOrder]),
+    [
+      ['Stage', 0],
+      ['A', 1],
+      ['B', 2],
+      ['C', 3]
+    ]
+  );
+});

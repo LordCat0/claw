@@ -1,0 +1,253 @@
+import {
+  NodeType,
+  type CallArguments,
+  type CallExpression,
+  type Expression,
+  type FunctionBinding,
+  type ScratchInput
+} from '../types.ts';
+import Scope, { Script } from './scope.ts';
+import type Generator from './generator.ts';
+
+export default class Calls {
+  private code: Generator;
+
+  constructor (code: Generator) {
+    this.code = code;
+  }
+
+  /**
+   * resolves a call and sends it to the function or list method builder.
+   * @param node - function or list method call.
+   * @param scope - scope used for bindings and emitted blocks.
+   * @param asValue - whether the result is needed.
+   * @returns result inputs, or the last command block id in an array.
+   * @throws {Error} when the callee or its result use is invalid.
+   */
+  emit (node: CallExpression, scope: Scope, asValue: boolean): ScratchInput[] {
+    const { callee, arguments: args } = node;
+    const binding = this.code.resolveBinding(callee, scope);
+
+    if (binding?.kind === 'function') {
+      return this.invoke(binding, args, scope, asValue);
+    }
+
+    if (callee.type === NodeType.MemberExpression) {
+      const list = this.code.lists.resolve(callee.object, scope);
+
+      if (list) {
+        const result = this.code.lists.call(
+          list,
+          callee.property,
+          args,
+          scope,
+          asValue
+        );
+
+        if (typeof result === 'string' || Array.isArray(result)) {
+          return [result];
+        }
+
+        throw new Error('Use a list declaration to store a list result.');
+      }
+    }
+
+    throw new Error('Expected a function.');
+  }
+
+  /**
+   * checks arguments and emits a procedure, event, reporter, or command call.
+   * @param fn - resolved function binding.
+   * @param expressions - unevaluated call arguments.
+   * @param scope - scope receiving the call blocks.
+   * @param asValue - whether the result is needed.
+   * @returns result inputs, or the last command block id in an array.
+   * @throws {Error} when the arguments, event placement, or result use is invalid.
+   */
+  private invoke (
+    fn: FunctionBinding,
+    expressions: Expression[],
+    scope: Scope,
+    asValue: boolean
+  ): ScratchInput[] {
+    const code = this.code;
+
+    if (fn.blockType === 'hat' && (scope.procedure || scope.inTry)) {
+      throw new Error(
+        'Event handlers must be declared outside functions and try blocks.'
+      );
+    }
+
+    if (fn.ignoreExtraArguments) {
+      expressions = expressions.slice(0, fn.args.length);
+    }
+
+    if (expressions.length !== fn.args.length) {
+      throw new Error(
+        `Function expects ${fn.args.length} arguments, got ${expressions.length}.`
+      );
+    }
+
+    const args = this.arguments(fn, expressions, scope);
+
+    if (fn.procedure) {
+      return code.procedures.invoke(fn, args.inputs, scope, asValue);
+    }
+
+    if (asValue && fn.blockType !== 'reporter') {
+      throw new Error('This function does not return a value.');
+    }
+
+    const block = fn.create(args, code);
+
+    if (
+      block.opcode === 'sensing_of' &&
+      String(block.fields.PROPERTY[0]).startsWith('$')
+    ) {
+      throw new Error('Compiler variables are private.');
+    }
+
+    if (fn.blockType === 'hat') {
+      code.insertBlock(block);
+      // hats can read these inputs later, so keep their temporaries out of the pool.
+      scope.temporaries.values.splice(0, scope.temporaries.next);
+      scope.temporaries.next = 0;
+
+      return [scope.lastBlock];
+    }
+
+    if (fn.blockType === 'reporter') {
+      return [code.report(block, fn.resultType === 'boolean')];
+    }
+
+    if (
+      block.opcode === 'control_stop' &&
+      block.fields.STOP_OPTION[0] === 'this script'
+    ) {
+      return [code.procedures.stopThread(scope)];
+    }
+
+    if (block.opcode === 'control_delete_this_clone') {
+      const body = scope.createChild();
+      code.append(body, block);
+
+      return [code.branch(scope, code.booleanLiteral(true), body)];
+    }
+
+    return [code.append(scope, block)];
+  }
+
+  /**
+   * evaluates arguments in order and binds dropdowns, callbacks, and data names.
+   * @param fn - binding describing the expected arguments.
+   * @param expressions - arguments in source order.
+   * @param scope - scope used for bindings and side effects.
+   * @returns the evaluated inputs, dropdown fields, and body stacks.
+   * @throws {Error} when a dropdown, data name, or callback is invalid.
+   */
+  private arguments (
+    fn: FunctionBinding,
+    expressions: Expression[],
+    scope: Scope
+  ): CallArguments {
+    const code = this.code;
+    const args: CallArguments = {
+      inputs: [],
+      fields: [],
+      bodies: []
+    };
+    const { inputs, fields, bodies } = args;
+    let offset = 0;
+
+    for (const [i, kind] of fn.args.entries()) {
+      const node = code.types.facts(expressions[i]).enumMember ?? expressions[i];
+      const literal =
+        node.type === NodeType.NumberLiteral ||
+        node.type === NodeType.StringLiteral ||
+        node.type === NodeType.BooleanLiteral;
+
+      if (
+        literal &&
+        (typeof kind !== 'number' || node.type !== NodeType.BooleanLiteral)
+      ) {
+        fields[i] = [node.value, null];
+      }
+
+      const dynamicBroadcast =
+        kind === 'broadcast' && !literal && fn.blockType !== 'hat';
+
+      if (typeof kind === 'number' || dynamicBroadcast) {
+        if (
+          typeof kind === 'number' &&
+          literal &&
+          node.type !== NodeType.BooleanLiteral
+        ) {
+          inputs[i + offset] = [1, [kind, String(node.value)]];
+          continue;
+        }
+
+        const next = scope.createChild();
+        const values = fn.structParams?.[i]
+          ? code.values(node, next)
+          : [code.value(node, next)];
+
+        if (next.firstBlock) {
+          inputs.forEach((input, index) => {
+            inputs[index] = code.capture(input, scope);
+          });
+          code.extend(scope, next);
+        }
+
+        values.forEach((value, index) => {
+          inputs[i + offset + index] = value;
+        });
+        offset += values.length - 1;
+      } else if (kind === 'body') {
+        const callback = code.resolveBinding(node, scope);
+
+        if (
+          callback?.kind !== 'function' ||
+          callback.args.length ||
+          callback.blockType !== 'command'
+        ) {
+          throw new Error('Block bodies require a function without parameters.');
+        }
+
+        const body =
+          fn.blockType === 'hat'
+            ? new Scope(scope, new Script())
+            : scope.createChild();
+        this.invoke(callback, [], body, false);
+        bodies[i] = body.firstBlock;
+      } else if (kind === 'list' && node.type === NodeType.Identifier) {
+        const list = scope.resolve(node.name);
+
+        if (list?.kind !== 'list') {
+          throw new Error('Expected a list.');
+        }
+
+        fields[i] = list.field;
+      } else if (!literal) {
+        throw new Error('Block dropdowns and data names require a literal value.');
+      } else if (kind === 'variable') {
+        const variable = scope.resolve(String(node.value));
+
+        if (variable?.kind !== 'variable' || !variable.storage) {
+          throw new Error(`"${node.value}" is not a variable.`);
+        }
+
+        fields[i] = variable.storage;
+      } else if (kind === 'broadcast') {
+        const name = String(node.value);
+        const broadcasts = code.stage.broadcasts;
+        const id =
+          Object.keys(broadcasts).find(id => broadcasts[id] === name) ?? code.id();
+        broadcasts[id] = name;
+        fields[i] = [name, id];
+        inputs[i] = [1, [11, name, id]];
+      }
+    }
+
+    return args;
+  }
+}

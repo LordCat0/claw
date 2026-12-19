@@ -1,0 +1,75 @@
+import type {
+  Binding,
+  Bindings,
+  VariableBinding
+} from '../types.ts';
+import type { Procedure } from './procedures.ts';
+
+// keeps procedure storage separate for each event script.
+export class Script {
+  procedures: Record<symbol, Procedure> = Object.create(null);
+  status?: VariableBinding;
+  error?: VariableBinding;
+}
+
+export default class Scope {
+  readonly parent?: Scope;
+  bindings: Bindings = Object.create(null);
+  firstBlock: string | null = null;
+  lastBlock: string | null = null;
+  script: Script;
+  effects = {
+    mask: 0
+  };
+  procedure?: Procedure;
+  parameters: string[];
+  internal: boolean;
+  inTry: boolean;
+  loopState?: VariableBinding;
+  breakState?: VariableBinding;
+  temporaries = {
+    values: [] as VariableBinding[],
+    next: 0
+  };
+
+  /**
+   * inherits control state and shares temporaries only within the same script.
+   * @param [parent] - enclosing scope for bindings and control state.
+   * @param [script] - event script to share, or a new one for an independent stack.
+   */
+  constructor (parent?: Scope, script = parent?.script ?? new Script()) {
+    this.parent = parent;
+    this.script = script;
+
+    if (parent) {
+      this.effects = parent.effects;
+    }
+
+    this.parameters = parent?.parameters ?? [];
+    this.internal = parent?.internal ?? false;
+    this.inTry = parent?.inTry ?? false;
+    this.procedure = parent?.procedure;
+    this.loopState = parent?.loopState;
+    this.breakState = parent?.breakState;
+
+    if (parent && script === parent.script) {
+      this.temporaries = parent.temporaries;
+    }
+  }
+
+  createChild () {
+    return new Scope(this);
+  }
+
+  define (name: string, binding: Binding) {
+    if (Object.hasOwn(this.bindings, name)) {
+      throw new Error(`"${name}" is already defined in this scope.`);
+    }
+
+    this.bindings[name] = binding;
+  }
+
+  resolve (name: string): Binding | undefined {
+    return this.bindings[name] ?? this.parent?.resolve(name);
+  }
+}

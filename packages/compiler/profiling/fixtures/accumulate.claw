@@ -1,0 +1,17 @@
+function* triangular(n: number): number {
+  var sum = 0;
+  for (var i = 1; i <= n; i++) {
+    sum += i;
+  }
+  return sum;
+}
+
+function* run() {
+  var result = 0;
+  repeat (100) {
+    result += triangular(50);
+  }
+  print(result);
+}
+
+run();
