@@ -139,3 +139,32 @@ test('a second build drops stale targets and blocks', async () => {
   });
   assert.equal(JSON.stringify(compiler.toJSON()), first);
 });
+
+test('sprites stack up in the order they were compiled', async () => {
+  const compiler = new Compiler();
+  const script = join(directory, 'accumulate.claw');
+  await compiler.compile({
+    Stage: {
+      script
+    },
+    A: {
+      script
+    },
+    B: {
+      script
+    },
+    C: {
+      script
+    }
+  });
+
+  assert.deepEqual(
+    compiler.targets.map(({ name, layerOrder }) => [name, layerOrder]),
+    [
+      ['Stage', 0],
+      ['A', 1],
+      ['B', 2],
+      ['C', 3]
+    ]
+  );
+});

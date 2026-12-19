@@ -35,7 +35,7 @@ export const newSprite = (options: SpriteOptions): Sprite => ({
   ],
   sounds: options.sounds ?? [],
   volume: options.volume ?? 100,
-  layerOrder: options.isStage ? 0 : 1,
+  layerOrder: options.layerOrder ?? (options.isStage ? 0 : 1),
   tempo: options.tempo ?? 60,
   videoTransparency: options.videoTransparency ?? 50,
   videoState: options.videoState ?? 'on',
