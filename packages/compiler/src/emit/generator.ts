@@ -658,7 +658,7 @@ export default class Generator extends Blocks {
    * @returns {void}
    */
   finish () {
-    this.procedures.preserveLocals();
+    this.procedures.saveLocals();
     new Optimizer(this.root).run();
   }
 }

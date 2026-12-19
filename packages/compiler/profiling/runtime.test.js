@@ -40,7 +40,7 @@ async function execute (source) {
   }
 }
 
-test('recursion preserves locals and earlier operands', async () => {
+test('recursion keeps locals and earlier operands', async () => {
   const output = await execute(`
     function* sum(n: number): number {
       const var original = n * 2;
@@ -73,7 +73,7 @@ test('broadcast handlers keep separate locals across a yield', async () => {
   assert.deepEqual(output.sort(), ['10', '20']);
 });
 
-test('nested handlers preserve returns, rethrows and thread stops', async () => {
+test('nested handlers keep returns, rethrows and thread stops', async () => {
   const output = await execute(`
     function read(n: number): number {
       try {
@@ -184,7 +184,7 @@ test('list edits handle empty ranges and computed indices', async () => {
   ]);
 });
 
-test('preserves struct fields, captures and effectful conditions', async () => {
+test('keeps struct fields, captures and effectful conditions', async () => {
   const output = await execute(`
     struct Pair { x: number, y: number }
     function swap(pair: Pair): Pair {

@@ -470,7 +470,7 @@ export default class Procedures {
    * saves locals in scratch arguments and restores them after recursive calls.
    * @returns {void}
    */
-  preserveLocals () {
+  saveLocals () {
     const code = this.code;
 
     for (const { id, caller, callee } of this.calls) {
