@@ -8,7 +8,7 @@ struct Player {
   position: Point
 }
 
-function move(player: Player, amount: number): Player {
+function move(player: Player, amount: number) -> Player {
   var result: Player = player;
   result.position.x += amount;
   return result;

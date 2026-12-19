@@ -14,7 +14,7 @@ var myVariable: string = '';
 ## Functions with types
 You can put type annotations on the function's arguments, as well as its output.
 ```claw
-function myFunc(arg1: string, arg2: number): string {
+function myFunc(arg1: string, arg2: number) -> string {
   return "Hi";
 }
 ```

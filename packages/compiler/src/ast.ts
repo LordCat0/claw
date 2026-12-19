@@ -533,7 +533,7 @@ export default class ASTBuilder {
 
       return name;
     });
-    const returnType = this.annotation();
+    const returnType = this.take(TokenType.OPERATOR, '->') ? this.parseType() : undefined;
 
     return {
       type: NodeType.FunctionExpression,

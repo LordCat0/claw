@@ -42,12 +42,12 @@ async function execute (source) {
 
 test('recursion keeps locals and earlier operands', async () => {
   const output = await execute(`
-    function* sum(n: number): number {
+    function* sum(n: number) -> number {
       const var original = n * 2;
       if (n < 1) { return 0; }
       return sum(n - 1) + original;
     }
-    function* fib(n: number): number {
+    function* fib(n: number) -> number {
       if (n < 2) { return n; }
       return fib(n - 1) + fib(n - 2);
     }
@@ -75,7 +75,7 @@ test('broadcast handlers keep separate locals across a yield', async () => {
 
 test('nested handlers keep returns, rethrows and thread stops', async () => {
   const output = await execute(`
-    function read(n: number): number {
+    function read(n: number) -> number {
       try {
         try {
           if (n < 0) { throw "negative"; }
@@ -98,7 +98,7 @@ test('nested handlers keep returns, rethrows and thread stops', async () => {
 test('evaluates arguments in order and short circuits side effects', async () => {
   const output = await execute(`
     var n = 2;
-    function bump(): number { return n++; }
+    function bump() -> number { return n++; }
     function pair(a: number, b: number) { print(a); print(b); }
     pair(n, bump() + bump());
     print(false && bump() > 0);
@@ -187,7 +187,7 @@ test('list edits handle empty ranges and computed indices', async () => {
 test('keeps struct fields, captures and effectful conditions', async () => {
   const output = await execute(`
     struct Pair { x: number, y: number }
-    function swap(pair: Pair): Pair {
+    function swap(pair: Pair) -> Pair {
       return { x: pair.y, y: pair.x };
     }
     var pair: Pair = { x: 2, y: 3 };
@@ -195,7 +195,7 @@ test('keeps struct fields, captures and effectful conditions', async () => {
     print(pair.x);
     print(pair.y);
     var count = 0;
-    function more(): boolean { return count++ < 3; }
+    function more() -> boolean { return count++ < 3; }
     while (more()) {
       if (count == 2) { continue; }
       print(count);

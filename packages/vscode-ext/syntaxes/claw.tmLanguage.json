@@ -69,6 +69,7 @@
       }
     },
     { "match": "==|!=", "name": "keyword.operator.comparison.js" },
+    { "match": "->", "name": "keyword.operator.type.js" },
     { "match": "<=|>=|[<>]", "name": "keyword.operator.relational.js" },
     { "match": "[+*/%\\-]=", "name": "keyword.operator.assignment.compound.js" },
     { "match": "=", "name": "keyword.operator.assignment.js" },

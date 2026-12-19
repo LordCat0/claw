@@ -1,4 +1,4 @@
-function value(): number {
+function value() -> number {
   try {
     return 1;
   } catch {

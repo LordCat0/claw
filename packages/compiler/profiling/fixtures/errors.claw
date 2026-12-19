@@ -1,8 +1,8 @@
-function fail(message: string): never {
+function fail(message: string) -> never {
   throw message;
 }
 
-function readValue(shouldFail: boolean): number {
+function readValue(shouldFail: boolean) -> number {
   try {
     if (shouldFail) {
       fail('read failed');
