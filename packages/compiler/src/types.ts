@@ -508,6 +508,8 @@ export interface FunctionBinding {
     node: FunctionDeclaration | FunctionExpression;
     scope: Scope;
     list?: ListBinding;
+    // overrides the star on the function, if set
+    warp?: boolean;
   };
 }
 

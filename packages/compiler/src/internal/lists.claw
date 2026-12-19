@@ -31,6 +31,8 @@ function* bound(inputIndex: Scalar, count: number): number {
 
 // The compiler binds source and target to specific Scratch lists.
 function* listHelpers(source: Scalar[], target: Scalar[]): void {
+  // the compiler ignores the star on map, filter and forEach
+  // they copy the caller instead, so callbacks can still yield
   // Repeat takes a snapshot of the length. A callback can still shrink the source.
   function* listMap(): void {
     var index = 0;

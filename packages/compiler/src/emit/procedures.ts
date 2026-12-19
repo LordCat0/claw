@@ -33,6 +33,7 @@ export interface Procedure {
   effects: number;
   reporter: boolean;
   recursive: boolean;
+  warp: boolean;
 }
 
 export default class Procedures {
@@ -279,8 +280,9 @@ export default class Procedures {
       width === 1 &&
       !scope.internal &&
       !this.requiresCommands[sourceOf(node).id];
+    const warp = binding.procedure.warp ?? node.warp;
     const procedure: Procedure = {
-      call: this.define(local, name, local.parameters, node.warp),
+      call: this.define(local, name, local.parameters, warp),
       parameters: local.parameters,
       results: Array.from({
         length: reporter ? 0 : width
@@ -288,7 +290,8 @@ export default class Procedures {
       locals: [],
       effects: 0,
       reporter,
-      recursive: false
+      recursive: false,
+      warp
     };
 
     local.procedure = procedure;

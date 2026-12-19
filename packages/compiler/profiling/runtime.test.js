@@ -204,3 +204,34 @@ test('preserves struct fields, captures and effectful conditions', async () => {
   `);
   assert.deepEqual(output, ['3', '2', '1', '3', '4']);
 });
+
+test('list callbacks only skip screen refresh inside warp functions', async () => {
+  const output = await execute(`
+    list xs = [1, 2, 3];
+    project.whenBroadcastReceived("tick", function() { print("tick"); });
+    function* fast() {
+      xs.forEach(function(v) { print("w" + v); project.broadcast("tick"); wait(0); });
+    }
+    fast();
+    wait(0);
+    list doubled = xs.map(function(v) {
+      print("m" + v);
+      project.broadcast("tick");
+      wait(0);
+      return v * 2;
+    });
+    list kept = doubled.filter(function(v) {
+      print("f" + v);
+      project.broadcast("tick");
+      wait(0);
+      return v > 2;
+    });
+    kept.forEach(function(v) { print("e" + v); project.broadcast("tick"); wait(0); });
+  `);
+  assert.deepEqual(output, [
+    'w1', 'w2', 'w3', 'tick',
+    'm1', 'tick', 'm2', 'tick', 'm3', 'tick',
+    'f2', 'tick', 'f4', 'tick', 'f6', 'tick',
+    'e4', 'tick', 'e6', 'tick'
+  ]);
+});

@@ -825,7 +825,11 @@ class ListOperations {
       (node): node is FunctionDeclaration =>
         node.type === NodeType.FunctionDeclaration && node.name === name
     );
-    this.builtin(compiler.procedures.bind(node, helper), [], scope, false);
+    const loop = compiler.procedures.bind(node, helper);
+
+    // only skip screen refresh if the caller was already doing that
+    loop.procedure.warp = scope.procedure?.warp ?? false;
+    this.builtin(loop, [], scope, false);
   }
 }
 
