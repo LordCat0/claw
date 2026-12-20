@@ -12,7 +12,9 @@ import type { Problem } from '../compile/protocol.ts';
 import * as styles from './editor.css';
 
 interface EditorProps {
-  code: string;
+  loaded: {
+    code: string;
+  };
   problems: Problem[];
   onChange: (code: string) => void;
   onRun: () => void;
@@ -29,7 +31,7 @@ export default function Editor (props: EditorProps) {
     const editor = new EditorView({
       parent: host.current,
       state: EditorState.create({
-        doc: props.code,
+        doc: props.loaded.code,
         extensions: [
           basicSetup,
           claw,
@@ -64,20 +66,22 @@ export default function Editor (props: EditorProps) {
     return () => editor.destroy();
   }, []);
 
-  // swap the whole document when the code changes from outside (examples, links)
+  // only swap the document when new code gets loaded from outside (like examples)
+  // syncing on every keystroke lets stale code fight fast typing forever
   useEffect(() => {
     const editor = view.current;
+    const { code } = props.loaded;
 
-    if (editor && editor.state.doc.toString() !== props.code) {
+    if (editor && editor.state.doc.toString() !== code) {
       editor.dispatch({
         changes: {
           from: 0,
           to: editor.state.doc.length,
-          insert: props.code
+          insert: code
         }
       });
     }
-  }, [props.code]);
+  }, [props.loaded]);
 
   useEffect(() => {
     const editor = view.current;

@@ -34,6 +34,7 @@ function saveDraft (code: string) {
 
 export default function App () {
   const [code, setCode] = useState(() => readDraft() ?? examples[0].code);
+  const [loaded, setLoaded] = useState(() => ({ code }));
   const [example, setExample] = useState(() => String(examples.findIndex(item => item.code === code)));
   const [outputWidth, setOutputWidth] = useState(() => Math.max(320, Math.round(window.innerWidth * 0.42)));
   const [result, setResult] = useState<CompileResult>(null);
@@ -85,6 +86,7 @@ export default function App () {
               onChange={event => {
                 const index = event.currentTarget.value;
                 setExample(index);
+                setLoaded({ code: examples[Number(index)].code });
                 setCode(examples[Number(index)].code);
               }}
             >
@@ -103,7 +105,7 @@ export default function App () {
       <main className={styles.main} style={{ '--output-width': `${outputWidth}px` }}>
         <section className={styles.editorPane} aria-label="Editor">
           <Editor
-            code={code}
+            loaded={loaded}
             problems={problems}
             onChange={setCode}
             onRun={run}
