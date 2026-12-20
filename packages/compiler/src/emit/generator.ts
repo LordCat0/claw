@@ -1,7 +1,11 @@
 import Optimizer from './optimize.ts';
 import type Compiler from '../compiler.ts';
 import type TypeChecker from '../type-checker.ts';
-import { structType, type StructType } from '../check/values.ts';
+import {
+  READ_ONLY_TEXT,
+  structType,
+  type StructType
+} from '../check/values.ts';
 import {
   NodeType,
   type Adapter,
@@ -23,6 +27,7 @@ import Flow from './flow.ts';
 import Operators from './operators.ts';
 import Procedures from './procedures.ts';
 import type Scope from './scope.ts';
+import Strings from './strings.ts';
 
 export default class Generator extends Blocks {
   readonly types: TypeChecker;
@@ -32,7 +37,8 @@ export default class Generator extends Blocks {
   readonly procedures = new Procedures(this);
   private calls = new Calls(this);
   private flow = new Flow(this);
-  private operators = new Operators(this);
+  readonly operators = new Operators(this);
+  readonly strings = new Strings(this);
 
   constructor (
     project: Compiler,
@@ -257,7 +263,7 @@ export default class Generator extends Blocks {
       case NodeType.CallExpression:
         return this.calls.emit(node, scope, asValue)[0];
       case NodeType.IndexExpression:
-        return this.listTarget(node, scope).read();
+        return this.access(node, scope);
       case NodeType.UpdateExpression:
         return this.update(node.argument, node.operator, scope, asValue);
       case NodeType.ArrayExpression:
@@ -277,7 +283,7 @@ export default class Generator extends Blocks {
           }
 
           if (node.property === 'length' || node.property === 'contents') {
-            return this.listTarget(node, scope).read();
+            return this.access(node, scope);
           }
         }
 
@@ -338,22 +344,41 @@ export default class Generator extends Blocks {
   }
 
   /**
+   * reads a list item, length, or contents, or a letter or length of a string.
+   * @param node - index or property access.
+   * @param scope - scope receiving access blocks.
+   * @returns the value input.
+   */
+  private access (
+    node: Extract<Expression, { type: 'IndexExpression' | 'MemberExpression' }>,
+    scope: Scope
+  ) {
+    const list = this.lists.resolve(node.object, scope);
+
+    return list
+      ? this.listTarget(node, scope, false, list).read()
+      : this.strings.read(node, scope);
+  }
+
+  /**
    * builds access to a list item, length, or contents for reading or writing.
    * @param node - list index or property access.
    * @param scope - scope receiving access blocks.
    * @param [writing=false] - whether this access will be assigned to.
+   * @param [list] - list the object already resolved to.
    * @returns helpers for reading and updating the selected target.
    * @throws {Error} when the object is not a list or the property cannot be assigned.
    */
   private listTarget (
     node: Extract<Expression, { type: 'IndexExpression' | 'MemberExpression' }>,
     scope: Scope,
-    writing = false
+    writing = false,
+    list = this.lists.resolve(node.object, scope)
   ) {
-    const list = this.lists.resolve(node.object, scope);
-
     if (!list) {
-      throw new Error('Expected a list.');
+      throw new Error(
+        this.types.facts(node).text ? READ_ONLY_TEXT : 'Expected a list.'
+      );
     }
 
     if (

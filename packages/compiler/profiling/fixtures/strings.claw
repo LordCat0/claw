@@ -1,0 +1,31 @@
+const var VOWELS = "aeiou";
+
+function* reverse(text: string) -> string {
+  var result = "";
+  for (var i = text.length - 1; i >= 0; i--) {
+    result = `${result}${text[i]}`;
+  }
+  return result;
+}
+
+function* vowels(text: string) -> number {
+  var count = 0;
+  for (var i = 0; i < text.length; i++) {
+    if (VOWELS.contains(text[i])) {
+      count++;
+    }
+  }
+  return count;
+}
+
+function* run() {
+  var text = "the quick brown crab scuttles over the lazy dog";
+  var total = 0;
+  for (var n = 0; n < 20; n++) {
+    total += vowels(reverse(text));
+  }
+  print(total);
+  print(VOWELS[VOWELS.length - 1]);
+}
+
+run();

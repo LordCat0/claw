@@ -43,6 +43,43 @@ export function isEnum (type: ValueType): type is EnumValue {
   return typeof type === 'object' && type.kind === 'enum';
 }
 
+/**
+ * checks whether every member of a type is some kind of string.
+ * @param type - type to inspect.
+ * @returns whether the value is always a string.
+ */
+export function isText (type: ValueType): boolean {
+  if (type === 'string') {
+    return true;
+  }
+
+  if (typeof type !== 'object') {
+    return false;
+  }
+
+  if (type.kind === 'literal') {
+    return typeof type.value === 'string';
+  }
+
+  return type.kind === 'union' && type.members.every(isText);
+}
+
+export const READ_ONLY_TEXT = 'Strings are read-only, so build a new string instead.';
+
+export const textMembers: Record<string, ValueType> = {
+  length: 'number',
+  contains: {
+    kind: 'function',
+    params: [
+      {
+        name: 'text',
+        type: 'any'
+      }
+    ],
+    result: () => 'boolean'
+  }
+};
+
 export interface StructType {
   kind: 'struct';
   name: string;
@@ -402,6 +439,10 @@ export class TypeSystem {
   member (type: ValueType, property: string): ValueType {
     if (type === 'any') {
       return 'any';
+    }
+
+    if (isText(type)) {
+      return Object.hasOwn(textMembers, property) ? textMembers[property] : undefined;
     }
 
     if (typeof type !== 'object') {

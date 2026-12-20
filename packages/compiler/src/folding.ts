@@ -6,6 +6,7 @@ import {
   type BinaryExpression,
   type Binding,
   type Block,
+  type CallExpression,
   type Expression,
   type FunctionDeclaration,
   type FunctionExpression,
@@ -84,6 +85,28 @@ class Scratch {
     }
 
     return result;
+  }
+
+  /**
+   * reads a letter the way the letter of block does, counting from one.
+   * @param value - text to read from.
+   * @param position - one based letter number.
+   * @returns the letter, or nothing when it is out of range.
+   */
+  static letter (value: Value, position: Value) {
+    const index = Scratch.number(position) - 1;
+    const text = String(value);
+
+    if (index < 0 || index >= text.length) {
+      return '';
+    }
+
+    return text.charAt(index);
+  }
+
+  // the contains block shrugs off upper and lower case
+  static contains (value: Value, part: Value) {
+    return String(value).toLowerCase().includes(String(part).toLowerCase());
   }
 
   /**
@@ -705,18 +728,33 @@ export default class Folder {
           return this.make(member.value, node);
         }
 
+        if (this.types.facts(node).text) {
+          return this.text(node, names);
+        }
+
         node.object = this.target(node.object, names);
 
         return node;
       }
 
       case NodeType.IndexExpression:
+        if (this.types.facts(node).text) {
+          return this.text(node, names);
+        }
+
         node.object = this.target(node.object, names);
         node.index = this.expression(node.index, names);
 
         return node;
 
       case NodeType.CallExpression: {
+        if (
+          node.callee.type === NodeType.MemberExpression &&
+          this.types.facts(node.callee).text
+        ) {
+          return this.textCall(node, node.callee, names);
+        }
+
         const values = this.valueArguments(node.callee, names);
         node.callee = this.target(node.callee, names);
 
@@ -866,6 +904,62 @@ export default class Folder {
       default:
         return node;
     }
+  }
+
+  /**
+   * folds a letter or length read when the string and index are both known.
+   * @param node - string index or length access.
+   * @param names - scope the expression runs in.
+   * @returns a literal, or the access with folded parts.
+   */
+  private text (
+    node: Extract<Expression, { type: 'IndexExpression' | 'MemberExpression' }>,
+    names: Names
+  ): Expression {
+    node.object = this.expression(node.object, names);
+
+    const text = this.literal(node.object);
+
+    if (node.type === NodeType.MemberExpression) {
+      return text && node.property === 'length'
+        ? this.make(String(text.value).length, node)
+        : node;
+    }
+
+    node.index = this.expression(node.index, names);
+
+    const index = this.literal(node.index);
+
+    if (!text || !index) {
+      return node;
+    }
+
+    return this.make(Scratch.letter(text.value, Scratch.number(index.value) + 1), node);
+  }
+
+  /**
+   * folds a string method call when every part of it is known.
+   * @param node - method call.
+   * @param callee - method being called on the string.
+   * @param names - scope the call runs in.
+   * @returns a literal, or the call with folded parts.
+   */
+  private textCall (
+    node: CallExpression,
+    callee: Extract<Expression, { type: 'MemberExpression' }>,
+    names: Names
+  ): Expression {
+    callee.object = this.expression(callee.object, names);
+    node.arguments = node.arguments.map(argument => this.expression(argument, names));
+
+    const text = this.literal(callee.object);
+    const part = node.arguments.length === 1 && this.literal(node.arguments[0]);
+
+    if (callee.property === 'contains' && text && part) {
+      return this.make(Scratch.contains(text.value, part.value), node);
+    }
+
+    return node;
   }
 
   /**

@@ -80,6 +80,34 @@ test('offers thread.stop and list members', () => {
   assert.ok(old.errors.some(error => error.message === 'Unknown name "lists".'));
 });
 
+test('offers string members and hover types', () => {
+  const source = `
+    var word = "crab";
+    print(word[0]);
+    print(word.length);
+    print(word.contains("r"));
+    function shout(text: string) {
+      print(text.length);
+    }
+  `;
+  const analysis = new Analysis(source);
+  assert.deepEqual(analysis.errors, []);
+  const visible = analysis.symbolsAt(source.length);
+  assert.deepEqual(Object.keys(visible.word.members), ['length', 'contains']);
+  assert.equal(visible.word.members.contains.kind, 'function');
+
+  const inside = analysis.symbolsAt(source.indexOf('text.length'));
+  assert.equal(inside.text.members.length.kind, 'variable');
+
+  const length = analysis.syntax.tokens.find(token =>
+    token.value === 'length' && token.start > source.indexOf('word.length'));
+  assert.equal(analysis.types.describe(analysis.types.facts(length).hover), 'number');
+
+  const invalid = new Analysis('var word = "crab";\nword[0] = "x";\nprint(word.show());');
+  assert.ok(invalid.errors.some(error => /Strings are read-only/.test(error.message)));
+  assert.ok(invalid.errors.some(error => /has no property 'show'/.test(error.message)));
+});
+
 test('recovers from invalid syntax and reports errors in later statements', () => {
   const source = 'var before = 1;\nvar broken = ;\nvar after = missing;';
   const analysis = new Analysis(source);

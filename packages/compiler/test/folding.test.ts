@@ -409,3 +409,26 @@ test('type errors still point at the code as written', async () => {
     /main\.claw:2:17: /
   );
 });
+
+test('folded string reads match the unfolded run', { skip: noVM }, async () => {
+  const output = await same(`
+    const var WORD = 'Crab';
+    const var NUMBERS = '1234';
+    print(WORD[0]);
+    print(WORD[3]);
+    print(WORD[4]);
+    print(WORD[-1]);
+    print(WORD[1.5]);
+    print(WORD['2']);
+    print(WORD.length);
+    print(''.length);
+    print(WORD.contains('RA'));
+    print(WORD.contains(''));
+    print(NUMBERS[0] + NUMBERS[1]);
+    print(WORD[WORD.length - 1]);
+  `);
+
+  assert.deepEqual(output, [
+    'C', 'b', '', '', 'r', 'a', '4', '0', 'true', 'true', '3', 'b'
+  ]);
+});

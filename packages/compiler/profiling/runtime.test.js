@@ -470,3 +470,33 @@ test('for...of stops early when another script shrinks the list', async () => {
   `);
   assert.deepEqual(output, ['1', '2', '1', '2']);
 });
+
+test('string reads count from zero and keep their order', async () => {
+  const output = await execute(`
+    var s = "crab";
+    var i = 1;
+    function* swap() -> number {
+      s = "fish";
+      return 0;
+    }
+    print(s[0]);
+    print(s[i]);
+    print(s[i - 1]);
+    print(s[i + 2]);
+    print(s[s.length - 1]);
+    print(s[9]);
+    print(s.length * 2);
+    print(s.contains("RA"));
+    print(s[swap()]);
+    print(s);
+    var word = "";
+    for (var j = s.length - 1; j >= 0; j--) {
+      word = \`\${word}\${s[j]}\`;
+    }
+    print(word);
+  `);
+
+  assert.deepEqual(output, [
+    'c', 'r', 'c', 'b', 'b', '', '8', 'true', 'c', 'fish', 'hsif'
+  ]);
+});

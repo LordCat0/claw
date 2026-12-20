@@ -93,6 +93,8 @@ interface TypeFacts {
   struct?: StructType;
   enumMember?: Literal;
   procedure?: FunctionType;
+  // reads a letter, length or method from a string
+  text?: boolean;
 }
 
 export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {

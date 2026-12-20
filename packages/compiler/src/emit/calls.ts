@@ -58,6 +58,10 @@ export default class Calls {
 
         throw new Error('Use a list declaration to store a list result.');
       }
+
+      if (this.code.types.facts(callee).text) {
+        return [this.code.strings.call(callee.object, callee.property, args, scope)];
+      }
     }
 
     throw new Error('Expected a function.');

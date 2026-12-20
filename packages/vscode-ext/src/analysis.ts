@@ -2,6 +2,7 @@ import { sourceOf } from '../../compiler/src/ast.ts';
 import { extensions, globals } from '../../compiler/src/blocks/index.ts';
 import { internals, listMethods } from '../../compiler/src/blocks/categories/list-bindings.ts';
 import TypeChecker, { type ValueType } from '../../compiler/src/type-checker.ts';
+import { isText } from '../../compiler/src/check/values.ts';
 import { assetImport } from '../../compiler/src/util/asset-import.ts';
 import {
   NodeType,
@@ -120,6 +121,19 @@ const listMembers: Symbols = {
   }))
 };
 
+const stringMembers: Symbols = {
+  length: {
+    name: 'length',
+    kind: 'variable'
+  },
+  contains: {
+    name: 'contains',
+    kind: 'function',
+    blockType: 'reporter',
+    parameters: ['text']
+  }
+};
+
 export class Analysis {
   syntax: Imports['entry'];
   types: TypeChecker;
@@ -198,6 +212,8 @@ export class Analysis {
       symbol.parameters = type.params.map(parameter => parameter.name);
     } else if (typeof type === 'object' && type.kind === 'array') {
       symbol.members = listMembers;
+    } else if (type && isText(type)) {
+      symbol.members = stringMembers;
     } else if (typeof type === 'object' && (type.kind === 'object' || type.kind === 'struct')) {
       const members = type.kind === 'object' ? type.members : Object.fromEntries(
         Object.entries(type.properties).map(([name, property]) => [name, property.type])
@@ -211,6 +227,11 @@ export class Analysis {
       }));
     }
     return symbol;
+  }
+
+  private stringMembersOf (token: SourceToken) {
+    const type = this.types.facts(token).hover;
+    return type && isText(type) ? stringMembers : undefined;
   }
 
   visitBody (body: Statement[], scope: Scope) {
@@ -324,7 +345,10 @@ export class Analysis {
   addProcedure (body: Block, parent: Scope) {
     const scope = this.addScope(body, parent, 'function');
     for (const parameter of sourceOf<SourceToken>(body).names) {
-      this.define(scope, parameter, { kind: 'parameter' });
+      this.define(scope, parameter, {
+        kind: 'parameter',
+        members: this.stringMembersOf(parameter)
+      });
     }
     const procedure: Procedure = {
       body,
@@ -353,7 +377,7 @@ export class Analysis {
         } else {
           this.define(scope, token, {
             kind: node.constant ? 'constant' : 'variable',
-            members: node.list ? listMembers : value?.members
+            members: node.list ? listMembers : value?.members ?? this.stringMembersOf(token)
           });
         }
         return false;
@@ -617,7 +641,10 @@ export class Analysis {
           return object.members[node.property];
         }
 
-        const members = object?.kind === 'object' ? object.members : listMembers;
+        let members = object?.kind === 'object' ? object.members : listMembers;
+        if (object?.kind !== 'object' && this.types.facts(node).text) {
+          members = stringMembers;
+        }
         const member = Object.hasOwn(members, node.property) ? members[node.property] : undefined;
         if (!member || (object?.kind !== 'object' && member.kind === 'function' && use !== 'call')) {
           this.report(`Unknown ${use === 'call' ? 'method' : 'property'} "${node.property}".`, range);

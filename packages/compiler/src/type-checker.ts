@@ -16,8 +16,11 @@ import {
   type CheckedModule
 } from './check/environment.ts';
 import {
+  READ_ONLY_TEXT,
   isEnum,
+  isText,
   structType,
+  textMembers,
   type FunctionType,
   type EnumValue,
   type StructType,
@@ -370,6 +373,11 @@ class TypeChecker extends TypeEnvironment {
 
         if (this.facts(node.target).enumMember) {
           this.report(module, node.target, 'Enum members cannot be reassigned.');
+          break;
+        }
+
+        if (this.facts(node.target).text) {
+          this.report(module, node.target, READ_ONLY_TEXT);
           break;
         }
 
@@ -1094,6 +1102,7 @@ class TypeChecker extends TypeEnvironment {
 
         const object = this.checkExpression(node.object, scope, module);
         const member = this.rules.member(object, node.property);
+        this.facts(node).text = isText(object);
 
         if (!member) {
           const description = this.rules.describe(object);
@@ -1111,7 +1120,9 @@ class TypeChecker extends TypeEnvironment {
         const object = this.checkExpression(node.object, scope, module);
         this.checkExpression(node.index, scope, module);
 
-        const element = this.rules.element(object);
+        const text = isText(object);
+        const element = text ? 'string' : this.rules.element(object);
+        this.facts(node).text = text;
 
         if (!element) {
           this.report(
@@ -1129,6 +1140,8 @@ class TypeChecker extends TypeEnvironment {
 
         if (this.facts(node.argument).enumMember) {
           this.report(module, node.argument, 'Enum members cannot be reassigned.');
+        } else if (this.facts(node.argument).text) {
+          this.report(module, node.argument, READ_ONLY_TEXT);
         } else {
           this.requireAssignable('number', type, node.argument, module);
         }
@@ -1214,6 +1227,10 @@ class TypeChecker extends TypeEnvironment {
       }
 
       type = this.rules.member(receiver, callee.property);
+      // untyped values can still use string methods, just like s[0] works on them
+      this.facts(callee).text =
+        isText(receiver) ||
+        (receiver === 'any' && Object.hasOwn(textMembers, callee.property));
 
       if (!type) {
         const description = this.rules.describe(receiver);
