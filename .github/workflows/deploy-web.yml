@@ -8,7 +8,10 @@ on:
       - '.github/workflows/deploy-web.yml'
       - 'package.json'
       - 'package-lock.json'
+      - 'packages/compiler/**'
       - 'packages/docs/**'
+      - 'packages/playground/**'
+      - 'packages/vscode-ext/syntaxes/**'
       - 'packages/web/**'
 
 concurrency:
@@ -50,6 +53,9 @@ jobs:
           DOCS_URL: ${{ steps.pages.outputs.origin }}
           DOCS_BASE_URL: ${{ steps.pages.outputs.base_path }}/docs/
       - run: cp -R packages/docs/build packages/web/dist/docs
+      - name: Build playground
+        run: npm run build --workspace playground -- --base "${{ steps.pages.outputs.base_path }}/playground/"
+      - run: cp -R packages/playground/dist packages/web/dist/playground
       - run: cp packages/web/dist/index.html packages/web/dist/404.html
       - uses: actions/upload-pages-artifact@v5
         with:

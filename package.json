@@ -8,7 +8,8 @@
     "packages/backend",
     "packages/vscode-ext",
     "packages/web",
-    "packages/docs"
+    "packages/docs",
+    "packages/playground"
   ],
   "scripts": {
     "build": "npm run build --workspaces --if-present",

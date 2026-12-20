@@ -2,11 +2,16 @@ import type { Config } from "@docusaurus/types";
 import type * as Preset from "@docusaurus/preset-classic";
 import { themes } from "prism-react-renderer";
 
+const baseUrl = process.env.DOCS_BASE_URL || "/docs/";
+
+// the playground lives next to the docs, not inside them
+const playgroundUrl = baseUrl.replace(/docs\/$/, "playground/");
+
 const config: Config = {
   title: "Claw",
   favicon: "claw.svg",
   url: process.env.DOCS_URL || "https://example.com",
-  baseUrl: process.env.DOCS_BASE_URL || "/docs/",
+  baseUrl,
   presets: [
     [
       "classic",
@@ -36,6 +41,13 @@ const config: Config = {
         alt: "Claw",
         src: "claw.svg",
       },
+      items: [
+        {
+          type: "html",
+          position: "right",
+          value: `<a class="navbar__item navbar__link" href="${playgroundUrl}">Playground</a>`,
+        },
+      ],
     },
   } satisfies Preset.ThemeConfig,
 };

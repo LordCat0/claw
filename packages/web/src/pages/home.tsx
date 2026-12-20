@@ -29,6 +29,13 @@ export default function Home() {
           >
             <T>Documentation</T>
           </a>
+          <a
+            className={styles.link}
+            href="/playground/"
+            onClick={event => event.stopPropagation()}
+          >
+            <T>Playground</T>
+          </a>
         </div>
         <CopyableField text='npm install @lordcat/claw -g' />
       </main>
