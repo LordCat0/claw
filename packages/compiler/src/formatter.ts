@@ -149,6 +149,7 @@ export default class Formatter {
   private line = '';
   private lineIndent = 0;
   private last: Written | null = null;
+  private beforeLast: Written | null = null;
   private lastClosedOwner: string | null = null;
   private pendingBreak = false;
   private mustBreak = false;
@@ -175,6 +176,7 @@ export default class Formatter {
     this.line = '';
     this.lineIndent = 0;
     this.last = null;
+    this.beforeLast = null;
     this.lastClosedOwner = null;
     this.pendingBreak = false;
     this.mustBreak = false;
@@ -265,9 +267,7 @@ export default class Formatter {
       this.pendingBreak = written.ends;
       this.stack.push(written.frame);
     } else if (token.type === TokenType.LPAREN || token.type === TokenType.LBRACKET) {
-      const owner = this.last?.role === 'plain' && this.last.piece.token.type === TokenType.KEYWORD
-        ? String(this.last.piece.token.value)
-        : null;
+      const owner = this.parenOwner();
       const shape = token.type === TokenType.LPAREN ? 'paren' : 'bracket';
       const frame = this.frame(shape, this.lineIndent, owner);
       frame.type = top.type;
@@ -285,6 +285,7 @@ export default class Formatter {
       this.track(piece, index, role, written);
     }
 
+    this.beforeLast = this.last;
     this.last = written;
   }
 
@@ -321,7 +322,8 @@ export default class Formatter {
         top.ternary--;
       }
     } else if (type === TokenType.OPERATOR && value === '->') {
-      top.type = true;
+      // only function return types are types, arrow bodies are just code
+      top.type ||= this.lastClosedOwner === 'function';
     } else if (role === 'generic-open') {
       top.generic++;
     } else if (role === 'generic-close') {
@@ -401,6 +403,36 @@ export default class Formatter {
       type === TokenType.RPAREN ||
       type === TokenType.RBRACKET ||
       type === TokenType.RBRACE;
+  }
+
+  /**
+   * finds the keyword that owns a paren, counting function names as functions.
+   * @returns the owning keyword, or null for plain parens.
+   */
+  private parenOwner () {
+    const last = this.last;
+
+    if (last?.role !== 'plain') {
+      return null;
+    }
+
+    const { type, value } = last.piece.token;
+
+    if (type === TokenType.KEYWORD) {
+      return String(value).startsWith('function') ? 'function' : String(value);
+    }
+
+    const before = this.beforeLast?.piece.token;
+
+    if (
+      type === TokenType.IDENTIFIER &&
+      before?.type === TokenType.KEYWORD &&
+      String(before.value).startsWith('function')
+    ) {
+      return 'function';
+    }
+
+    return null;
   }
 
   private atStatementStart () {

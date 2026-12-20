@@ -1,0 +1,17 @@
+struct Point { x: number, y: number }
+
+list items = [3, -1, 2, 5];
+const var offset = 2;
+const var add: (a: number, b: number) -> number = (a, b) -> a + b;
+const var point: (n: number) -> Point = n -> ({ x: n, y: n * 2 });
+const var spot: Point = point(4);
+
+list doubled = items.map(value -> value * 2);
+list squares = items.map(value -> value * value);
+list shifted = doubled.map((value, index) -> value + index + offset);
+list kept = shifted.filter(value -> value > offset);
+list absolute = items.map(value -> value < 0 ? -value : value);
+print(kept.join());
+print(squares.join());
+print(absolute.join());
+print(add(spot.x, spot.y));

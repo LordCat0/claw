@@ -1,0 +1,8 @@
+import fixture from './extension.js';
+
+list xs = [1, 2];
+const var skip = (a, b) -> b;
+const var flip = (a, b) -> b - a;
+sprite.say(skip(fixture.echo('kept'), 1));
+sprite.say(flip(fixture.echo(1), fixture.echo(2)));
+sprite.say(skip(xs[0] + 1, 3));

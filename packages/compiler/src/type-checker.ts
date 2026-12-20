@@ -58,10 +58,11 @@ class TypeChecker extends TypeEnvironment {
     context?: ValueType
   ): FunctionType {
     const local = this.child(scope);
-    const contextual =
+    const signature =
       typeof context === 'object' && context.kind === 'function'
-        ? context.params
-        : [];
+        ? context
+        : undefined;
+    const contextual = signature?.params ?? [];
     const params = node.params.map((name, index) => {
       const annotation = node.paramTypes?.[index];
       const type = annotation
@@ -75,9 +76,10 @@ class TypeChecker extends TypeEnvironment {
         type
       };
     });
+    // struct literals need a struct type, so borrow one from the context if we can
     const expected = node.returnType
       ? this.resolveAnnotation(node.returnType, scope, module)
-      : undefined;
+      : structType(signature?.result());
     local.returns = {
       expected,
       values: []

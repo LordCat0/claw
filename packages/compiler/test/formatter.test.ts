@@ -158,6 +158,19 @@ test('never glues tokens into new ones', () => {
   assert.equal(format('var a = i++ - 1;'), 'var a = i++ - 1;\n');
 });
 
+test('spaces arrow functions without mixing them up with types', () => {
+  assert.equal(
+    format(
+      'list a=b.map((v)->v<2);const var f:(n:number)->number=n->n*n;' +
+        'type M=(n:number)->()->number;' +
+        'function g(cb:()->string)->()->string{return cb;}'
+    ),
+    'list a = b.map((v) -> v < 2);\n' +
+      'const var f: (n: number) -> number = n -> n * n;\n' +
+      'type M = (n: number) -> () -> number;\n' +
+      'function g(cb: () -> string) -> () -> string {\n  return cb;\n}\n'
+  );
+});
 test('keeps line endings, blank lines and empty files tidy', () => {
   assert.equal(format(''), '');
   assert.equal(format('var a = 1;\r\n\r\n\r\n\r\nvar b = 2;   \r\n'), 'var a = 1;\n\nvar b = 2;\n');

@@ -240,6 +240,45 @@ test('list callbacks only skip screen refresh inside warp functions', async () =
   ]);
 });
 
+test('arrow functions inline into list callbacks and calls', async () => {
+  const output = await execute(`
+    list xs = [3, -1, 2];
+    list squares = xs.map(v -> v * v);
+    list kept = xs.filter((v, i) -> v + i > 1);
+    const var fact: (n: number) -> number = (n) -> n <= 1 ? 1 : n * fact(n - 1);
+    const var pick = (a, b) -> b;
+    print(squares.join());
+    print(kept.join());
+    print(fact(5));
+    print(pick(xs.length, xs[0]));
+  `);
+  assert.deepEqual(output, ['9,1,4', '3,2', '120', '3']);
+});
+
+test('arrows copy the screen refresh of whoever calls them', async () => {
+  const output = await execute(`
+    project.whenBroadcastReceived("tick", function() { print("tick"); });
+    function slow(v: number) { print("s" + v); project.broadcast("tick"); wait(0); }
+    const var show = (v) -> slow(v);
+    list xs = [5, 6];
+    function* fast() {
+      show(1);
+      show(2);
+      xs.forEach(v -> slow(v));
+    }
+    fast();
+    wait(0);
+    show(3);
+    show(4);
+    xs.forEach(v -> slow(v));
+  `);
+  assert.deepEqual(output, [
+    's1', 's2', 's5', 's6', 'tick',
+    's3', 'tick', 's4', 'tick',
+    's5', 'tick', 's6', 'tick'
+  ]);
+});
+
 test('debug builds print where an uncaught throw came from', async () => {
   const source = `
     function inner(n: number) -> number {

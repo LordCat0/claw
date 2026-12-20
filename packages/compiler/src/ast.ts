@@ -526,6 +526,22 @@ export default class ASTBuilder {
   private functionBody (start: Token): FunctionExpression {
     this.expect(TokenType.LPAREN);
 
+    const parameters = this.parameters();
+    const returnType = this.take(TokenType.OPERATOR, '->') ? this.parseType() : undefined;
+
+    return this.functionExpression(
+      parameters,
+      start.value === 'function*',
+      this.parseBlock(),
+      returnType
+    );
+  }
+
+  /**
+   * reads parameters with optional types up to the closing paren.
+   * @returns the parameter tokens and their types.
+   */
+  private parameters () {
     const paramTypes: (TypeSyntax | undefined)[] = [];
     const parameters = this.items(TokenType.RPAREN, () => {
       const name = this.identifier();
@@ -533,19 +549,91 @@ export default class ASTBuilder {
 
       return name;
     });
-    const returnType = this.take(TokenType.OPERATOR, '->') ? this.parseType() : undefined;
 
+    return {
+      parameters,
+      paramTypes
+    };
+  }
+
+  private functionExpression (
+    { parameters, paramTypes }: ReturnType<ASTBuilder['parameters']>,
+    warp: boolean,
+    body: Block,
+    returnType?: TypeSyntax
+  ): FunctionExpression {
     return {
       type: NodeType.FunctionExpression,
       params: parameters.map(token => token.value),
-      warp: start.value === 'function*',
-      body: this.named(this.parseBlock(), ...parameters),
+      warp,
+      body: this.named(body, ...parameters),
       ...(paramTypes.some(Boolean) && {
         paramTypes
       }),
       ...(returnType && {
         returnType
       })
+    };
+  }
+
+  /**
+   * checks if a paren starts arrow function parameters by peeking past its match.
+   * @returns whether an arrow function starts here.
+   */
+  private arrowAhead () {
+    const first = this.tokens[this.pos + 1].type;
+
+    // params are names, so anything else is just a normal group
+    if (first !== TokenType.IDENTIFIER && first !== TokenType.RPAREN) {
+      return false;
+    }
+
+    let depth = 0;
+
+    for (let i = this.pos; i < this.tokens.length; i++) {
+      const { type } = this.tokens[i];
+
+      if (type === TokenType.LPAREN) {
+        depth++;
+      } else if (type === TokenType.RPAREN && --depth === 0) {
+        const next = this.tokens[i + 1];
+
+        return next.type === TokenType.OPERATOR && next.value === '->';
+      } else if (type === TokenType.SEMICOLON || type === TokenType.EOF) {
+        return false;
+      }
+    }
+
+    return false;
+  }
+
+  /**
+   * reads an arrow function and turns its expression into a single return.
+   * @returns the function expression, ready for inlining like any tiny function.
+   */
+  private arrowFunction (): FunctionExpression {
+    const parameters = this.take(TokenType.LPAREN)
+      ? this.parameters()
+      : {
+          parameters: [this.identifier()],
+          paramTypes: []
+        };
+    this.expect(TokenType.OPERATOR, '->');
+
+    const start = this.current();
+    const value = this.parseExpression();
+
+    return {
+      ...this.functionExpression(parameters, false, {
+        type: NodeType.Block,
+        body: [
+          this.locate({
+            type: NodeType.ReturnStatement,
+            value
+          }, start)
+        ]
+      }),
+      arrow: true
     };
   }
 
@@ -975,7 +1063,7 @@ export default class ASTBuilder {
 
     switch (token.type) {
       case TokenType.LPAREN:
-        return this.group();
+        return this.arrowAhead() ? this.arrowFunction() : this.group();
       case TokenType.LBRACKET:
         this.advance();
 
@@ -1024,6 +1112,10 @@ export default class ASTBuilder {
           value: String(this.advance().value)
         };
       case TokenType.IDENTIFIER:
+        if (this.tokens[this.pos + 1].value === '->') {
+          return this.arrowFunction();
+        }
+
         return {
           type: NodeType.Identifier,
           name: this.identifier().value

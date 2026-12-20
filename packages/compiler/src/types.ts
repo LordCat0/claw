@@ -289,6 +289,8 @@ export interface FunctionExpression {
   paramTypes?: (TypeSyntax | undefined)[];
   returnType?: TypeSyntax;
   warp: boolean;
+  // arrows copy the caller's screen refresh instead of picking their own
+  arrow?: boolean;
   body: Block;
 }
 
@@ -510,6 +512,8 @@ export interface FunctionBinding {
     list?: ListBinding;
     // overrides the star on the function, if set
     warp?: boolean;
+    // separate cache slot for an arrow called from warp code
+    warpId?: symbol;
   };
 }
 

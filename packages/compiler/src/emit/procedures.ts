@@ -252,10 +252,18 @@ export default class Procedures {
    * builds a function once per script and marks any recursive calls.
    * @param binding - function binding to compile.
    * @param script - script owning the compiled procedure.
+   * @param callerWarp - whether the calling code skips screen refresh.
    * @returns the cached or newly compiled procedure.
    */
-  private compile (binding: FunctionBinding, script: Script) {
-    const { id, node, scope } = binding.procedure;
+  private compile (binding: FunctionBinding, script: Script, callerWarp: boolean) {
+    const { node, scope } = binding.procedure;
+    const arrow = node.type === NodeType.FunctionExpression && node.arrow;
+    const warp = binding.procedure.warp ?? (arrow ? callerWarp : node.warp);
+
+    // an arrow can get called from fast and slow code, so keep one copy of each
+    const id = arrow && warp
+      ? (binding.procedure.warpId ??= Symbol())
+      : binding.procedure.id;
     const code = this.code;
     const existing = script.procedures[id];
 
@@ -287,7 +295,6 @@ export default class Procedures {
       width === 1 &&
       !scope.internal &&
       !this.requiresCommands[sourceOf(node).id];
-    const warp = binding.procedure.warp ?? node.warp;
     const procedure: Procedure = {
       call: this.define(local, name, local.parameters, warp),
       parameters: local.parameters,
@@ -356,6 +363,49 @@ export default class Procedures {
   }
 
   /**
+   * counts how many times a name is read in an expression.
+   * @param node - expression or child object to search.
+   * @param name - parameter name to count.
+   * @returns the number of reads.
+   */
+  private uses (node: object, name: string): number {
+    if ('type' in node && node.type === NodeType.Identifier && 'name' in node) {
+      return node.name === name ? 1 : 0;
+    }
+
+    let count = 0;
+
+    for (const child of Object.values(node)) {
+      if (child && typeof child === 'object') {
+        count += this.uses(child, name);
+      }
+    }
+
+    return count;
+  }
+
+  /**
+   * checks if an input only uses built-in reporters, so moving or dropping it is fine.
+   * @param input - evaluated input to inspect.
+   * @returns whether the input has no side effects.
+   */
+  private pure (input: ScratchInput): boolean {
+    const id = input[1];
+
+    if (!id || Array.isArray(id)) {
+      return true;
+    }
+
+    const block = this.code.root.blocks[String(id)];
+
+    if (!/^(argument|operator|data|sensing|motion|looks|sound)_/.test(block?.opcode)) {
+      return false;
+    }
+
+    return Object.values(block.inputs).every(child => this.pure(child));
+  }
+
+  /**
    * expands a small return expression when its inputs are safe to reuse.
    * @param binding - function that may be small enough to inline.
    * @param inputs - evaluated call inputs.
@@ -379,22 +429,19 @@ export default class Procedures {
     }
 
     // don't roll the dice twice when a parameter is reused.
-    for (const input of inputs) {
-      if (Array.isArray(input[1])) {
-        continue;
+    const values = inputs.map((input, i) => {
+      if (this.uses(statement.value, node.params[i]) < 2 && this.pure(input)) {
+        return input;
       }
 
-      const opcode = this.code.root.blocks[String(input[1])]?.opcode;
-
-      if (opcode !== 'argument_reporter_string_number') {
-        return;
-      }
-    }
+      // extension reporters might do stuff, so run them once and in order
+      return this.code.capture(input, scope);
+    });
 
     const local = new Scope(parent, scope.script);
     local.temporaries = scope.temporaries;
     local.procedure = scope.procedure;
-    inputs.forEach((inline, i) =>
+    values.forEach((inline, i) =>
       local.define(node.params[i], {
         kind: 'variable',
         inline
@@ -432,7 +479,7 @@ export default class Procedures {
       return [inline];
     }
 
-    const procedure = this.compile(binding, scope.script);
+    const procedure = this.compile(binding, scope.script, !!scope.procedure?.warp);
 
     for (const name of binding.procedure.scope.parameters) {
       inputs.push(code.argument(name));

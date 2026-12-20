@@ -68,3 +68,66 @@ test('source notes distinguish identical statements and stay out of JSON', () =>
   assert.deepEqual(first, second);
   assert.deepEqual(JSON.parse(JSON.stringify(first)), first);
 });
+
+test('parses arrow functions into a function with a single return', () => {
+  const program = parse([
+    'f((a, b) -> a + b);',
+    'f(a -> a);',
+    'f((a: number) -> a * 2);',
+    'f(() -> 0);',
+    'f((a) + 1);',
+    'f(a -> b -> a + b);'
+  ].join('\n'));
+  const [pair, bare, typed, empty, group, curried] = program.body.map(statement => {
+    assert.equal(statement.type, NodeType.ExpressionStatement);
+    assert.equal(statement.expression.type, NodeType.CallExpression);
+
+    return statement.expression.arguments[0];
+  });
+
+  assert.equal(pair.type, NodeType.FunctionExpression);
+  assert.deepEqual(pair.params, ['a', 'b']);
+  assert.equal(pair.arrow, true);
+  assert.equal(pair.warp, false);
+  assert.deepEqual(pair.body.body, [{
+    type: NodeType.ReturnStatement,
+    value: {
+      type: NodeType.BinaryExpression,
+      operator: '+',
+      left: {
+        type: NodeType.Identifier,
+        name: 'a'
+      },
+      right: {
+        type: NodeType.Identifier,
+        name: 'b'
+      }
+    }
+  }]);
+  assert.equal(bare.type, NodeType.FunctionExpression);
+  assert.deepEqual(bare.params, ['a']);
+  assert.equal(typed.type, NodeType.FunctionExpression);
+  assert.ok(typed.paramTypes[0]);
+  assert.equal(typed.returnType, undefined);
+  assert.equal(empty.type, NodeType.FunctionExpression);
+  assert.deepEqual(empty.params, []);
+  assert.equal(group.type, NodeType.BinaryExpression);
+  assert.equal(curried.body.body[0].value.type, NodeType.FunctionExpression);
+});
+
+test('keeps function types apart from arrow functions', () => {
+  const [alias, declared, call] = parse([
+    'type Maker = (n: number) -> () -> number;',
+    'const var hello: () -> string = () -> "hi";',
+    'function call(cb: () -> string) -> (() -> string)[] { return [cb]; }'
+  ].join('\n')).body;
+
+  assert.equal(alias.type, NodeType.TypeDeclaration);
+  assert.equal(alias.annotation.kind, 'function');
+  assert.equal(alias.annotation.result.kind, 'function');
+  assert.equal(declared.annotation.kind, 'function');
+  assert.equal(declared.init.type, NodeType.FunctionExpression);
+  assert.equal(call.type, NodeType.FunctionDeclaration);
+  assert.equal(call.paramTypes[0].kind, 'function');
+  assert.equal(call.returnType.kind, 'array');
+});

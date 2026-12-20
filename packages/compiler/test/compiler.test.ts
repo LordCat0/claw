@@ -209,6 +209,22 @@ test('loads a custom extension', async () => {
   assert.equal(boolean.opcode, 'operator_not');
 });
 
+test('inlined arrows run extension reporters once and in order', async () => {
+  const compiler = new Compiler();
+  const source = fileURLToPath(new URL('./fixtures/extension-arrow.claw', import.meta.url));
+  await compiler.compile(projectFiles(source));
+
+  const blocks = compiler.root.blocks;
+  const echoes = Object.keys(blocks).filter(id => blocks[id].opcode === 'fixture_echo');
+  const stored = Object.values(blocks)
+    .filter(block => block.opcode === 'data_setvariableto')
+    .map(block => inputBlockId(block.inputs.VALUE));
+
+  assert.equal(echoes.length, 3);
+  assert.deepEqual(stored, echoes);
+  assert.ok(!Object.values(blocks).some(block => block.opcode === 'procedures_call'));
+});
+
 test('rejects a broken custom extension', async () => {
   const compiler = new Compiler();
   const source = fileURLToPath(new URL('./fixtures/broken-extension.claw', import.meta.url));
