@@ -5,15 +5,15 @@ import { build } from 'esbuild';
 const cli = new URL('../', import.meta.url);
 const compiler = new URL('../../compiler/', import.meta.url);
 
-await build({
-  entryPoints: [fileURLToPath(new URL('src/compiler.ts', compiler))],
-  outfile: fileURLToPath(new URL('dist/compiler/src/compiler.js', cli)),
+await Promise.all(['compiler', 'formatter'].map(name => build({
+  entryPoints: [fileURLToPath(new URL(`src/${name}.ts`, compiler))],
+  outfile: fileURLToPath(new URL(`dist/compiler/src/${name}.js`, cli)),
   bundle: true,
   external: ['jszip'],
   format: 'esm',
   platform: 'node',
   target: 'node22.5'
-});
+})));
 
 await Promise.all([
   mkdir(new URL('dist/internal', cli), { recursive: true }),

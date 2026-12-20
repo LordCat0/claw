@@ -1,5 +1,6 @@
 import path from 'node:path';
 import * as vscode from 'vscode';
+import { format } from '../../compiler/src/formatter.ts';
 import { Keyword, TokenType } from '../../compiler/src/types.ts';
 import { primitives } from '../../compiler/src/type-checker.ts';
 import { Analysis } from './analysis.ts';
@@ -249,6 +250,23 @@ export function activate (context: vscode.ExtensionContext) {
       cache.delete(document);
     }),
     vscode.workspace.onDidSaveTextDocument(document => refreshImports(document.uri)),
+    vscode.languages.registerDocumentFormattingEditProvider(language, {
+      provideDocumentFormattingEdits (document) {
+        const source = document.getText();
+        let result: string;
+        try {
+          result = format(source);
+        } catch {
+          // broken code gets left alone, the squiggles already explain why
+          return [];
+        }
+        if (result === source) {
+          return [];
+        }
+        const everything = new vscode.Range(document.positionAt(0), document.positionAt(source.length));
+        return [vscode.TextEdit.replace(everything, result)];
+      }
+    }),
     vscode.languages.registerDocumentSemanticTokensProvider(language, {
       async provideDocumentSemanticTokens (document) {
         const analysis = await analyze(document);
