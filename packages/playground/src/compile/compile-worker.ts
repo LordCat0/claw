@@ -40,7 +40,9 @@ async function compile ({ id, code }: CompileRequest): Promise<CompileResult> {
         script: SPRITE_FILE,
         costume: '/crab.svg'
       }
-    }, 'turbowarp');
+    }, 'turbowarp', {
+      root: '/'
+    });
 
     return {
       id,

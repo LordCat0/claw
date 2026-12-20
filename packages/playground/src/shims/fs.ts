@@ -94,6 +94,11 @@ function readFileSync (file: string | URL, encoding?: string | { encoding?: stri
 }
 
 function realpathSync (file: string | URL) {
+  // the pretend disk only has one folder, and this is it
+  if (memory.key(file) === '/') {
+    return '/';
+  }
+
   if (memory.lookup(file) === undefined) {
     throw missing(file);
   }
