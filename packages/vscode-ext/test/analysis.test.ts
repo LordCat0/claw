@@ -167,6 +167,26 @@ test('accepts list forEach callbacks with a value, index and source list', () =>
   assert.deepEqual(analysis.errors, []);
 });
 
+test('knows for...of loop names inside the loop only', () => {
+  const source = `
+    list scores = [1, 2];
+    for (const var score, index of scores) {
+      if (score > 1) { break; }
+      print(score + index);
+    }
+    print(score);
+  `;
+  const analysis = new Analysis(source);
+  assert.deepEqual(analysis.syntax.errors, []);
+  assert.deepEqual(analysis.errors.map(error => error.message), ['Unknown name "score".']);
+
+  const inside = source.indexOf('score + index');
+  const visible = analysis.symbolsAt(inside);
+  assert.equal(visible.score.kind, 'constant');
+  assert.equal(visible.index.kind, 'constant');
+  assert.equal(analysis.symbolsAt(source.indexOf('scores')).score, undefined);
+});
+
 test('reports no problems in the internal lists helpers', async () => {
   const file = fileURLToPath(new URL('../../compiler/src/internal/lists.claw', import.meta.url));
   const analysis = await Analysis.create(readFileSync(file, 'utf8'), true, file);

@@ -531,6 +531,17 @@ export class Analysis {
         }
         return false;
       }
+      case NodeType.ForOfStatement: {
+        this.visitExpression(node.list, scope);
+        const names = sourceOf<SourceToken>(node).names;
+        const forScope = this.addScope(node, scope);
+        forScope.start = names[0].start;
+        for (const token of names) {
+          this.define(forScope, token, { kind: node.constant ? 'constant' : 'variable' });
+        }
+        this.visitBody(node.body.body, this.addScope(node.body, forScope, 'loop'));
+        return false;
+      }
       case NodeType.WhileStatement: {
         this.visitExpression(node.test, scope);
         this.visitBody(node.body.body, this.addScope(node.body, scope, 'loop'));

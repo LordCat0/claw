@@ -364,3 +364,109 @@ test('template strings always join and keep their order', async () => {
     'nested in yes'
   ]);
 });
+
+test('for...of loops break, continue and return from the function', async () => {
+  const output = await execute(`
+    list xs = [5, 6, 7, 8, 9];
+    for (const var x, i of xs) {
+      if (x == 6) { continue; }
+      if (i == 3) { break; }
+      print(x + ":" + i);
+    }
+    function* find(target: number) -> number {
+      for (var x, i of xs) {
+        if (x == target) { return i; }
+      }
+      return -1;
+    }
+    function slow(target: number) -> number {
+      for (var x of xs) {
+        wait(0);
+        if (x == target) { return x * 2; }
+      }
+      return 0;
+    }
+    print(find(8));
+    print(find(1));
+    print(slow(7));
+    for (var a of [1, 2]) {
+      for (var b of xs.slice(0, 2)) {
+        if (b == 6) { break; }
+        print(a * b);
+      }
+    }
+  `);
+  assert.deepEqual(output, ['5:0', '7:2', '3', '-1', '14', '5', '10']);
+});
+
+test('for...of follows the list as it changes', async () => {
+  const output = await execute(`
+    list grow = [2, 4, 6];
+    for (var v, i of grow) {
+      print(v + i);
+      if (i == 0) { grow.push(8); }
+    }
+    list shrink = [1, 2, 3, 4];
+    for (var v of shrink) {
+      print(v);
+      if (v == 2) { shrink.pop(); shrink.pop(); }
+    }
+    list early = [1, 2, 3, 4];
+    for (var v of early) {
+      if (v == 1) { early.shift(); }
+      if (v == 9) { break; }
+      print(v);
+    }
+    print(grow.join() + " " + shrink.join() + " " + early.join());
+  `);
+  assert.deepEqual(output, [
+    '2', '5', '8', '11',
+    '1', '2',
+    '1', '3', '4',
+    '2,4,6,8 1,2 2,3,4'
+  ]);
+});
+
+test('for...of copies items that change under it', async () => {
+  const output = await execute(`
+    list xs = [1, 2, 3];
+    for (var v, i of xs) {
+      v += 10;
+      i = i * 100;
+      print(v + i);
+    }
+    for (var v, i of xs) {
+      xs[i] = v * 2;
+      print(v);
+    }
+    for (var v of xs) {
+      xs.reverse();
+      print(v);
+    }
+    print(xs.join());
+  `);
+  assert.deepEqual(output, ['11', '112', '213', '1', '2', '3', '2', '4', '6', '6,4,2']);
+});
+
+test('for...of stops early when another script shrinks the list', async () => {
+  const output = await execute(`
+    list xs = [1, 2, 3, 4];
+    list ys = [1, 2, 3, 4];
+    project.whenBroadcastReceived("cut", function() { xs.pop(); xs.pop(); });
+    project.whenBroadcastReceived("edit", function() { ys.pop(); ys.pop(); ys[0] = 9; });
+    project.broadcast("cut");
+    for (var v of xs) {
+      print(v);
+    }
+    // warp code only lets others in once the 500ms warp timer runs out
+    function* fast() {
+      for (var v of ys) {
+        if (v == 1) { wait(0.6); }
+        print(v);
+      }
+    }
+    project.broadcast("edit");
+    fast();
+  `);
+  assert.deepEqual(output, ['1', '2', '1', '2']);
+});

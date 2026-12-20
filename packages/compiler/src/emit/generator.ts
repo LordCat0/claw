@@ -624,6 +624,8 @@ export default class Generator extends Blocks {
       case NodeType.WhileStatement:
       case NodeType.RepeatStatement:
         return this.flow.loop(node, scope);
+      case NodeType.ForOfStatement:
+        return this.flow.each(node, scope);
       case NodeType.SwitchStatement:
         return this.flow.switch(node, scope);
       case NodeType.BreakStatement:

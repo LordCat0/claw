@@ -1,0 +1,32 @@
+list values: number[] = [];
+repeat (200) {
+  values.push(values.length);
+}
+
+function* total() -> number {
+  var sum = 0;
+  repeat (50) {
+    for (var value of values) {
+      sum += value;
+    }
+  }
+  return sum;
+}
+
+function* firstOver(limit: number) -> number {
+  for (const var value, index of values) {
+    if (value % 2 == 1) {
+      continue;
+    }
+    if (value > limit) {
+      return index;
+    }
+  }
+  return -1;
+}
+
+print(total());
+print(firstOver(150));
+for (var value of values.slice(0, 3)) {
+  print(value);
+}

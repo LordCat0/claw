@@ -548,6 +548,46 @@ class TypeChecker extends TypeEnvironment {
         return exits;
       }
 
+      case NodeType.ForOfStatement: {
+        const list =
+          node.list.type === NodeType.ArrayExpression
+            ? this.listItems(node.list, scope, module)
+            : this.checkExpression(node.list, scope, module);
+        const element = this.rules.element(list);
+        const local = this.child(scope);
+
+        if (!element) {
+          this.report(
+            module,
+            node.list,
+            `Type '${this.describe(list)}' is not a list, so it cannot be looped over.`
+          );
+        }
+
+        const names = node.index ? [node.name, node.index] : [node.name];
+        const types = [this.rules.widen(element || 'any'), 'number' as ValueType];
+
+        names.forEach((name, i) => {
+          this.defineValue(
+            local,
+            module,
+            node,
+            name,
+            types[i],
+            this.nameToken(node, i)
+          );
+          local.scalarVariables.push(name);
+          this.hover(this.nameToken(node, i), types[i]);
+        });
+
+        const body = this.checkStatement(node.body, local, module, reachable);
+
+        return (
+          (body & (Completion.Exit | Completion.Return | Completion.Throw)) |
+          Completion.Next
+        );
+      }
+
       case NodeType.TryStatement: {
         const handler = this.child(scope);
 

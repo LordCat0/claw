@@ -1,6 +1,8 @@
 import { sourceOf } from '../ast.ts';
 import {
   NodeType,
+  type BlockOptions,
+  type ForOfStatement,
   type ForStatement,
   type RepeatStatement,
   type ScratchInput,
@@ -257,6 +259,89 @@ export default class Flow {
     });
     code.attachSubstack(id, 'SUBSTACK', body);
     code.extend(outer, scope);
+  }
+
+  /**
+   * walks a list with one counter, stopping once it reaches the list's current end.
+   * @param node - for...of loop.
+   * @param outer - scope receiving the completed loop.
+   * @returns {void}
+   */
+  each (node: ForOfStatement, outer: Scope) {
+    const code = this.code;
+    const scope = outer.createChild();
+    const list = code.lists.source(node.list, scope);
+    const counter = code.temporary(scope);
+    const exits = this.exits(node.body);
+    const state = exits ? code.temporary(scope) : null;
+    const body = scope.createChild();
+    body.breakState = body.loopState = state;
+
+    // just like python, pushing makes the loop longer and removing makes it shorter
+    let test = code.reporter('operator_lt', {
+      OPERAND1: code.read(counter),
+      OPERAND2: code.lists.length(list)
+    });
+
+    code.write(counter, code.number(0), scope);
+
+    if (exits & Break) {
+      code.write(state, code.number(0), scope);
+      test = this.and(this.running(state), test);
+    }
+
+    code.change(counter, code.number(1), body);
+
+    if (exits & Continue) {
+      code.write(state, code.number(0), body);
+    }
+
+    const item = code.lists.item(list, code.read(counter));
+    this.name(node.name, node.constant, scope, body, item);
+
+    if (node.index) {
+      this.name(node.index, node.constant, scope, body, {
+        opcode: 'operator_subtract',
+        inputs: {
+          NUM1: code.read(counter),
+          NUM2: code.number(1)
+        }
+      });
+    }
+
+    this.statements(node.body.body, body);
+
+    const id = code.append(scope, {
+      opcode: 'control_while',
+      inputs: {
+        CONDITION: test
+      }
+    });
+    code.attachSubstack(id, 'SUBSTACK', body);
+    code.extend(outer, scope);
+  }
+
+  /**
+   * gives a for...of name its own variable, filled in at the start of each turn.
+   * @param name - item or index name.
+   * @param constant - whether the name is read-only.
+   * @param scope - loop scope receiving the binding.
+   * @param body - loop body, where the copy goes.
+   * @param value - reporter block for the value.
+   * @returns {void}
+   */
+  private name (
+    name: string,
+    constant: boolean,
+    scope: Scope,
+    body: Scope,
+    value: BlockOptions
+  ) {
+    const code = this.code;
+    const variable = code.variable(name, scope);
+    code.write(variable, code.report(value), body);
+    variable.constant = constant;
+    scope.define(name, variable);
   }
 
   /**

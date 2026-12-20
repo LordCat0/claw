@@ -163,8 +163,46 @@ class ListOperations {
     return null;
   }
 
-  private length (list: ListBinding) {
+  length (list: ListBinding) {
     return this.emitBlock(list, 'length');
+  }
+
+  /**
+   * builds an item block without adding it to the project yet.
+   * @param list - list to read from.
+   * @param index - one-based item position.
+   * @returns the item block.
+   */
+  item (list: ListBinding, index: ScratchInput) {
+    const definition: FunctionBinding = listBlocks.item;
+
+    return definition.create(
+      {
+        inputs: [null, index],
+        fields: [list.field],
+        bodies: []
+      },
+      this.code
+    );
+  }
+
+  /**
+   * finds the list a for...of loop walks over, copying a literal into a fresh list.
+   * @param expression - list reference, list-producing call, or array literal.
+   * @param scope - scope receiving any blocks that build the list.
+   * @returns the list to loop over.
+   */
+  source (expression: Expression, scope: Scope) {
+    const list = this.resolve(expression, scope);
+
+    if (list) {
+      return list;
+    }
+
+    const copy = this.create('$list');
+    this.assign(copy, expression, scope, true);
+
+    return copy;
   }
 
   contents (list: ListBinding) {

@@ -34,6 +34,16 @@
       }
     },
     {
+      "match": "\\b(var)\\s+([a-zA-Z_]\\w*)\\s*(?:(,)\\s*([a-zA-Z_]\\w*)\\s*)?\\b(of)\\b",
+      "captures": {
+        "1": { "name": "storage.type.js" },
+        "2": { "name": "meta.definition.variable.js variable.other.readwrite.js" },
+        "3": { "name": "punctuation.separator.comma.js" },
+        "4": { "name": "meta.definition.variable.js variable.other.readwrite.js" },
+        "5": { "name": "keyword.operator.expression.of.js" }
+      }
+    },
+    {
       "match": "\\b(var|list)\\s+([a-zA-Z_]\\w*)",
       "captures": {
         "1": { "name": "storage.type.js" },

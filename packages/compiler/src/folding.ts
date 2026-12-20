@@ -395,6 +395,30 @@ export default class Folder {
         return [node];
       }
 
+      case NodeType.ForOfStatement: {
+        node.list = this.expression(node.list, names);
+
+        if (
+          node.list.type === NodeType.ArrayExpression &&
+          !node.list.elements.length
+        ) {
+          return [];
+        }
+
+        // loop names change every turn, so they never get pasted in
+        const local = names.child();
+
+        for (const name of [node.name, node.index]) {
+          if (name) {
+            local.declare(name).kept = true;
+          }
+        }
+
+        node.body.body = this.scoped(node.body.body, local);
+
+        return [node];
+      }
+
       case NodeType.SwitchStatement: {
         node.discriminant = this.expression(node.discriminant, names);
 

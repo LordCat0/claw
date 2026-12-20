@@ -85,6 +85,7 @@ export const NodeType = {
   WhileStatement: 'WhileStatement',
   RepeatStatement: 'RepeatStatement',
   ForStatement: 'ForStatement',
+  ForOfStatement: 'ForOfStatement',
   BreakStatement: 'BreakStatement',
   ContinueStatement: 'ContinueStatement',
   FunctionDeclaration: 'FunctionDeclaration',
@@ -124,6 +125,7 @@ export type Statement =
   | WhileStatement
   | RepeatStatement
   | ForStatement
+  | ForOfStatement
   | BreakStatement
   | ContinueStatement
   | FunctionDeclaration
@@ -271,6 +273,15 @@ export interface ForStatement {
   init: Statement;
   test: Expression;
   update: Statement;
+  body: Block;
+}
+
+export interface ForOfStatement {
+  type: typeof NodeType.ForOfStatement;
+  name: string;
+  index: string | null;
+  constant: boolean;
+  list: Expression;
   body: Block;
 }
 

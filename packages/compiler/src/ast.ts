@@ -373,6 +373,10 @@ export default class ASTBuilder {
     this.advance();
     this.expect(TokenType.LPAREN);
 
+    if (this.forOfAhead()) {
+      return this.parseForOf();
+    }
+
     const init = this.parseStatement();
     const test = this.parseExpression();
     this.expect(TokenType.SEMICOLON);
@@ -387,6 +391,66 @@ export default class ASTBuilder {
       update,
       body: this.parseBlock()
     };
+  }
+
+  /**
+   * peeks past `const var name, index` to see whether an `of` comes next.
+   * @returns whether the loop header is a for...of header.
+   */
+  private forOfAhead () {
+    let pos = this.pos;
+    const is = (type: TokenType, value?: string) => {
+      const token = this.tokens[pos];
+
+      return token?.type === type && (value === undefined || token.value === value);
+    };
+
+    if (is(TokenType.KEYWORD, 'const')) {
+      pos++;
+    }
+
+    if (!is(TokenType.KEYWORD, 'var')) {
+      return false;
+    }
+
+    pos++;
+
+    if (!is(TokenType.IDENTIFIER)) {
+      return false;
+    }
+
+    pos++;
+
+    if (is(TokenType.COMMA)) {
+      pos += 2;
+    }
+
+    return is(TokenType.IDENTIFIER, 'of');
+  }
+
+  /**
+   * reads the rest of a for...of loop after its opening paren.
+   * @returns the loop with its item name, optional index name, and list.
+   */
+  private parseForOf (): Statement {
+    const constant = !!this.take(TokenType.KEYWORD, 'const');
+    this.expect(TokenType.KEYWORD, 'var');
+
+    const name = this.identifier();
+    const index = this.take(TokenType.COMMA) && this.identifier();
+    this.expect(TokenType.IDENTIFIER, 'of');
+
+    const list = this.parseExpression();
+    this.expect(TokenType.RPAREN);
+
+    return this.named({
+      type: NodeType.ForOfStatement,
+      name: name.value,
+      index: index ? index.value : null,
+      constant,
+      list,
+      body: this.parseBlock()
+    }, ...(index ? [name, index] : [name]));
   }
 
   /**
