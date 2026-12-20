@@ -196,6 +196,7 @@
       const player = new Scaffolding.Scaffolding();
       player.setup();
       const vm = player.vm;
+      let lastReportedIndex = -1;
       vm.runtime.setEnforcePrivacy(false);
       player.setExtensionSecurityManager({
         getSandboxMode: () => 'unsandboxed',
@@ -223,6 +224,7 @@
       vm.runtime.on('RUNTIME_PAUSED', updatePause);
       vm.runtime.on('RUNTIME_UNPAUSED', updatePause);
       player.addEventListener('PROJECT_RUN_START', () => {
+        lastReportedIndex = -1;
         start.classList.add('active');
         start.setAttribute('aria-pressed', 'true');
       });
@@ -234,6 +236,23 @@
       const socket = new WebSocket('ws://' + location.host);
       socket.binaryType = 'arraybuffer';
       let loading = Promise.resolve();
+
+      // uncaught errors always stop everything right after printing
+      vm.runtime.on('PROJECT_STOP_ALL', () => {
+        const stage = vm.runtime.getTargetForStage();
+        const items = stage?.lookupVariableByNameAndType('console', 'list')?.value ?? [];
+        const last = String(items.at(-1) ?? '');
+        if (items.length - 1 === lastReportedIndex || !last.startsWith('error: ') ||
+            !last.includes('\n  at ')) {
+          return;
+        }
+
+        lastReportedIndex = items.length - 1;
+        console.error(last);
+        if (socket.readyState === WebSocket.OPEN) {
+          socket.send(last);
+        }
+      });
 
       socket.onmessage = event => {
         loading = loading.then(async () => {

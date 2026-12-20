@@ -4,6 +4,7 @@ import chalk from 'chalk';
 import { getClawFile } from '../util/claw-file.ts';
 import { createCompiler } from '../util/compiler.ts';
 import { runTest } from '../util/run-test.ts';
+import { formatTrace } from '../util/trace.ts';
 
 async function findTests(path: string): Promise<string[]> {
   const entry = await stat(path);
@@ -44,15 +45,20 @@ export default async function test(args: string[]) {
     try {
       const compiler = createCompiler();
       const target = clawFile.type === 'project' ? clawFile.target : undefined;
-      await compiler.compile({ Test: { script: file } }, target, true);
+      await compiler.compile({ Test: { script: file } }, target, {
+        testing: true,
+        debug: true
+      });
       const before = passed;
-      await runTest(await compiler.generateZip('uint8array'), (success, message) => {
+      const project = await compiler.generateZip('uint8array');
+      await runTest(project, (success, message, where) => {
         if (success) {
           passed++;
           console.log(chalk.green(`PASS ${name}: ${message}`));
         } else {
           failed++;
-          console.error(chalk.red(`FAIL ${name}: ${message}`));
+          const trace = where ? formatTrace(where) : '';
+          console.error(chalk.red(`FAIL ${name}: ${message}`) + trace);
         }
       });
       if (!failed && passed === before) {

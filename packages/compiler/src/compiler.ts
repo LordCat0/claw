@@ -39,6 +39,14 @@ interface SpriteFiles {
   script: string;
 }
 
+export interface CompileOptions {
+  testing?: boolean;
+  // writes claw file locations into errors, costs a few blocks
+  debug?: boolean;
+  // folder that error locations are relative to
+  root?: string;
+}
+
 interface CompilerEvents {
   resolveImport: [ImportRequest];
 }
@@ -138,15 +146,22 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
    * checks the sprite scripts and packs their blocks and assets into the project.
    * @param sprites - script and optional costume paths keyed by sprite name.
    * @param [target='scratch'] - scratch or turbowarp output format.
-   * @param [testing=false] - whether test files can use testing blocks.
+   * @param [options] - testing, debug, and error location settings.
    * @returns {Promise<void>}
    * @throws {Error} when the target, source files, imports, or assets are invalid.
    */
   async compile (
     sprites: Record<string, SpriteFiles>,
     target: keyof typeof adapters = 'scratch',
-    testing = false
+    options: CompileOptions = {}
   ) {
+    const {
+      testing = false,
+      debug = false,
+      root = process.cwd()
+    } = options;
+    const base = fs.realpathSync(root);
+
     if (!Object.hasOwn(adapters, target)) {
       throw new Error('Unsupported target: ' + target);
     }
@@ -191,9 +206,10 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
         modules.types,
         adapters[target],
         testing,
+        debug,
         this.id
       );
-      this.emitTarget(modules, module, code);
+      this.emitTarget(modules, module, code, base);
     }
 
     if (target === 'scratch' && Object.keys(this.extensionURLs).length) {
@@ -221,9 +237,15 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
    * @param modules - checked modules and their dependencies.
    * @param entry - entry module for the current sprite.
    * @param code - block generator for the current sprite.
+   * @param root - folder that error locations are relative to.
    * @returns {void}
    */
-  private emitTarget (modules: Modules, entry: Module, code: Generator) {
+  private emitTarget (
+    modules: Modules,
+    entry: Module,
+    code: Generator,
+    root: string
+  ) {
     const exports: Record<string, Bindings> = Object.create(null);
     const global = new Scope();
     Object.assign(global.bindings, globals);
@@ -251,6 +273,9 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
 
     for (const module of ordered) {
       const scope = global.createChild();
+      scope.source = {
+        file: path.relative(root, module.file).split(path.sep).join('/')
+      };
       const published: Bindings = Object.create(null);
       exports[module.file] = published;
 

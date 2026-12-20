@@ -1,7 +1,7 @@
 type Scalar = number | string | boolean;
 
 function* fail(message: string) -> never {
-  print(message);
+  compiler.fault(message);
   project.stopAll();
 }
 

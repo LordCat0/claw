@@ -1,8 +1,6 @@
 import { sourceOf } from '../ast.ts';
 import { structType } from '../type-checker.ts';
 import control from '../blocks/categories/control.ts';
-import data from '../blocks/categories/data.ts';
-import testing from '../blocks/testing.ts';
 import {
   NodeType,
   type BlockOptions,
@@ -208,6 +206,15 @@ export default class Procedures {
     local.effects = {
       mask: 0
     };
+
+    if (scope.source) {
+      local.source = {
+        file: scope.source.file,
+        label: node.type === NodeType.FunctionDeclaration
+          ? `fn ${node.name}`
+          : 'anonymous fn'
+      };
+    }
 
     const parameters: string[] = [];
     const parameter = (name: string): VariableBinding => {
@@ -443,6 +450,10 @@ export default class Procedures {
       this.reset(scope);
     }
 
+    if (binding.procedure.scope.internal) {
+      code.debug.mark(scope);
+    }
+
     const id = code.append(scope, call);
 
     if (scope.procedure) {
@@ -544,29 +555,21 @@ export default class Procedures {
    * passes an error to the caller, or reports it and stops the project.
    * @param value - evaluated error value.
    * @param scope - scope receiving error and exit blocks.
+   * @param [trace] - trace that came up from a called function, if any.
    * @returns the final stop block id.
    */
-  throwValue (value: ScratchInput, scope: Scope) {
+  throwValue (value: ScratchInput, scope: Scope, trace?: ScratchInput) {
     const code = this.code;
 
     if (scope.procedure || scope.inTry) {
       code.write(this.error(scope), value, scope);
+      code.debug.start(scope);
 
       return this.exit(scope, Throw);
     }
 
-    const report = code.testing ? testing.fail : data.globals.print;
-    code.append(
-      scope,
-      report.create(
-        {
-          inputs: [value],
-          bodies: [],
-          fields: []
-        },
-        code
-      )
-    );
+    trace ??= code.debug.here(scope);
+    code.append(scope, code.debug.report(value, trace));
 
     return code.append(scope, control.project.stopAll.create());
   }
@@ -623,6 +626,11 @@ export default class Procedures {
       scope.effects.mask |= mask;
 
       const exit = scope.createChild();
+
+      if (mask & Throw) {
+        code.debug.pass(exit);
+      }
+
       this.stop(exit);
       code.branch(scope, code.not(this.is(scope, 0)), exit);
 
@@ -631,7 +639,8 @@ export default class Procedures {
 
     if (mask & Throw) {
       const failure = scope.createChild();
-      this.throwValue(code.read(this.error(scope)), failure);
+      const trace = code.debug.unwind(failure);
+      this.throwValue(code.read(this.error(scope)), failure, trace);
       code.branch(scope, this.is(scope, Throw), failure);
     }
 

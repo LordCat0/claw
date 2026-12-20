@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   mkdtemp,
+  realpath,
   rm,
   writeFile
 } from 'node:fs/promises';
@@ -10,8 +11,8 @@ import { test } from 'node:test';
 import Runner from './runner.js';
 import Compiler from '../src/compiler.ts';
 
-async function execute (source) {
-  const directory = await mkdtemp(join(tmpdir(), 'claw-test-'));
+async function execute (source, debug = false) {
+  const directory = await realpath(await mkdtemp(join(tmpdir(), 'claw-test-')));
   const script = join(directory, 'main.claw');
   const runner = new Runner();
 
@@ -23,6 +24,9 @@ async function execute (source) {
       Sprite: {
         script
       }
+    }, 'scratch', {
+      debug,
+      root: directory
     });
     await runner.load(
       await compiler.generateZip('uint8array'),
@@ -233,5 +237,66 @@ test('list callbacks only skip screen refresh inside warp functions', async () =
     'm1', 'tick', 'm2', 'tick', 'm3', 'tick',
     'f2', 'tick', 'f4', 'tick', 'f6', 'tick',
     'e4', 'tick', 'e6', 'tick'
+  ]);
+});
+
+test('debug builds print where an uncaught throw came from', async () => {
+  const source = `
+    function inner(n: number) -> number {
+      if (n > 2) { throw "too big: " + n; }
+      return n;
+    }
+    function outer() { print(inner(1)); print(inner(5)); }
+    try { outer(); } catch (e) { print("caught " + e); }
+    outer();
+  `;
+
+  assert.deepEqual(await execute(source), ['1', 'caught too big: 5', '1', 'too big: 5']);
+  assert.deepEqual(await execute(source, true), [
+    '1',
+    'caught too big: 5',
+    '1',
+    'error: too big: 5' +
+      '\n  at main.claw:3:20 (in fn inner)' +
+      '\n  at main.claw:6:47 (in fn outer)' +
+      '\n  at main.claw:8:5'
+  ]);
+});
+
+test('debug traces walk back through recursion and callbacks', async () => {
+  const output = await execute(`
+    list xs = [1, 2, 3];
+    function down(n: number) {
+      if (n == 0) {
+        xs.forEach(function(x: number) { if (x == 3) { throw "bottom"; } });
+      }
+      down(n - 1);
+    }
+    down(2);
+  `, true);
+
+  assert.deepEqual(output, [
+    'error: bottom' +
+      '\n  at main.claw:5:56 (in anonymous fn)' +
+      '\n  at main.claw:5:9 (in fn down)' +
+      '\n  at main.claw:7:7 (in fn down)' +
+      '\n  at main.claw:7:7 (in fn down)' +
+      '\n  at main.claw:9:5'
+  ]);
+});
+
+test('debug builds point list faults at the user line', async () => {
+  const source = `
+    list xs = [1, 2, 3];
+    function poke(i: number) { xs[i] = 9; }
+    poke(1);
+    poke(7);
+    print("unreachable");
+  `;
+
+  assert.deepEqual(await execute(source), ['List assignment is out of bounds.']);
+  assert.deepEqual(await execute(source, true), [
+    'error: List assignment is out of bounds.' +
+      '\n  at main.claw:3:32 (in fn poke)'
   ]);
 });

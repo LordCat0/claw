@@ -25,6 +25,14 @@ export default class Calls {
    * @throws {Error} when the callee or its result use is invalid.
    */
   emit (node: CallExpression, scope: Scope, asValue: boolean): ScratchInput[] {
+    return this.code.debug.at(node, () => this.call(node, scope, asValue));
+  }
+
+  private call (
+    node: CallExpression,
+    scope: Scope,
+    asValue: boolean
+  ): ScratchInput[] {
     const { callee, arguments: args } = node;
     const binding = this.code.resolveBinding(callee, scope);
 
@@ -99,6 +107,10 @@ export default class Calls {
     }
 
     const block = fn.create(args, code);
+
+    if (block.opcode === 'clawtest_check') {
+      code.debug.check(block, scope);
+    }
 
     if (
       block.opcode === 'sensing_of' &&

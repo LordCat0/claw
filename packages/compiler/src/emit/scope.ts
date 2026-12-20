@@ -10,6 +10,13 @@ export class Script {
   procedures: Record<symbol, Procedure> = Object.create(null);
   status?: VariableBinding;
   error?: VariableBinding;
+  trace?: VariableBinding;
+}
+
+export interface SourceFrame {
+  file: string;
+  // like "fn update", or nothing at the top of a file
+  label?: string;
 }
 
 export default class Scope {
@@ -24,6 +31,7 @@ export default class Scope {
   procedure?: Procedure;
   parameters: string[];
   internal: boolean;
+  source?: SourceFrame;
   inTry: boolean;
   loopState?: VariableBinding;
   breakState?: VariableBinding;
@@ -47,6 +55,7 @@ export default class Scope {
 
     this.parameters = parent?.parameters ?? [];
     this.internal = parent?.internal ?? false;
+    this.source = parent?.source;
     this.inTry = parent?.inTry ?? false;
     this.procedure = parent?.procedure;
     this.loopState = parent?.loopState;

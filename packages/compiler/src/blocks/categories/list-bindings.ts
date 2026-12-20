@@ -1,4 +1,5 @@
 import data from './data.ts';
+import type Generator from '../../emit/generator.ts';
 import type { Bindings } from '../../types.ts';
 
 export const internals: Bindings = {
@@ -18,6 +19,13 @@ export const internals: Bindings = {
             STRING2: inputs[1]
           }
         })
+      },
+      fault: {
+        kind: 'function',
+        blockType: 'command',
+        args: [10],
+        create: ({ inputs }, compiler) =>
+          (compiler as Generator).debug.fault(inputs[0])
       }
     }
   }

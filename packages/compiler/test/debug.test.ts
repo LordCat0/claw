@@ -1,0 +1,175 @@
+import assert from 'node:assert/strict';
+import {
+  mkdir,
+  mkdtemp,
+  realpath,
+  rm,
+  writeFile
+} from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import Compiler, { type CompileOptions } from '../src/compiler.ts';
+
+/**
+ * compiles a little project from strings in a throwaway folder.
+ * @param files - claw sources keyed by path, the first one is the entry.
+ * @param [options] - compile settings.
+ * @returns the compiler and its project as json text.
+ */
+async function build (files: Record<string, string>, options: CompileOptions = {}) {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'claw-debug-')));
+
+  try {
+    for (const [name, source] of Object.entries(files)) {
+      await mkdir(dirname(join(root, name)), {
+        recursive: true
+      });
+      await writeFile(join(root, name), source);
+    }
+
+    const compiler = new Compiler();
+    compiler.on('resolveImport', ({ source, resolve }) => {
+      resolve(join(root, 'claw_modules', source, 'index.claw'));
+    });
+    await compiler.compile({
+      Stage: {
+        script: join(root, Object.keys(files)[0])
+      }
+    }, 'scratch', {
+      ...options,
+      root
+    });
+
+    return {
+      compiler,
+      json: JSON.stringify(compiler.toJSON())
+    };
+  } finally {
+    await rm(root, {
+      recursive: true,
+      force: true
+    });
+  }
+}
+
+const blockCount = (compiler: Compiler) =>
+  compiler.targets.reduce((n, target) => n + Object.keys(target.blocks).length, 0);
+
+const nested = {
+  'main.claw': `
+function inner(n: number) -> number {
+  if (n > 2) {
+    throw "too big";
+  }
+  return n;
+}
+
+function outer() -> void {
+  print(inner(5));
+}
+
+outer();
+`
+};
+
+test('release builds skip every trace block', async () => {
+  const release = await build(nested);
+  const plain = await build(nested, {
+    debug: false
+  });
+
+  assert.equal(release.json, plain.json);
+  assert.doesNotMatch(release.json, /\$trace|\$site|main\.claw:/);
+});
+
+test('debug builds trace throws through nested functions', async () => {
+  const release = await build(nested);
+  const debug = await build(nested, {
+    debug: true
+  });
+
+  assert.ok(blockCount(debug.compiler) > blockCount(release.compiler));
+  assert.ok(debug.json.includes('at main.claw:4:5 (in fn inner)'));
+  assert.ok(debug.json.includes('at main.claw:10:9 (in fn outer)'));
+  assert.ok(debug.json.includes('at main.claw:13:1"'));
+  assert.ok(debug.json.includes('"error: "'));
+});
+
+test('debug builds name the imported module and package that threw', async () => {
+  const { json } = await build({
+    'src/main.claw': `
+import { explode } from './lib';
+import { half } from 'mathy';
+
+explode();
+print(half(3));
+`,
+    'src/lib.claw': `
+function explode() -> void {
+  throw "kaboom";
+}
+export explode;
+`,
+    'claw_modules/mathy/index.claw': `
+function half(n: number) -> number {
+  if (n % 2 != 0) {
+    throw "odd";
+  }
+  return n / 2;
+}
+export half;
+`
+  }, {
+    debug: true
+  });
+
+  assert.ok(json.includes('at src/lib.claw:3:3 (in fn explode)'));
+  assert.ok(json.includes('at src/main.claw:5:1"'));
+  assert.ok(json.includes('at claw_modules/mathy/index.claw:4:5 (in fn half)'));
+  assert.ok(json.includes('at src/main.claw:6:7"'));
+});
+
+test('failed assertions know which line they came from', async () => {
+  const { compiler } = await build({
+    'tests/math.test.claw': `
+import { assertEqual } from 'claw:test';
+
+function check(n: number) -> void {
+  assertEqual("doubles", n * 2, 5);
+}
+
+check(2);
+`
+  }, {
+    testing: true,
+    debug: true
+  });
+  const checks = Object.values(compiler.stage.blocks)
+    .filter(block => block.opcode === 'clawtest_check');
+
+  assert.equal(checks.length, 1);
+  assert.deepEqual(
+    checks[0].inputs.WHERE,
+    [1, [10, '\n  at tests/math.test.claw:5:3 (in fn check)']]
+  );
+});
+
+test('list helpers learn which user line called them', async () => {
+  const { json } = await build({
+    'main.claw': `
+list xs = [1, 2, 3];
+
+function poke(i: number) -> void {
+  xs[i] = 9;
+}
+
+poke(7);
+`
+  }, {
+    debug: true
+  });
+
+  assert.match(json, /\$site/);
+  assert.ok(json.includes('at main.claw:5:3 (in fn poke)'));
+});

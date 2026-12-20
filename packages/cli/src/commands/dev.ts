@@ -10,6 +10,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { getClawFile } from '../util/claw-file.ts';
 import { createCompiler } from '../util/compiler.ts';
 import { openBrowser } from '../util/open-browser.ts';
+import { parseError } from '../util/trace.ts';
 
 export default async function dev(args: string[] = []) {
   const cli = meow({
@@ -83,6 +84,12 @@ export default async function dev(args: string[] = []) {
 
   sockets.on('connection', socket => {
     socket.on('error', error => console.error(chalk.red(error.message)));
+    socket.on('message', data => {
+      const error = parseError(String(data).slice(0, 10000));
+      if (error) {
+        console.error(chalk.red(error.message) + error.trace);
+      }
+    });
     socket.send(update);
   });
 
@@ -102,7 +109,9 @@ export default async function dev(args: string[] = []) {
         }
 
         const compiler = createCompiler();
-        await compiler.compile(clawFile.sprites, clawFile.target);
+        await compiler.compile(clawFile.sprites, clawFile.target, {
+          debug: true
+        });
         update = await compiler.generateZip('nodebuffer');
         
         timesRebuilt++;

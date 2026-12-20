@@ -3,7 +3,7 @@ import { createTestVM } from './scaffolding.ts';
 
 export async function runTest(
   project: Uint8Array,
-  onCheck: (passed: boolean, message: string) => void
+  onCheck: (passed: boolean, message: string, where?: string) => void
 ) {
   const vm = createTestVM();
   const stopped = new AbortController();
@@ -21,8 +21,10 @@ export async function runTest(
     check(args: {
       CONDITION: boolean;
       MESSAGE: string;
+      WHERE?: string;
     }) {
-      onCheck(args.CONDITION, String(args.MESSAGE));
+      const where = args.WHERE === undefined ? undefined : String(args.WHERE);
+      onCheck(args.CONDITION, String(args.MESSAGE), where);
       if (!args.CONDITION) {
         vm.stopAll();
       }

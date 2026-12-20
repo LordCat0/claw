@@ -18,6 +18,7 @@ import {
 import ListOperations from '../blocks/categories/lists.ts';
 import Blocks from './blocks.ts';
 import Calls from './calls.ts';
+import Debug from './debug.ts';
 import Flow from './flow.ts';
 import Operators from './operators.ts';
 import Procedures from './procedures.ts';
@@ -26,6 +27,7 @@ import type Scope from './scope.ts';
 export default class Generator extends Blocks {
   readonly types: TypeChecker;
   readonly testing: boolean;
+  readonly debug: Debug;
   readonly lists = new ListOperations(this);
   readonly procedures = new Procedures(this);
   private calls = new Calls(this);
@@ -37,11 +39,13 @@ export default class Generator extends Blocks {
     types: TypeChecker,
     adapter: Adapter,
     testing: boolean,
+    debug: boolean,
     id: () => string
   ) {
     super(project.root, project.stage, project.consoleList, adapter, id);
     this.types = types;
     this.testing = testing;
+    this.debug = new Debug(this, debug);
   }
 
   /**
@@ -564,6 +568,10 @@ export default class Generator extends Blocks {
    * @throws {Error} when a statement is used in an unsupported location.
    */
   statement (node: Statement, scope: Scope): void {
+    this.debug.at(node, () => this.emitStatement(node, scope));
+  }
+
+  private emitStatement (node: Statement, scope: Scope): void {
     switch (node.type) {
       case NodeType.Block: {
         const local = scope.createChild();
