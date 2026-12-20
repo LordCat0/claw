@@ -399,6 +399,7 @@ export default class Formatter {
 
     return type === TokenType.NUMBER ||
       type === TokenType.STRING ||
+      type === TokenType.TEMPLATE ||
       type === TokenType.IDENTIFIER ||
       type === TokenType.RPAREN ||
       type === TokenType.RBRACKET ||
@@ -530,6 +531,7 @@ export default class Formatter {
     return type === TokenType.KEYWORD ||
       type === TokenType.NUMBER ||
       type === TokenType.STRING ||
+      type === TokenType.TEMPLATE ||
       type === TokenType.LBRACE ||
       type === TokenType.LBRACKET ||
       type === TokenType.NOT;
@@ -573,7 +575,10 @@ export default class Formatter {
     }
 
     if (type === TokenType.LBRACKET) {
-      return !callable && before !== TokenType.STRING && previous.role !== 'generic-close';
+      return !callable &&
+        before !== TokenType.STRING &&
+        before !== TokenType.TEMPLATE &&
+        previous.role !== 'generic-close';
     }
 
     if (before === TokenType.LBRACE && type === TokenType.RBRACE) {

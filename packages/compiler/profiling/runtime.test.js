@@ -339,3 +339,28 @@ test('debug builds point list faults at the user line', async () => {
       '\n  at main.claw:3:32 (in fn poke)'
   ]);
 });
+
+test('template strings always join and keep their order', async () => {
+  const output = await execute(`
+    var a = 1;
+    var b = 2;
+    const var name = "crab";
+    function* bump() -> number {
+      a = a + 10;
+      return a;
+    }
+    print(\`test \${a} string\`);
+    print(\`\${a}\${b}\`);
+    print(\`\${a + b} and \${name} \\\${x}\`);
+    print(\`\${a} then \${bump()} then \${a}\`);
+    print(\`nested \${\`in \${b > 1 ? "yes" : "no"}\`}\`);
+  `);
+
+  assert.deepEqual(output, [
+    'test 1 string',
+    '12',
+    '3 and crab ${x}',
+    '1 then 11 then 11',
+    'nested in yes'
+  ]);
+});

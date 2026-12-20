@@ -7,6 +7,7 @@ import type { StructType, ValueType } from './type-checker.ts';
 export const TokenType = {
   NUMBER: 'NUMBER',
   STRING: 'STRING',
+  TEMPLATE: 'TEMPLATE',
   IDENTIFIER: 'IDENTIFIER',
   KEYWORD: 'KEYWORD',
   LPAREN: 'LPAREN',
@@ -63,6 +64,12 @@ export interface Token {
   value: string | number | null;
   line: number;
   col: number;
+  template?: TemplateParts;
+}
+
+export interface TemplateParts {
+  quasis: string[];
+  expressions: Token[][];
 }
 
 // abstract syntax tree
@@ -101,6 +108,7 @@ export const NodeType = {
   UpdateExpression: 'UpdateExpression',
   NumberLiteral: 'NumberLiteral',
   StringLiteral: 'StringLiteral',
+  TemplateLiteral: 'TemplateLiteral',
   BooleanLiteral: 'BooleanLiteral',
   Identifier: 'Identifier'
 } as const;
@@ -193,6 +201,7 @@ export type Expression =
   | ArrayExpression
   | StructLiteral
   | UpdateExpression
+  | TemplateLiteral
   | Literal
   | Identifier;
 
@@ -390,6 +399,12 @@ interface NumberLiteral {
 interface StringLiteral {
   type: typeof NodeType.StringLiteral;
   value: string;
+}
+
+export interface TemplateLiteral {
+  type: typeof NodeType.TemplateLiteral;
+  quasis: string[];
+  expressions: Expression[];
 }
 
 interface BooleanLiteral {

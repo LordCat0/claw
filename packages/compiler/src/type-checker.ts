@@ -950,6 +950,16 @@ class TypeChecker extends TypeEnvironment {
 
         return 'any';
 
+      case NodeType.TemplateLiteral:
+        for (const expression of node.expressions) {
+          const value = this.checkExpression(expression, scope, module);
+
+          if (structType(value)) {
+            this.report(module, expression, 'A struct cannot be put in a template string.');
+          }
+        }
+
+        return 'string';
       case NodeType.BinaryExpression:
         return this.rules.binary(
           node.operator,

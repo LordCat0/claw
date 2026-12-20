@@ -1,0 +1,15 @@
+const var label = "crab";
+
+function* describe(n: number) -> string {
+  return `${label} #${n} has ${n * 2} claws`;
+}
+
+function* run() {
+  var last = "";
+  for (var i = 0; i < 200; i++) {
+    last = `${describe(i)} (${i % 3 == 0 ? "fizz" : "nope"})`;
+  }
+  print(last);
+}
+
+run();

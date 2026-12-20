@@ -63,10 +63,36 @@ export default class Tokenizer {
     this.tokens = [];
     this.pos = 0;
     this.line = this.col = 1;
+    this.scan(false);
+
+    return this.tokens;
+  }
+
+  /**
+   * reads tokens until the source ends, or until an unmatched closing brace inside a template.
+   * @param nested - whether this is the inside of a template's `${ }`.
+   * @returns {void}
+   * @throws {Error} when a character is unknown or something is unclosed.
+   */
+  private scan (nested: boolean) {
+    const source = this.source;
+    let depth = 0;
 
     while (this.pos < source.length) {
       const char = source[this.pos];
       const pair = source.slice(this.pos, this.pos + 2);
+
+      if (nested && char === '}' && depth === 0) {
+        this.push(TokenType.EOF, null);
+
+        return;
+      }
+
+      if (char === '{') {
+        depth++;
+      } else if (char === '}') {
+        depth--;
+      }
 
       if (/\s/.test(char)) {
         this.skip(1);
@@ -76,6 +102,8 @@ export default class Tokenizer {
         this.skipBlockComment();
       } else if (char === '"' || char === "'") {
         this.readString(char);
+      } else if (char === '`') {
+        this.readTemplate();
       } else if (/^\.?\d/.test(pair)) {
         this.readNumber();
       } else if (/[a-zA-Z_]/.test(char)) {
@@ -92,9 +120,11 @@ export default class Tokenizer {
       }
     }
 
-    this.push(TokenType.EOF, null);
+    if (nested) {
+      this.fail('Unterminated template string');
+    }
 
-    return this.tokens;
+    this.push(TokenType.EOF, null);
   }
 
   push (type: TokenType, value: Token['value']) {
@@ -192,6 +222,63 @@ export default class Tokenizer {
 
     this.col += Math.min(end, this.source.length) - this.pos;
     this.fail('Unterminated string');
+  }
+
+  /**
+   * reads a backtick string, tokenizing each `${ }` part on the side.
+   * @returns {void}
+   * @throws {Error} when the template or one of its parts is never closed.
+   */
+  readTemplate () {
+    const quasis: string[] = [];
+    const expressions: Token[][] = [];
+    let end = this.pos + 1;
+    let value = '';
+
+    while (end < this.source.length) {
+      const char = this.source[end];
+
+      if (char === '`') {
+        quasis.push(value);
+        this.push(TokenType.TEMPLATE, null);
+        this.tokens.at(-1).template = {
+          quasis,
+          expressions
+        };
+        this.skip(end + 1 - this.pos);
+
+        return;
+      }
+
+      if (char === '$' && this.source[end + 1] === '{') {
+        // a tiny tokenizer walks the inside and stops at the matching brace
+        const inner = new Tokenizer();
+        inner.source = this.source;
+        inner.pos = this.pos;
+        inner.line = this.line;
+        inner.col = this.col;
+        inner.skip(end + 2 - this.pos);
+        inner.scan(true);
+
+        quasis.push(value);
+        expressions.push(inner.tokens);
+        value = '';
+        end = inner.pos + 1;
+        continue;
+      }
+
+      if (char === '\\') {
+        const escape = this.source[++end];
+        value += escape === 'n' ? '\n' : escape === 't' ? '\t' : escape ?? '';
+      } else {
+        value += char;
+      }
+
+      end++;
+    }
+
+    this.col += Math.min(end, this.source.length) - this.pos;
+    this.fail('Unterminated template string');
   }
 
   skipLineComment () {

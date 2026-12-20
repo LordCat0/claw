@@ -45,3 +45,26 @@ test('supports scientific notation without eating an adjacent operator', () => {
   const tokens = new Tokenizer().tokenize('1e3-.25E-2');
   assert.deepEqual(tokens.map(token => token.value), [1000, '-', 0.0025, null]);
 });
+
+test('splits a template string into text and expression tokens', () => {
+  const [token, after] = new Tokenizer().tokenize('`a ${x + `b ${y}`} \\${c}` + 1');
+
+  assert.equal(token.type, TokenType.TEMPLATE);
+  assert.deepEqual(token.template.quasis, ['a ', ' ${c}']);
+
+  const inner = token.template.expressions[0].map(part => part.type);
+  assert.deepEqual(inner, [
+    TokenType.IDENTIFIER,
+    TokenType.OPERATOR,
+    TokenType.TEMPLATE,
+    TokenType.EOF
+  ]);
+  assert.equal(after.value, '+');
+});
+
+test('reports unterminated template strings with locations', () => {
+  assert.throws(
+    () => new Tokenizer().tokenize('print(`a ${x'),
+    /Unterminated template string at line 1, col 13/
+  );
+});

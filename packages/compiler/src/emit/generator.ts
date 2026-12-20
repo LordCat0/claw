@@ -250,6 +250,8 @@ export default class Generator extends Blocks {
 
       case NodeType.BinaryExpression:
         return this.operators.binary(node.operator, node.left, node.right, scope);
+      case NodeType.TemplateLiteral:
+        return this.operators.template(node, scope);
       case NodeType.ConditionalExpression:
         return this.conditional(node, scope, asValue)[0];
       case NodeType.CallExpression:

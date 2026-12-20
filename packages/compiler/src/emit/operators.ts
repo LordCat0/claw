@@ -1,7 +1,8 @@
 import {
   NodeType,
   type Expression,
-  type ScratchInput
+  type ScratchInput,
+  type TemplateLiteral
 } from '../types.ts';
 import type Scope from './scope.ts';
 import type Generator from './generator.ts';
@@ -178,6 +179,46 @@ export default class Operators {
     code.branch(scope, condition, next);
 
     return code.read(result);
+  }
+
+  /**
+   * glues a template's text and values together, skipping any empty text.
+   * @param node - template literal to emit.
+   * @param scope - scope receiving evaluation blocks.
+   * @returns the joined text input.
+   */
+  template (node: TemplateLiteral, scope: Scope) {
+    const code = this.code;
+    const text = (value: string): ScratchInput | undefined => {
+      if (value) {
+        return [1, [10, value]];
+      }
+    };
+    let result = text(node.quasis[0]);
+
+    node.expressions.forEach((expression, index) => {
+      const next = scope.createChild();
+      const value = code.value(expression, next);
+
+      // grab what we have so far before the next part gets a chance to change it
+      if (next.firstBlock) {
+        if (result) {
+          result = code.capture(result, scope);
+        }
+
+        code.extend(scope, next);
+      }
+
+      result = result ? this.join(result, value) : value;
+
+      const after = text(node.quasis[index + 1]);
+
+      if (after) {
+        result = this.join(result, after);
+      }
+    });
+
+    return result ?? [1, [10, '']];
   }
 
   private join (left: ScratchInput, right: ScratchInput) {

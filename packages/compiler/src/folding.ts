@@ -13,6 +13,7 @@ import {
   type Literal,
   type Program,
   type Statement,
+  type TemplateLiteral,
   type VarDeclaration
 } from './types.ts';
 
@@ -733,6 +734,9 @@ export default class Folder {
       case NodeType.BinaryExpression:
         return this.binary(node, names);
 
+      case NodeType.TemplateLiteral:
+        return this.template(node, names);
+
       case NodeType.ConditionalExpression: {
         node.test = this.expression(node.test, names);
 
@@ -898,6 +902,39 @@ export default class Folder {
     const { args } = binding;
 
     return (i: number) => typeof args[i] === 'number';
+  }
+
+  /**
+   * bakes constant parts of a template into its text, so fewer joins are needed.
+   * @param node - template literal to fold.
+   * @param names - scope the template runs in.
+   * @returns a string literal when everything was constant, or the slimmer template.
+   */
+  private template (node: TemplateLiteral, names: Names): Expression {
+    const quasis = [node.quasis[0]];
+    const expressions: Expression[] = [];
+
+    node.expressions.forEach((part, index) => {
+      const expression = this.expression(part, names);
+      const literal = this.literal(expression);
+      const text = node.quasis[index + 1];
+
+      if (literal) {
+        quasis[quasis.length - 1] += String(literal.value) + text;
+      } else {
+        expressions.push(expression);
+        quasis.push(text);
+      }
+    });
+
+    if (!expressions.length) {
+      return this.make(quasis[0], node);
+    }
+
+    node.quasis = quasis;
+    node.expressions = expressions;
+
+    return node;
   }
 
   /**

@@ -171,6 +171,13 @@ test('spaces arrow functions without mixing them up with types', () => {
       'function g(cb: () -> string) -> () -> string {\n  return cb;\n}\n'
   );
 });
+test('leaves the inside of template strings alone', () => {
+  assert.equal(
+    format('print(`a  ${ x+1 }`+`b`);'),
+    'print(`a  ${ x+1 }` + `b`);\n'
+  );
+});
+
 test('keeps line endings, blank lines and empty files tidy', () => {
   assert.equal(format(''), '');
   assert.equal(format('var a = 1;\r\n\r\n\r\n\r\nvar b = 2;   \r\n'), 'var a = 1;\n\nvar b = 2;\n');

@@ -120,6 +120,27 @@
           "begin": "'",
           "end": "'|$",
           "patterns": [{ "include": "#escape" }]
+        },
+        {
+          "name": "string.template.js",
+          "begin": "`",
+          "end": "`",
+          "patterns": [
+            { "include": "#escape" },
+            {
+              "name": "meta.template.expression.js",
+              "begin": "\\$\\{",
+              "end": "\\}",
+              "beginCaptures": {
+                "0": { "name": "punctuation.definition.template-expression.begin.js" }
+              },
+              "endCaptures": {
+                "0": { "name": "punctuation.definition.template-expression.end.js" }
+              },
+              "contentName": "source.claw",
+              "patterns": [{ "include": "$self" }]
+            }
+          ]
         }
       ]
     },

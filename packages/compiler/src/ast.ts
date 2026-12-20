@@ -12,6 +12,7 @@ import {
   type Program,
   type Statement,
   type SwitchStatement,
+  type TemplateLiteral,
   type Token,
   type TypeSyntax
 } from './types.ts';
@@ -1055,6 +1056,38 @@ export default class ASTBuilder {
   }
 
   /**
+   * turns a template token into its text pieces and the expressions between them.
+   * @param token - template token from the tokenizer.
+   * @returns the template literal.
+   * @throws {Error} when a `${ }` part is empty or holds more than one expression.
+   */
+  private template (token: Token): TemplateLiteral {
+    const { quasis, expressions } = token.template;
+
+    return {
+      type: NodeType.TemplateLiteral,
+      quasis,
+      expressions: expressions.map(tokens => {
+        const parser = new ASTBuilder();
+        parser.tokens = tokens;
+        parser.typeTokens = this.typeTokens;
+
+        if (parser.isAtEnd()) {
+          parser.fail('Expected an expression inside the template part');
+        }
+
+        const expression = parser.parseExpression();
+
+        if (!parser.isAtEnd()) {
+          parser.fail('Expected } to close the template part');
+        }
+
+        return expression;
+      })
+    };
+  }
+
+  /**
    * reads a literal, name, function, or grouped expression.
    * @returns the starting expression before calls or operators.
    */
@@ -1111,6 +1144,8 @@ export default class ASTBuilder {
           type: NodeType.StringLiteral,
           value: String(this.advance().value)
         };
+      case TokenType.TEMPLATE:
+        return this.template(this.advance());
       case TokenType.IDENTIFIER:
         if (this.tokens[this.pos + 1].value === '->') {
           return this.arrowFunction();
