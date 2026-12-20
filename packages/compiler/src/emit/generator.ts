@@ -217,6 +217,11 @@ export default class Generator extends Blocks {
 
     switch (node.type) {
       case NodeType.NumberLiteral:
+        // negatives skip the positive number slot, but infinity has to stay text
+        if (node.value < 0 && Number.isFinite(node.value)) {
+          return this.number(node.value);
+        }
+
         return [1, [5, String(node.value)]];
       case NodeType.StringLiteral:
         return [1, [10, node.value]];

@@ -3,6 +3,7 @@ import path from 'node:path';
 import Tokenizer from './tokenizer.ts';
 import ASTBuilder, { sourceOf } from './ast.ts';
 import TypeChecker, { type TypeModule } from './type-checker.ts';
+import Folder from './folding.ts';
 import { globals, extensions } from './blocks/index.ts';
 import testing from './blocks/testing.ts';
 import { assetImport } from './util/asset-import.ts';
@@ -122,6 +123,18 @@ export class Modules {
           )
           .join('\n')
       );
+    }
+  }
+
+  /**
+   * folds constants in every loaded module, after checking saw the original code.
+   * @returns {void}
+   */
+  fold () {
+    const folder = new Folder(this.types);
+
+    for (const module of Object.values(this.files)) {
+      module.program = folder.fold(module.program);
     }
   }
 

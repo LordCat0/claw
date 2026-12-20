@@ -409,14 +409,13 @@ export default class Blocks {
   }
 
   /**
-   * builds a constant boolean reporter from empty not blocks.
+   * builds a constant boolean reporter from one empty block.
    * @param value - truth value to represent.
    * @returns a constant boolean reporter input.
    */
   booleanLiteral (value: boolean) {
-    const truth = this.reporter('operator_not');
-
-    return value ? truth : this.not(truth);
+    // empty slots count as false, so "not" says true and "and" says false
+    return this.reporter(value ? 'operator_not' : 'operator_and');
   }
 
   /**

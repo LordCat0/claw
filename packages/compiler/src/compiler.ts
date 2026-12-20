@@ -55,6 +55,7 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
   extensions: string[];
   extensionURLs: Record<string, string>;
   consoleList: string;
+  folding = true;
 
   meta = {
     agent: '',
@@ -158,6 +159,11 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
     }));
 
     await modules.check(entries.map(entry => entry.module));
+
+    if (this.folding) {
+      modules.fold();
+    }
+
     this.reset();
 
     for (const { name, costume, module } of entries) {
