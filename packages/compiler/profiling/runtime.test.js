@@ -11,6 +11,51 @@ import { test } from 'node:test';
 import Runner from './runner.js';
 import Compiler from '../src/compiler.ts';
 
+/**
+ * runs a few targets at once, clicking the green flag twice.
+ * @param sources - claw sources keyed by target name.
+ * @returns the console lines left at the end.
+ */
+async function executeAll (sources) {
+  const directory = await realpath(await mkdtemp(join(tmpdir(), 'claw-test-')));
+  const runner = new Runner();
+
+  try {
+    const sprites = {};
+
+    for (const [name, source] of Object.entries(sources)) {
+      const script = join(directory, `${name}.claw`);
+      await writeFile(script, source);
+      sprites[name] = {
+        script
+      };
+    }
+
+    const compiler = new Compiler();
+    await compiler.compile(sprites);
+    await runner.load(
+      await compiler.generateZip('uint8array'),
+      compiler.consoleList
+    );
+    await runner.run();
+
+    // the runner empties the console by itself, so give it a decoy for the second go
+    const printed = runner.console;
+    runner.console = {
+      value: []
+    };
+    await runner.run();
+
+    return printed.value.map(String);
+  } finally {
+    runner.close();
+    await rm(directory, {
+      recursive: true,
+      force: true
+    });
+  }
+}
+
 async function execute (source, debug = false) {
   const directory = await realpath(await mkdtemp(join(tmpdir(), 'claw-test-')));
   const script = join(directory, 'main.claw');
@@ -1138,4 +1183,20 @@ test('items of a returned list can be written', async () => {
     print(\`\${ps[0].x},\${ps[0].y},\${calls}\`);
   `);
   assert.deepEqual(output, ['3', '7,7,4', '2,9,5']);
+});
+
+test('the console is wiped once, before any target prints', async () => {
+  assert.deepEqual(await executeAll({
+    Stage: 'print("stage");'
+  }), ['stage']);
+  assert.deepEqual(await executeAll({
+    Stage: 'print("stage");',
+    Cat: 'print("cat");',
+    Dog: 'print("dog");'
+  }), ['dog', 'cat', 'stage']);
+  assert.deepEqual(await executeAll({
+    Cat: 'print("cat");',
+    Stage: 'print("stage");',
+    Dog: 'var quiet = 1;'
+  }), ['cat', 'stage']);
 });

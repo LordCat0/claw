@@ -181,6 +181,12 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
 
     this.reset();
 
+    // scratch wakes up the front sprite first, so it cleans the console for the stage
+    const front = entries.filter(entry => entry.name !== this.stage.name).at(-1);
+    const cleaner = entries.some(entry => entry.name === this.stage.name)
+      ? (front?.name ?? this.stage.name)
+      : undefined;
+
     for (const { name, costume, module } of entries) {
       this.root = this.stage;
 
@@ -209,7 +215,7 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
         debug,
         this.id
       );
-      this.emitTarget(modules, module, code, base);
+      this.emitTarget(modules, module, code, base, name === cleaner);
     }
 
     if (target === 'scratch' && Object.keys(this.extensionURLs).length) {
@@ -238,13 +244,15 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
    * @param entry - entry module for the current sprite.
    * @param code - block generator for the current sprite.
    * @param root - folder that error locations are relative to.
+   * @param clean - whether this sprite empties the console first.
    * @returns {void}
    */
   private emitTarget (
     modules: Modules,
     entry: Module,
     code: Generator,
-    root: string
+    root: string,
+    clean: boolean
   ) {
     const exports: Record<string, Bindings> = Object.create(null);
     const global = new Scope();
@@ -256,7 +264,7 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
       topLevel: true
     });
 
-    if (this.root.isStage) {
+    if (clean) {
       code.append(start, {
         opcode: 'data_deletealloflist',
         fields: {
