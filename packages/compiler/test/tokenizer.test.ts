@@ -72,6 +72,14 @@ test('splits a template string into text and expression tokens', () => {
   assert.equal(after.value, '+');
 });
 
+test('reads windows line endings in templates as plain line breaks', () => {
+  const source = '`a\n${x}b\\\n\n\rc` + 1';
+  const [token, , end] = new Tokenizer().tokenize(source.replaceAll('\n', '\r\n'));
+
+  assert.deepEqual(token.template.quasis, ['a\n', 'b\n\n\rc']);
+  assert.equal(end.line, 4);
+});
+
 test('reports unterminated template strings with locations', () => {
   assert.throws(
     () => new Tokenizer().tokenize('print(`a ${x'),

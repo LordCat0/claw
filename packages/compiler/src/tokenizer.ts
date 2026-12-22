@@ -181,14 +181,14 @@ export default class Tokenizer {
    * @returns the decoded text and the position of its last source character.
    */
   private readEscape (pos: number) {
-    const pattern = /\\(?:x([\da-fA-F]{2})|u([\da-fA-F]{4})|([^]))/y;
+    const pattern = /\\(?:x([\da-fA-F]{2})|u([\da-fA-F]{4})|\r?(\n)|([^]))/y;
     pattern.lastIndex = pos;
 
-    const [text, byte, unit, letter = ''] = pattern.exec(this.source) ?? ['\\'];
+    const [text, byte, unit, newline, letter = ''] = pattern.exec(this.source) ?? ['\\'];
     const code = byte ?? unit;
 
     return {
-      value: code ? String.fromCharCode(parseInt(code, 16)) : escapes[letter] ?? letter,
+      value: code ? String.fromCharCode(parseInt(code, 16)) : newline ?? escapes[letter] ?? letter,
       end: pos + text.length - 1
     };
   }
@@ -296,7 +296,8 @@ export default class Tokenizer {
         const escape = this.readEscape(end);
         value += escape.value;
         end = escape.end;
-      } else {
+      } else if (char !== '\r' || this.source[end + 1] !== '\n') {
+        // windows line endings count as one plain line break
         value += char;
       }
 
