@@ -1118,3 +1118,24 @@ test('list literals print just like list variables', async () => {
   `);
   assert.deepEqual(output, ['1,2,a', '<1,2>', '']);
 });
+
+test('items of a returned list can be written', async () => {
+  const output = await execute(`
+    struct P { x: number, y: number }
+    list xs = [1, 2, 3];
+    list ps: P[] = [{ x: 1, y: 2 }];
+    var calls = 0;
+    var n = 0;
+    function numbers() -> number[] { calls++; return xs; }
+    function points() -> P[] { calls++; return ps; }
+    function next() -> number { n++; return n; }
+    numbers()[0] = 7;
+    numbers()[next()] += 5;
+    print(numbers()[2]++);
+    points()[0].x = 9;
+    points()[0] = { x: ps[0].y, y: ps[0].x };
+    print(xs);
+    print(\`\${ps[0].x},\${ps[0].y},\${calls}\`);
+  `);
+  assert.deepEqual(output, ['3', '7,7,4', '2,9,5']);
+});

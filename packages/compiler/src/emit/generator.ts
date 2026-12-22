@@ -60,10 +60,15 @@ export default class Generator extends Blocks {
    * finds a name or object member, or binds an inline function.
    * @param node - name, member access, or function expression.
    * @param scope - scope to resolve the expression in.
+   * @param [calls=false] - whether an indexed list may come from a call that emits blocks.
    * @returns the matching binding, or undefined.
    * @throws {Error} when an object does not have the requested member.
    */
-  resolveBinding (node: Expression, scope: Scope): Binding | undefined {
+  resolveBinding (
+    node: Expression,
+    scope: Scope,
+    calls = false
+  ): Binding | undefined {
     if (node.type === NodeType.FunctionExpression) {
       return this.procedures.bind(node, scope);
     }
@@ -73,14 +78,14 @@ export default class Generator extends Blocks {
     }
 
     if (node.type === NodeType.IndexExpression) {
-      return this.lists.item(node, scope);
+      return this.lists.item(node, scope, false, calls);
     }
 
     if (node.type !== NodeType.MemberExpression) {
       return;
     }
 
-    const object = this.resolveBinding(node.object, scope);
+    const object = this.resolveBinding(node.object, scope, calls);
 
     if (object?.kind !== 'object') {
       return;
@@ -517,7 +522,7 @@ export default class Generator extends Blocks {
     scope: Scope,
     asValue: boolean
   ) {
-    const binding = this.resolveBinding(node, scope);
+    const binding = this.resolveBinding(node, scope, true);
     const delta = this.number(operator === '++' ? 1 : -1);
 
     if (binding?.kind === 'variable') {
@@ -602,7 +607,7 @@ export default class Generator extends Blocks {
    */
   private assign (node: Extract<Statement, { type: 'Assignment' }>, scope: Scope) {
     const { target, value, operator } = node;
-    const binding = this.resolveBinding(target, scope);
+    const binding = this.resolveBinding(target, scope, true);
 
     if (binding?.kind === 'object' && binding.struct) {
       if (binding.struct.constant || operator) {

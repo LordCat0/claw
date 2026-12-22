@@ -420,11 +420,12 @@ class ListOperations {
    * the index is only worked out once the binding gets used.
    * @param node - index expression that might point into a list.
    * @param scope - scope receiving the index evaluation.
-   * @param [compute=false] - whether the list itself may be a call that emits blocks.
+   * @param [reading=false] - whether the item only gets read, and just once.
+   * @param [calls=reading] - whether the list itself may be a call that emits blocks.
    * @returns the item binding, or undefined when the object is not a list.
    */
-  item (node: IndexExpression, scope: Scope, compute = false) {
-    const list = compute
+  item (node: IndexExpression, scope: Scope, reading = false, calls = reading) {
+    const list = calls
       ? this.resolve(node.object, scope)
       : this.named(node.object, scope);
 
@@ -434,14 +435,14 @@ class ListOperations {
 
     const code = this.code;
     // reading a plain item only asks for the index once, anything else may ask again
-    const reused = !compute || !!list.struct;
+    const reused = !reading || !!list.struct;
     let index: ScratchInput;
 
     const settle = () => {
       if (!index) {
         index = this.integer(code.value(node.index, scope), scope);
 
-        if (reused && !this.steady(index, compute ? undefined : list)) {
+        if (reused && !this.steady(index, reading ? undefined : list)) {
           index = code.capture(index, scope);
         }
       }
