@@ -1,6 +1,7 @@
 import type {
   Binding,
   Bindings,
+  ListBinding,
   VariableBinding
 } from '../types.ts';
 import type { Procedure } from './procedures.ts';
@@ -35,8 +36,10 @@ export default class Scope {
   inTry: boolean;
   loopState?: VariableBinding;
   breakState?: VariableBinding;
+  // a slot can hold a spare variable, a spare list, or both
   temporaries = {
     values: [] as VariableBinding[],
+    lists: [] as ListBinding[],
     next: 0
   };
 

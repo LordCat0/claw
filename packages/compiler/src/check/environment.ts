@@ -368,11 +368,19 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
     switch (syntax.kind) {
       case 'literal':
         return syntax;
-      case 'array':
+      case 'array': {
+        const element = this.resolveAnnotation(syntax.element, scope, module);
+
+        if (element !== 'any' && this.rules.element(element)) {
+          this.report(module, syntax, 'Lists cannot hold other lists.');
+        }
+
         return {
           kind: 'array',
-          element: this.resolveAnnotation(syntax.element, scope, module)
+          element
         };
+      }
+
       case 'union':
         return this.rules.union(
           syntax.members.map(member => this.resolveAnnotation(member, scope, module))

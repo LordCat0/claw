@@ -252,6 +252,7 @@ export class TypeSystem {
     const primitives: Record<string, boolean> = Object.create(null);
     const literals: Record<string, boolean> = Object.create(null);
     const members: ValueType[] = [];
+    const lists: ValueType[] = [];
 
     for (const type of flattened) {
       if (typeof type === 'string') {
@@ -273,11 +274,23 @@ export class TypeSystem {
         }
 
         literals[key] = true;
+      } else if (typeof type === 'object' && type.kind === 'array') {
+        lists.push(type);
+
+        continue;
       } else if (members.includes(type)) {
         continue;
       }
 
       members.push(type);
+    }
+
+    // a list or a list is still just a list, so pool what they can hold
+    if (lists.length) {
+      members.push(lists.length < 2 ? lists[0] : {
+        kind: 'array',
+        element: this.union(lists.map(list => this.element(list)))
+      });
     }
 
     if (members.length < 2) {

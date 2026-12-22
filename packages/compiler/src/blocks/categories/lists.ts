@@ -8,6 +8,7 @@ import { internals, listMethods } from './list-bindings.ts';
 import data from './data.ts';
 import {
   NodeType,
+  isList,
   type BlockOptions,
   type Expression,
   type FunctionBinding,
@@ -33,7 +34,7 @@ const defaults: Record<string, ScratchInput[]> = {
   join: [[1, [10, ',']]]
 };
 const createsList = ['slice', 'copy', 'concat', 'splice', 'remove', 'map', 'filter'];
-const returnsList = [...createsList, 'clear', 'fill', 'reverse', 'sort'];
+export const returnsList = [...createsList, 'clear', 'fill', 'reverse', 'sort'];
 // these compare or join whole items, which structs can't do
 const scalarOnly = ['sort', 'join', 'indexOf', 'lastIndexOf', 'includes'];
 // where each method's whole-item arguments start (fill only takes one, up front)
@@ -128,7 +129,9 @@ class ListOperations {
       throw new Error('Expected a list helper.');
     }
 
-    return this.code.procedures.invoke(binding, args, scope, asValue)[0];
+    const result = this.code.procedures.invoke(binding, args, scope, asValue);
+
+    return (result as ScratchInput[])[0];
   }
 
   /**
@@ -206,6 +209,21 @@ class ListOperations {
     target?: ListBinding
   ): ListBinding | null {
     if (
+      expression.type === NodeType.Identifier ||
+      expression.type === NodeType.MemberExpression
+    ) {
+      return this.named(expression, scope);
+    }
+
+    // a literal with no list of its own borrows a spare one
+    if (expression.type === NodeType.ArrayExpression) {
+      const list = this.code.spare(scope);
+      this.assign(list, expression, scope, true);
+
+      return list;
+    }
+
+    if (
       expression.type === NodeType.CallExpression &&
       expression.callee.type === NodeType.MemberExpression &&
       returnsList.includes(expression.callee.property)
@@ -227,7 +245,17 @@ class ListOperations {
       }
     }
 
-    return this.named(expression, scope);
+    // a claw function can hand back a list too
+    if (
+      expression.type === NodeType.CallExpression &&
+      this.code.procedures.whichList(expression, scope)
+    ) {
+      const result = this.code.calls.result(expression, scope, true, target);
+
+      return isList(result) ? result : null;
+    }
+
+    return null;
   }
 
   length (list: ListBinding) {
@@ -514,7 +542,7 @@ class ListOperations {
       );
     }
 
-    if (source !== target) {
+    if (source.field[1] !== target.field[1]) {
       this.copy(source, target, scope);
     }
   }
@@ -1272,8 +1300,9 @@ class ListOperations {
     }
 
     if (callback.args.length === 3) {
-      const { node, scope: parent } = callback.procedure;
-      callback = compiler.procedures.bind(node, parent, source);
+      callback = compiler.procedures.specialize(callback, scope, {
+        2: source
+      });
     }
 
     this.load();

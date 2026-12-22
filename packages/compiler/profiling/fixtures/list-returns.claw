@@ -1,0 +1,32 @@
+function* range(n: number) -> number[] {
+  list result = [];
+  var i = 0;
+  repeat (n) {
+    result.push(i);
+    i++;
+  }
+  return result;
+}
+
+function* evens(l: number[]) -> number[] {
+  return l.filter(function(value) {
+    return value % 2 == 0;
+  });
+}
+
+function* largest(l: number[]) -> number {
+  var best = l[0];
+  var i = 1;
+  repeat (l.length - 1) {
+    if (l[i] > best) {
+      best = l[i];
+    }
+    i++;
+  }
+  return best;
+}
+
+list picked = evens(range(3000));
+print(picked.length);
+print(largest(picked));
+print(range(5));

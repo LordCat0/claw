@@ -692,7 +692,11 @@ class TypeChecker extends TypeEnvironment {
       const start = firstItem[property as keyof typeof firstItem];
 
       for (let index = start; index < args.length; index++) {
-        this.requireAssignable(args[index], element, node.arguments[index], module);
+        if (args[index] !== 'any' && this.rules.element(args[index])) {
+          this.report(module, node.arguments[index], 'Lists cannot hold other lists.');
+        } else {
+          this.requireAssignable(args[index], element, node.arguments[index], module);
+        }
       }
     }
 
@@ -756,12 +760,18 @@ class TypeChecker extends TypeEnvironment {
         }
 
         if (property === 'map') {
+          const item =
+            typeof callback === 'object' && callback.kind === 'function'
+              ? callback.result()
+              : 'any';
+
+          if (item !== 'any' && this.rules.element(item)) {
+            this.report(module, node.arguments[0], 'Lists cannot hold other lists.');
+          }
+
           return {
             kind: 'array',
-            element:
-              typeof callback === 'object' && callback.kind === 'function'
-                ? callback.result()
-                : 'any'
+            element: item
           };
         }
 
@@ -804,7 +814,7 @@ class TypeChecker extends TypeEnvironment {
       const type = this.checkExpression(element, scope, module, struct);
 
       if (type !== 'any' && this.rules.element(type)) {
-        this.report(module, element, 'List items must be scalar values.');
+        this.report(module, element, 'Lists cannot hold other lists.');
       }
 
       return type;
@@ -1044,9 +1054,7 @@ class TypeChecker extends TypeEnvironment {
       }
 
       case NodeType.ArrayExpression:
-        this.report(module, node, 'Use the list keyword to declare a list.');
-
-        return 'any';
+        return this.listItems(node, scope, module);
 
       case NodeType.TemplateLiteral:
         for (const expression of node.expressions) {
@@ -1082,6 +1090,17 @@ class TypeChecker extends TypeEnvironment {
         const truth = this.literalTruth(node.test);
 
         if (truth === undefined) {
+          const list = [consequent, alternate].some(side =>
+            this.rules.members(side).some(
+              member => typeof member === 'object' && member.kind === 'array'
+            )
+          );
+
+          // lists get picked while compiling, so a runtime choice can't work
+          if (list) {
+            this.report(module, node, 'Use an if statement to choose between lists.');
+          }
+
           const type = structType(consequent) || structType(alternate);
 
           if (type) {

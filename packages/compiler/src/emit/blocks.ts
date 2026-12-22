@@ -245,7 +245,7 @@ export default class Blocks {
     if (!pool.values[index]) {
       const variable = this.variable('$t', scope);
       this.temporaries[variable.storage[1]] = true;
-      pool.values.push(variable);
+      pool.values[index] = variable;
     }
 
     return pool.values[index];

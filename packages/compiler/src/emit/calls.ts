@@ -1,9 +1,11 @@
 import {
   NodeType,
+  isList,
   type CallArguments,
   type CallExpression,
   type Expression,
   type FunctionBinding,
+  type ListBinding,
   type ScratchInput
 } from '../types.ts';
 import Scope, { Script } from './scope.ts';
@@ -25,19 +27,43 @@ export default class Calls {
    * @throws {Error} when the callee or its result use is invalid.
    */
   emit (node: CallExpression, scope: Scope, asValue: boolean): ScratchInput[] {
-    return this.code.debug.at(node, () => this.call(node, scope, asValue));
+    const result = this.result(node, scope, asValue);
+
+    if (!isList(result)) {
+      return result;
+    }
+
+    return [this.code.listValue(result, scope)];
+  }
+
+  /**
+   * emits a call and gives back its list when it returns one.
+   * @param node - function or list method call.
+   * @param scope - scope used for bindings and emitted blocks.
+   * @param [asValue=true] - whether the result is needed.
+   * @param [target] - list a returned list should be built in.
+   * @returns the returned list, or result inputs.
+   */
+  result (
+    node: CallExpression,
+    scope: Scope,
+    asValue = true,
+    target?: ListBinding
+  ): ScratchInput[] | ListBinding {
+    return this.code.debug.at(node, () => this.call(node, scope, asValue, target));
   }
 
   private call (
     node: CallExpression,
     scope: Scope,
-    asValue: boolean
-  ): ScratchInput[] {
+    asValue: boolean,
+    target?: ListBinding
+  ): ScratchInput[] | ListBinding {
     const { callee, arguments: args } = node;
     const binding = this.code.resolveBinding(callee, scope);
 
     if (binding?.kind === 'function') {
-      return this.invoke(binding, args, scope, asValue);
+      return this.invoke(binding, args, scope, asValue, target);
     }
 
     if (callee.type === NodeType.MemberExpression) {
@@ -52,11 +78,7 @@ export default class Calls {
           asValue
         );
 
-        if (Array.isArray(result)) {
-          return result;
-        }
-
-        throw new Error('Use a list declaration to store a list result.');
+        return result;
       }
 
       if (this.code.types.facts(callee).text) {
@@ -73,15 +95,17 @@ export default class Calls {
    * @param expressions - unevaluated call arguments.
    * @param scope - scope receiving the call blocks.
    * @param asValue - whether the result is needed.
-   * @returns result inputs, or the last command block id in an array.
+   * @param [target] - list a returned list should be built in.
+   * @returns result inputs, the returned list, or the last command block id in an array.
    * @throws {Error} when the arguments, event placement, or result use is invalid.
    */
   private invoke (
     fn: FunctionBinding,
     expressions: Expression[],
     scope: Scope,
-    asValue: boolean
-  ): ScratchInput[] {
+    asValue: boolean,
+    target?: ListBinding
+  ): ScratchInput[] | ListBinding {
     const code = this.code;
 
     if (fn.blockType === 'hat' && (scope.procedure || scope.inTry)) {
@@ -114,7 +138,9 @@ export default class Calls {
     const args = this.arguments(fn, expressions, scope);
 
     if (fn.procedure) {
-      return code.procedures.invoke(fn, args.inputs, scope, asValue);
+      const variant = code.procedures.specialize(fn, scope, args.lists, target);
+
+      return code.procedures.invoke(variant, args.inputs, scope, asValue);
     }
 
     if (asValue && fn.blockType !== 'reporter') {
@@ -138,6 +164,7 @@ export default class Calls {
       code.insertBlock(block);
       // hats can read these inputs later, so keep their temporaries out of the pool.
       scope.temporaries.values.splice(0, scope.temporaries.next);
+      scope.temporaries.lists.splice(0, scope.temporaries.next);
       scope.temporaries.next = 0;
 
       return [scope.lastBlock];
@@ -181,9 +208,10 @@ export default class Calls {
     const args: CallArguments = {
       inputs: [],
       fields: [],
-      bodies: []
+      bodies: [],
+      lists: {}
     };
-    const { inputs, fields, bodies } = args;
+    const { inputs, fields, bodies, lists } = args;
     let offset = 0;
 
     for (const [i, kind] of fn.args.entries()) {
@@ -214,9 +242,22 @@ export default class Calls {
         }
 
         const next = scope.createChild();
-        const values = fn.structParams?.[i]
-          ? code.values(node, next)
-          : [code.value(node, next)];
+        let values: ScratchInput[];
+
+        if (fn.structParams?.[i]) {
+          values = code.values(node, next);
+        } else if (fn.procedure) {
+          const operand = code.operand(node, next);
+
+          if (isList(operand)) {
+            lists[i] = operand;
+            values = [];
+          } else {
+            values = [operand];
+          }
+        } else {
+          values = [code.value(node, next)];
+        }
 
         if (next.firstBlock) {
           inputs.forEach((input, index) => {

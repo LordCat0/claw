@@ -778,3 +778,153 @@ test('debug builds fault on list edits that scratch would ignore', async () => {
     print(\`\${xs.join()} \${ps[0].x}\`);
   `, true), ['1 8']);
 });
+
+test('functions hand lists back without mixing them up', async () => {
+  const output = await execute(`
+    function mk(n: number) -> number[] {
+      list r = [];
+      r.push(n);
+      return r;
+    }
+    function both(a: number[], b: number[]) -> number {
+      return a[0] * 10 + b[0];
+    }
+    print(both(mk(1), mk(2)));
+    list x = mk(5);
+    list y = mk(6);
+    print(x[0] * 10 + y[0]);
+    print(mk(7).concat(mk(8)));
+    print(mk(9));
+    print(mk(10).length);
+
+    function* upTo(n: number) -> number[] {
+      if (n == 0) { return []; }
+      list r = upTo(n - 1);
+      r.push(n);
+      return r;
+    }
+    print(upTo(4));
+
+    function* safe(n: number) -> number[] {
+      list r = [n];
+      try {
+        if (n > 1) { throw "big"; }
+        return r;
+      } catch (e) {
+        r.push(0);
+      }
+      return r;
+    }
+    print(safe(1));
+    print(safe(5));
+  `);
+
+  assert.deepEqual(output, [
+    '12', '56', '7,8', '9', '1', '1,2,3,4', '1', '5,0'
+  ]);
+});
+
+test('returned params are the same list and reassigning reads first', async () => {
+  const output = await execute(`
+    list a = [1, 2];
+    function pick(l) { return l; }
+    function wrap(l) { return pick(l); }
+    function all() { return a; }
+    pick(a).push(3);
+    wrap(a).push(4);
+    all().push(5);
+    print(a);
+
+    function* twice(l: number[]) -> number[] {
+      list r = [];
+      for (var v of l) { r.push(v * 2); }
+      return r;
+    }
+    a = twice(a);
+    print(a);
+    a = twice(twice(a));
+    print(a);
+
+    function same(l, yes) { if (yes) { return l; } return l.slice(0); }
+    same(a, true).push(0);
+    print(a.length);
+  `);
+
+  assert.deepEqual(output, [
+    '1,2,3,4,5', '2,4,6,8,10', '8,16,24,32,40', '5'
+  ]);
+});
+
+test('list functions work with for...of, literals and callbacks', async () => {
+  const output = await execute(`
+    list a = [1, 2, 3, 4];
+    function range(n) {
+      list r = [];
+      var i = 0;
+      repeat (n) { r.push(i); i++; }
+      return r;
+    }
+    function pair(a, b) { return [a, b]; }
+    function total(l) {
+      var sum = 0;
+      for (var v of l) { sum += v; }
+      return sum;
+    }
+    function* big(l: number[], least: number) -> number[] {
+      return l.filter(v -> v >= least);
+    }
+    print(total(a));
+    print(total(range(5)));
+    print(total([1, 2, 3]));
+    print(total(pair(4, 5)));
+    for (var v of range(2)) {
+      for (var w of range(2)) { print(v * 10 + w); }
+    }
+    list m = big(a, 2).map(v -> v * 2);
+    print(m);
+    print(big(big(a, 2), 3));
+    for (var v of [7, 8]) { print(v); }
+    print([3, 1, 2].sort().concat(m));
+
+    var count = 0;
+    repeat (3) {
+      list s = range(3);
+      s.push(1);
+      count += s.length;
+      for (var v of range(3)) { count += v; }
+    }
+    print(count);
+  `);
+
+  assert.deepEqual(output, [
+    '10', '10', '6', '9', '0', '1', '10', '11', '4,6,8', '3,4',
+    '7', '8', '1,2,3,4,6,8', '21'
+  ]);
+});
+
+test('functions can hand back lists of structs', async () => {
+  const output = await execute(`
+    struct Bullet { x: number, speed: number }
+
+    function* make(count: number) -> Bullet[] {
+      list made: Bullet[] = [];
+      for (var i = 0; i < count; i++) {
+        made.push({ x: i, speed: i * 2 });
+      }
+      return made;
+    }
+    function* fast(bullets: Bullet[]) -> Bullet[] {
+      return bullets.filter(bullet -> bullet.speed > 2);
+    }
+
+    list all: Bullet[] = make(4);
+    list quick: Bullet[] = fast(all);
+    print(all.length);
+    print(quick[0].x);
+    print(fast(make(6)).length);
+    all = fast(all);
+    print(all.length);
+  `);
+
+  assert.deepEqual(output, ['4', '2', '4', '2']);
+});

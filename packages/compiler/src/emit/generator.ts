@@ -8,11 +8,13 @@ import {
 } from '../check/values.ts';
 import {
   NodeType,
+  isList,
   type Adapter,
   type Binding,
   type Bindings,
   type ConditionalExpression,
   type Expression,
+  type ListBinding,
   type ObjectBinding,
   type ScratchInput,
   type Statement,
@@ -35,7 +37,7 @@ export default class Generator extends Blocks {
   readonly debug: Debug;
   readonly lists = new ListOperations(this);
   readonly procedures = new Procedures(this);
-  private calls = new Calls(this);
+  readonly calls = new Calls(this);
   private flow = new Flow(this);
   readonly operators = new Operators(this);
   readonly strings = new Strings(this);
@@ -242,6 +244,51 @@ export default class Generator extends Blocks {
   }
 
   /**
+   * emits an expression that might be a list, like a function argument.
+   * @param node - list or scalar expression.
+   * @param scope - scope receiving evaluation blocks.
+   * @returns the list binding, or the scalar value input.
+   */
+  operand (node: Expression, scope: Scope): ListBinding | ScratchInput {
+    if (node.type === NodeType.CallExpression) {
+      const result = this.calls.result(node, scope);
+
+      return isList(result) ? result : result[0];
+    }
+
+    return this.lists.resolve(node, scope) ?? this.value(node, scope);
+  }
+
+  /**
+   * lends out a spare list, which goes back in the pool when the statement ends.
+   * @param scope - scope owning the temporary pool.
+   * @param [type] - struct held by each item, if any.
+   * @returns the next spare list.
+   */
+  spare (scope: Scope, type?: StructType) {
+    const pool = scope.temporaries;
+    const index = pool.next++;
+
+    // a spare for the wrong kind of item is no use, so swap it out
+    if (!pool.lists[index] || pool.lists[index].struct?.type !== type) {
+      pool.lists[index] = this.lists.create('$list', false, type);
+    }
+
+    return pool.lists[index];
+  }
+
+  /**
+   * turns a list into text when it shows up where a plain value goes.
+   * @param list - list being used as a value.
+   * @param scope - scope receiving the join helper call.
+   * @returns the joined text input.
+   */
+  listValue (list: ListBinding, scope: Scope) {
+    // same as list.join(), just like javascript does it
+    return (this.lists.call(list, 'join', [], scope, true) as ScratchInput[])[0];
+  }
+
+  /**
    * emits a scalar expression and appends any blocks needed to evaluate it.
    * @param node - scalar expression to emit.
    * @param scope - scope receiving evaluation blocks.
@@ -306,6 +353,10 @@ export default class Generator extends Blocks {
 
         if (binding?.kind === 'variable') {
           return this.read(binding);
+        }
+
+        if (binding?.kind === 'list') {
+          return this.listValue(binding, scope);
         }
 
         if (node.type === NodeType.MemberExpression) {
@@ -612,7 +663,15 @@ export default class Generator extends Blocks {
     const type = facts.struct ?? this.lists.itemType(node.annotation, scope);
 
     if (list) {
-      const binding = this.lists.create(name, constant, facts.itemStruct);
+      const { procedure } = scope;
+
+      // the returned local is the caller's list in disguise, so nothing gets copied later
+      const binding = procedure?.local === node
+        ? {
+            ...procedure.list,
+            constant
+          }
+        : this.lists.create(name, constant, facts.itemStruct);
       this.lists.assign(binding, init, scope, true);
       scope.define(name, binding);
 
@@ -740,10 +799,7 @@ export default class Generator extends Blocks {
         break;
 
       case NodeType.ReturnStatement:
-        this.procedures.returnValues(
-          node.value ? this.values(node.value, scope) : [],
-          scope
-        );
+        this.procedures.returnStatement(node, scope);
         break;
 
       case NodeType.ThrowStatement:

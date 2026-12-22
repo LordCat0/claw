@@ -520,6 +520,8 @@ export interface CallArguments {
   inputs: ScratchInput[];
   fields: ScratchBlock['fields'][string][];
   bodies: string[];
+  // lists passed to a claw function, by parameter index
+  lists?: ListArguments;
 }
 
 export interface FunctionBinding {
@@ -535,7 +537,11 @@ export interface FunctionBinding {
     id: symbol;
     node: FunctionDeclaration | FunctionExpression;
     scope: Scope;
-    list?: ListBinding;
+    lists?: ListArguments;
+    // copies of this function made for different lists
+    variants?: Record<string, FunctionBinding>;
+    // the list a call hands back, or true when the caller picks which list gets filled
+    handsBack?: ListBinding | boolean;
     // overrides the star on the function, if set
     warp?: boolean;
     // separate cache slot for an arrow called from warp code
@@ -576,6 +582,16 @@ export interface ListBinding {
     type: StructType;
     fields: ListBinding[];
   };
+}
+
+export type ListArguments = Record<number, ListBinding>;
+
+export function isList (value: unknown): value is ListBinding {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    (value as Binding).kind === 'list'
+  );
 }
 
 export type Binding =

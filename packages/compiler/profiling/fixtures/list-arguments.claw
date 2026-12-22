@@ -1,0 +1,33 @@
+list xs = [];
+list ys = [];
+
+function* fill(l: number[], n: number) {
+  repeat (n) {
+    l.push(l.length);
+  }
+}
+
+function* scale(l: number[], k: number) {
+  var i = 0;
+  repeat (l.length) {
+    l[i] = l[i] * k;
+    i++;
+  }
+}
+
+function* total(l: number[]) -> number {
+  var sum = 0;
+  var i = 0;
+  repeat (l.length) {
+    sum += l[i];
+    i++;
+  }
+  return sum;
+}
+
+fill(xs, 2000);
+fill(ys, 1000);
+scale(xs, 2);
+scale(ys, 3);
+print(total(xs));
+print(total(ys));
