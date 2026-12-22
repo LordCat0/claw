@@ -250,7 +250,7 @@ export default class Folder {
 
         case NodeType.ImportStatement:
           for (const name of statement.names) {
-            names.declare(name);
+            names.declare(name).procedure = true;
           }
       }
     }
@@ -997,7 +997,7 @@ export default class Folder {
     const entry = names.find(root.name);
 
     if (entry) {
-      const procedure = !path.length && entry.procedure && !entry.pending;
+      const procedure = entry.procedure && !entry.pending;
 
       return () => procedure;
     }
@@ -1019,7 +1019,7 @@ export default class Folder {
 
     const { args } = binding;
 
-    return (i: number) => typeof args[i] === 'number';
+    return (i: number) => args[i] !== 'list' && args[i] !== 'body';
   }
 
   /**
