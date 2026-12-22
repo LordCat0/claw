@@ -19,6 +19,7 @@ import {
 import {
   READ_ONLY_TEXT,
   isEnum,
+  isNumber,
   isText,
   structType,
   textMembers,
@@ -145,7 +146,7 @@ class TypeChecker extends TypeEnvironment {
         } else {
           result =
             expected ||
-            this.rules.union(values.map(value => this.rules.widen(value)));
+            this.rules.union(values);
         }
       }
 
@@ -232,6 +233,45 @@ class TypeChecker extends TypeEnvironment {
         Boolean(value) && value !== '0' && String(value).toLowerCase() !== 'false'
       );
     }
+  }
+
+  /**
+   * widens plain literals, but keeps enums and types that came from a declaration.
+   * @param node - expression that made the value.
+   * @param type - checked type of the value.
+   * @returns the type to remember for the value.
+   */
+  private storedType (node: Expression, type: ValueType) {
+    const { enumType } = this.facts(node);
+
+    if (enumType) {
+      return enumType;
+    }
+
+    let root = node;
+
+    while ('object' in root || 'callee' in root) {
+      root = 'object' in root ? root.object : root.callee;
+    }
+
+    return root.type === NodeType.Identifier ? type : this.rules.widen(type);
+  }
+
+  /**
+   * picks the type of a variable without its own annotation.
+   * @param node - expression that made the value.
+   * @param type - checked type of the value.
+   * @param constant - whether the variable can never change.
+   * @returns the type to give the variable.
+   */
+  private variableType (node: Expression, type: ValueType, constant: boolean) {
+    const stored = this.storedType(node, type);
+    const counts = this.rules.members(this.rules.element(stored) || stored).some(
+      member => typeof member === 'object' && isNumber(member)
+    );
+
+    // people love counting with numbers, so let those grow past their first value
+    return counts && !constant ? this.rules.widen(stored) : stored;
   }
 
   /**
@@ -359,7 +399,8 @@ class TypeChecker extends TypeEnvironment {
           );
         }
 
-        const type = expected || this.rules.widen(actual);
+        const type =
+          expected || (init ? this.variableType(init, actual, node.constant) : actual);
 
         if (node.list) {
           this.listStruct(node, type, module);
@@ -476,7 +517,9 @@ class TypeChecker extends TypeEnvironment {
         }
 
         if (reachable) {
-          returns?.values.push(value);
+          returns?.values.push(
+            node.value ? this.storedType(node.value, value) : value
+          );
         }
 
         return Completion.Return;
@@ -606,7 +649,10 @@ class TypeChecker extends TypeEnvironment {
         }
 
         const names = node.index ? [node.name, node.index] : [node.name];
-        const types = [this.rules.widen(element || 'any'), 'number' as ValueType];
+        const types = [
+          this.variableType(node.list, element || 'any', node.constant),
+          'number' as ValueType
+        ];
 
         names.forEach((name, i) => {
           this.defineValue(
@@ -1195,6 +1241,9 @@ class TypeChecker extends TypeEnvironment {
             }
 
             this.facts(node).enumMember = literal;
+            this.facts(node).enumType = this.rules.literals(
+              Object.values(enumeration.members)
+            );
 
             return {
               kind: 'literal',

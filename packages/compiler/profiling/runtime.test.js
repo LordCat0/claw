@@ -1010,3 +1010,38 @@ test('catch runs when a called function throws', async () => {
     `), /can finish without returning a value/);
   }
 });
+
+test('enum values keep their type in variables, loops and returns', async () => {
+  const output = await execute(`
+    enum Dir { Up = "up", Down = "down" }
+    enum Level { Low, High }
+    function go(dir: Dir) { print(dir); }
+    function flip(dir: Dir) {
+      if (dir == Dir.Up) { return Dir.Down; }
+      var other = dir;
+      other = Dir.Up;
+      return other;
+    }
+    var dir = Dir.Up;
+    dir = Dir.Down;
+    go(dir);
+    go(flip(dir));
+    list all: Dir[] = [Dir.Up, Dir.Down];
+    for (const var each of all) { go(each); }
+    var level = Level.Low;
+    level++;
+    level += 5;
+    print(level);
+    var text = "a";
+    text = "b";
+    print(text);
+  `);
+
+  assert.deepEqual(output, ['down', 'up', 'up', 'down', '6', 'b']);
+
+  await assert.rejects(execute(`
+    enum Dir { Up = "up", Down = "down" }
+    var dir = Dir.Up;
+    dir = "left";
+  `), /Type '"left"' is not assignable/);
+});

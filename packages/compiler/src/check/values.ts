@@ -327,6 +327,13 @@ export class TypeSystem {
     };
   }
 
+  literals (values: LiteralValue[]) {
+    return this.union(values.map(value => ({
+      kind: 'literal',
+      value
+    })));
+  }
+
   /**
    * replaces literal types with their primitive types, including inside arrays.
    * @param type - type whose literal members should be widened.

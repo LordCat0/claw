@@ -93,6 +93,7 @@ interface TypeFacts {
   struct?: StructType;
   itemStruct?: StructType;
   enumMember?: Literal;
+  enumType?: ValueType;
   procedure?: FunctionType;
   // reads a letter, length or method from a string
   text?: boolean;
@@ -587,12 +588,7 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
       }
 
       if (statement.type === NodeType.EnumDeclaration) {
-        const type = this.rules.union(
-          statement.members.map(({ value }) => ({
-            kind: 'literal',
-            value
-          }))
-        );
+        const type = this.rules.literals(statement.members.map(({ value }) => value));
         scope.aliases[name] = Object.assign(() => type, {
           isEnum: true
         });
