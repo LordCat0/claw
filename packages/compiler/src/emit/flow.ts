@@ -296,7 +296,8 @@ export default class Flow {
       code.write(state, code.number(0), body);
     }
 
-    const item = code.lists.slot(list, () => code.read(counter), node.constant);
+    const constant = node.constant || list.frozen;
+    const item = code.lists.slot(list, () => code.read(counter), constant);
 
     if (item.kind === 'object') {
       // a struct stays in its list, so the loop reads and writes it right there

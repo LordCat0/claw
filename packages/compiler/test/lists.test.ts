@@ -432,3 +432,35 @@ test('typed functions with different return paths still hand back a list', { ski
 
   assert.deepEqual(output, ['2', '2', '2']);
 });
+
+test('const lists cannot be changed, not even through a function', async () => {
+  for (const change of [
+    'xs[0] = 9;',
+    'xs[0]++;',
+    'xs.push(9);',
+    'xs.sort();',
+    'xs.length = 0;',
+    'xs = [1];',
+    'ps[0].x = 1;',
+    'for (var p of ps) { p.x = 1; }',
+    'function add(items: number[]) { items.push(1); } add(xs);'
+  ]) {
+    await assert.rejects(build(`
+      struct P { x: number }
+      const list xs = [1, 2];
+      const list ps: P[] = [{ x: 1 }];
+      ${change}
+    `), /cannot be (set|changed|reassigned)/, change);
+  }
+
+  await build(`
+    function* make() -> number[] {
+      list made = [];
+      made.push(1);
+      return made;
+    }
+    const list xs = make();
+    print(xs.map(x -> x + 1).indexOf(2));
+    make().push(2);
+  `);
+});

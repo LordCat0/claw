@@ -21,7 +21,7 @@ import {
   type VarDeclaration,
   type VariableBinding
 } from '../types.ts';
-import ListOperations from '../blocks/categories/lists.ts';
+import ListOperations, { CONST_LIST } from '../blocks/categories/lists.ts';
 import Blocks from './blocks.ts';
 import Calls from './calls.ts';
 import Debug from './debug.ts';
@@ -477,6 +477,10 @@ export default class Generator extends Blocks {
       throw new Error('Only the length property of a list can be assigned.');
     }
 
+    if (writing && list.frozen) {
+      throw new Error(CONST_LIST);
+    }
+
     const target = this.lists.size(list, scope);
 
     if (node.property === 'contents') {
@@ -692,12 +696,13 @@ export default class Generator extends Blocks {
       const { procedure } = scope;
 
       // the returned local is the caller's list in disguise, so nothing gets copied later
-      const binding = procedure?.local === node
-        ? {
-            ...procedure.list,
-            constant
-          }
-        : this.lists.create(name, constant, facts.itemStruct);
+      const binding: ListBinding = {
+        ...(procedure?.local === node
+          ? procedure.list
+          : this.lists.create(name, constant, facts.itemStruct)),
+        constant,
+        frozen: constant
+      };
       this.lists.assign(binding, init, scope, true);
       scope.define(name, binding);
 

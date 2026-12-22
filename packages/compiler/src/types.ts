@@ -579,6 +579,8 @@ export interface ListBinding {
   kind: 'list';
   field: [string, string];
   constant: boolean;
+  // const lists can't change their items either, unlike list params
+  frozen?: boolean;
   // lists of structs keep one scratch list per field, so field is just the first one
   struct?: {
     type: StructType;

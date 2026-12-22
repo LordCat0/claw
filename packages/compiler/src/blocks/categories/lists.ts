@@ -35,6 +35,20 @@ const defaults: Record<string, ScratchInput[]> = {
 };
 const createsList = ['slice', 'copy', 'concat', 'splice', 'remove', 'map', 'filter'];
 export const returnsList = [...createsList, 'clear', 'fill', 'reverse', 'sort'];
+const changesList = [
+  'push',
+  'unshift',
+  'insert',
+  'splice',
+  'remove',
+  'pop',
+  'shift',
+  'clear',
+  'fill',
+  'reverse',
+  'sort'
+];
+export const CONST_LIST = 'A const list cannot be changed.';
 // these compare or join whole items, which structs can't do
 const scalarOnly = ['sort', 'join', 'indexOf', 'lastIndexOf', 'includes'];
 // where each method's whole-item arguments start (fill only takes one, up front)
@@ -437,7 +451,7 @@ class ListOperations {
     return this.slot(
       list,
       () => this.offset(settle(), 1),
-      false,
+      list.frozen,
       target => {
         index = code.capture(settle(), target);
       },
@@ -570,6 +584,10 @@ class ListOperations {
   ): ScratchInput[] | ListBinding {
     if (!Object.hasOwn(listMethods, name)) {
       throw new Error(`Unknown list method "${name}".`);
+    }
+
+    if (list.frozen && changesList.includes(name)) {
+      throw new Error(CONST_LIST);
     }
 
     if (list.struct && scalarOnly.includes(name)) {
