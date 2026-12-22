@@ -1055,3 +1055,16 @@ test('copying a struct item keeps its fields together when the index reads the l
   `);
   assert.deepEqual(output, ['3,4']);
 });
+
+test('adding one struct to a list reads every field before the list changes', async () => {
+  const output = await execute(`
+    struct P { x: number, y: number }
+    list ps: P[] = [];
+    ps.push({ x: 5, y: ps.length });
+    ps.push({ x: 6, y: ps.length });
+    ps.push(ps[ps.length - 1]);
+    ps.unshift({ x: ps[0].y, y: ps[0].x });
+    for (var p of ps) { print(\`\${p.x},\${p.y}\`); }
+  `);
+  assert.deepEqual(output, ['0,5', '5,0', '6,1', '6,1']);
+});

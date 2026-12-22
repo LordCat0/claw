@@ -539,9 +539,10 @@ export default class Generator extends Blocks {
    * checks whether an input reads any of the given variables or lists.
    * @param input - input to inspect.
    * @param ids - ids of the variables or lists that are about to change.
+   * @param resizing - whether the lists are about to change length too.
    * @returns whether the input depends on one of them.
    */
-  private reads (input: ScratchInput, ids: string[]): boolean {
+  private reads (input: ScratchInput, ids: string[], resizing: boolean): boolean {
     const id = input[1];
 
     if (Array.isArray(id)) {
@@ -556,13 +557,13 @@ export default class Generator extends Blocks {
 
     // swapping an item never changes how long its list is
     const source =
-      block.opcode === 'data_lengthoflist'
+      block.opcode === 'data_lengthoflist' && !resizing
         ? undefined
         : block.fields.VARIABLE ?? block.fields.LIST;
 
     return (
       ids.includes(String(source?.[1])) ||
-      Object.values(block.inputs).some(child => this.reads(child, ids))
+      Object.values(block.inputs).some(child => this.reads(child, ids, resizing))
     );
   }
 
@@ -571,11 +572,12 @@ export default class Generator extends Blocks {
    * @param values - struct inputs, one per field.
    * @param ids - ids of the variables or lists each field gets written to.
    * @param scope - scope receiving any temporaries.
+   * @param [resizing=false] - whether the fields get added to lists.
    * @returns inputs that are safe to write one at a time.
    */
-  untangle (values: ScratchInput[], ids: string[], scope: Scope) {
+  untangle (values: ScratchInput[], ids: string[], scope: Scope, resizing = false) {
     return values.map((input, i) =>
-      this.reads(input, ids.slice(0, i)) ? this.capture(input, scope) : input
+      this.reads(input, ids.slice(0, i), resizing) ? this.capture(input, scope) : input
     );
   }
 

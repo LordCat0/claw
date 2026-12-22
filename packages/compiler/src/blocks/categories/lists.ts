@@ -636,6 +636,12 @@ class ListOperations {
       index => (name === 'fill' ? index === 0 : index >= firstItem[name])
     );
 
+    // each field lands in its own list, so save any that peek at an earlier one
+    if (mutates && rows.length === 1) {
+      const ids = this.columns(list).map(column => column.field[1]);
+      rows[0] = compiler.untangle(rows[0], ids, scope, true);
+    }
+
     for (const index of positions[name] ?? []) {
       if (rows[index]) {
         rows[index] = [this.integer(rows[index][0], scope)];
