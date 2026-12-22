@@ -45,6 +45,12 @@ for (const operator of [
   punctuation[operator] = TokenType.OPERATOR;
 }
 
+const escapes: Record<string, string> = {
+  n: '\n',
+  r: '\r',
+  t: '\t'
+};
+
 export default class Tokenizer {
   tokens: Token[] = [];
   source = '';
@@ -169,6 +175,24 @@ export default class Tokenizer {
     return pattern.exec(this.source)[0];
   }
 
+  /**
+   * decodes the escape that starts at a backslash.
+   * @param pos - position of the backslash.
+   * @returns the decoded text and the position of its last source character.
+   */
+  private readEscape (pos: number) {
+    const pattern = /\\(?:x([\da-fA-F]{2})|u([\da-fA-F]{4})|([^]))/y;
+    pattern.lastIndex = pos;
+
+    const [text, byte, unit, letter = ''] = pattern.exec(this.source) ?? ['\\'];
+    const code = byte ?? unit;
+
+    return {
+      value: code ? String.fromCharCode(parseInt(code, 16)) : escapes[letter] ?? letter,
+      end: pos + text.length - 1
+    };
+  }
+
   readNumber () {
     const text = this.match(/(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/y);
     this.push(TokenType.NUMBER, Number(text));
@@ -211,8 +235,9 @@ export default class Tokenizer {
       }
 
       if (char === '\\') {
-        const escape = this.source[++end];
-        value += escape === 'n' ? '\n' : escape === 't' ? '\t' : escape;
+        const escape = this.readEscape(end);
+        value += escape.value;
+        end = escape.end;
       } else {
         value += char;
       }
@@ -268,8 +293,9 @@ export default class Tokenizer {
       }
 
       if (char === '\\') {
-        const escape = this.source[++end];
-        value += escape === 'n' ? '\n' : escape === 't' ? '\t' : escape ?? '';
+        const escape = this.readEscape(end);
+        value += escape.value;
+        end = escape.end;
       } else {
         value += char;
       }

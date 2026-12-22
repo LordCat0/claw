@@ -30,6 +30,16 @@ test('decodes escapes in a string and tracks the following operator', () => {
   assert.equal(operator.col, source.indexOf('+') + 1);
 });
 
+test('decodes carriage returns and character codes in strings and templates', () => {
+  const body = String.raw`\r\x41\u0042\u00e9|\xg1\u12\q\\u0041`;
+  const [text, template] = new Tokenizer().tokenize(`"${body}" \`${body}\``);
+  const decoded = '\rAB\u00e9|xg1u12q\\u0041';
+
+  assert.equal(text.value, decoded);
+  assert.deepEqual(template.template.quasis, [decoded]);
+  assert.throws(() => new Tokenizer().tokenize('"a\\'), /Unterminated string at line 1/);
+});
+
 test('reports unterminated strings and block comments with locations', () => {
   assert.throws(
     () => new Tokenizer().tokenize('var ready;\n  "bad\n'),
