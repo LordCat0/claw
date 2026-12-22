@@ -1240,3 +1240,16 @@ test('arrows can run blocks that return nothing', async () => {
   assert.deepEqual(output, ['1', '2', 'x']);
   await assert.rejects(execute('var x = print(1);'), /does not return a value/);
 });
+
+test('functions can broadcast a name they are given', async () => {
+  const output = await execute(`
+    project.whenBroadcastReceived("hi", function() { print("got"); });
+    project.whenBroadcastReceived("yo", function() { print("waited"); });
+    function send(m) { project.broadcast(m); }
+    function sendAndWait(m) { project.broadcastAndWait(m); }
+    send("hi");
+    sendAndWait("yo");
+  `);
+
+  assert.deepEqual(output, ['got', 'waited']);
+});

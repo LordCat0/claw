@@ -9,6 +9,7 @@ type Blocks = Sprite['blocks'];
 export default class Optimizer {
   private blocks: Blocks;
   private lists: Sprite['lists'];
+  private broadcast: (name: string) => [string, string];
   private calls: Record<string, ScratchBlock[]> = Object.create(null);
   private definitions: Blocks = Object.create(null);
 
@@ -17,10 +18,15 @@ export default class Optimizer {
    * @param sprite - sprite to optimize.
    * @param sprite.blocks - generated blocks to rewrite.
    * @param sprite.lists - list contents that can be preloaded.
+   * @param broadcast - finds or adds a broadcast by name.
    */
-  constructor ({ blocks, lists }: Sprite) {
+  constructor (
+    { blocks, lists }: Sprite,
+    broadcast: (name: string) => [string, string]
+  ) {
     this.blocks = blocks;
     this.lists = lists;
+    this.broadcast = broadcast;
 
     for (const block of Object.values(blocks)) {
       if (block.opcode === 'procedures_prototype') {
@@ -249,6 +255,13 @@ export default class Optimizer {
 
         for (const [name, input] of Object.entries(parent.inputs)) {
           if (input[1] !== use) {
+            continue;
+          }
+
+          // broadcasts go by id, so plain text won't do
+          if (name === 'BROADCAST_INPUT') {
+            const text = String(value[1][1]);
+            parent.inputs[name] = [1, [11, ...this.broadcast(text)]];
             continue;
           }
 

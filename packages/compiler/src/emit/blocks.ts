@@ -165,6 +165,20 @@ export default class Blocks {
     return id;
   }
 
+  /**
+   * finds a broadcast by name, adding it to the project the first time.
+   * @param name - broadcast name.
+   * @returns the broadcast's field, which is its name and id.
+   */
+  broadcast (name: string): [string, string] {
+    const { broadcasts } = this.stage;
+    const id =
+      Object.keys(broadcasts).find(id => broadcasts[id] === name) ?? this.id();
+    broadcasts[id] = name;
+
+    return [name, id];
+  }
+
   number (value: number): ScratchInput {
     return [1, [4, value]];
   }

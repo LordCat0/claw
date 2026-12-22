@@ -261,6 +261,13 @@ export default class Calls {
           }
         } else {
           values = [code.value(node, next)];
+
+          const [[mode, value]] = values;
+
+          // an imported asset's name is already plain text here
+          if (dynamicBroadcast && mode === 1 && Array.isArray(value)) {
+            values = [[1, [11, ...code.broadcast(String(value[1]))]]];
+          }
         }
 
         if (next.firstBlock) {
@@ -312,13 +319,8 @@ export default class Calls {
 
         fields[i] = variable.storage;
       } else if (kind === 'broadcast') {
-        const name = String(node.value);
-        const broadcasts = code.stage.broadcasts;
-        const id =
-          Object.keys(broadcasts).find(id => broadcasts[id] === name) ?? code.id();
-        broadcasts[id] = name;
-        fields[i] = [name, id];
-        inputs[i] = [1, [11, name, id]];
+        fields[i] = code.broadcast(String(node.value));
+        inputs[i] = [1, [11, ...fields[i]]];
       }
     }
 
