@@ -345,7 +345,15 @@ export default class Generator extends Blocks {
       case NodeType.UpdateExpression:
         return this.update(node.argument, node.operator, scope, asValue);
       case NodeType.ArrayExpression:
-        throw new Error('Use the list keyword to declare a list.');
+        // as text it's just the items with commas between, so no list needed
+        return this.operators.template(
+          {
+            type: NodeType.TemplateLiteral,
+            quasis: ['', ...node.elements.slice(1).map(() => ','), ''],
+            expressions: node.elements
+          },
+          scope
+        );
       case NodeType.StructLiteral:
         throw new Error('A struct literal requires a struct type.');
       default: {
@@ -631,6 +639,10 @@ export default class Generator extends Blocks {
 
       this.lists.assign(binding, value, scope);
     } else if (binding?.kind === 'variable') {
+      if (value.type === NodeType.ArrayExpression && !operator) {
+        throw new Error('Use the list keyword to declare a list.');
+      }
+
       if (
         operator === '+' &&
         binding.storage &&

@@ -1107,3 +1107,14 @@ test('struct list literals work as arguments, returns and loops', async () => {
   `);
   assert.deepEqual(output, ['11', '14', '0', '2', '5']);
 });
+
+test('list literals print just like list variables', async () => {
+  const output = await execute(`
+    var n = 1;
+    function next() { n++; return n; }
+    print([n, next(), "a"]);
+    print(\`<\${[1, 2]}>\`);
+    print([]);
+  `);
+  assert.deepEqual(output, ['1,2,a', '<1,2>', '']);
+});

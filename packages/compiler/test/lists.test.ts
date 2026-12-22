@@ -464,3 +464,19 @@ test('const lists cannot be changed, not even through a function', async () => {
     make().push(2);
   `);
 });
+
+test('list literals used as text just join their items', async () => {
+  const { blocks, lists } = sprite(await build(`
+    var a = 1;
+    var b = 2;
+    print([a, b]);
+    print(\`\${[a, b]}\`);
+  `));
+  const opcodes = Object.values(blocks).map(block => block.opcode);
+
+  assert.equal(Object.keys(lists).length, 0);
+  assert.equal(opcodes.filter(opcode => opcode === 'operator_join').length, 4);
+  assert.ok(!opcodes.includes('procedures_call'));
+
+  await assert.rejects(build('var x; x = [1, 2];'), /Use the list keyword/);
+});
