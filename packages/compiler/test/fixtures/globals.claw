@@ -11,3 +11,4 @@ project.whenTimerExceeds(1, function() {
   sprite.goToBack();
 });
 project.whenKeyPressed(1, function () { print("one"); });
+waitUntil(project.timer > 1);

@@ -1320,3 +1320,30 @@ test('events can use names from further down', async () => {
 
   assert.deepEqual(output, ['named', '30', '7', 'inner']);
 });
+
+test('waitUntil checks conditions with helpers every tick', async () => {
+  const output = await execute(`
+    var n = 0;
+    list l = [0];
+    project.whenBroadcastReceived("go", function() {
+      wait(0.02);
+      l[0] = 1;
+      n = 1;
+      wait(0.02);
+      n = 2;
+    });
+    function is(v) {
+      if (n == v) { return true; }
+      return false;
+    }
+    function* fast() { waitUntil(is(2)); return n; }
+    project.broadcast("go");
+    waitUntil(n == 1 && l[0] == 1);
+    print("ready");
+    print(fast());
+    waitUntil(is(2));
+    print("done");
+  `);
+
+  assert.deepEqual(output, ['ready', '2', 'done']);
+});

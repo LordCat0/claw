@@ -132,6 +132,8 @@ test('emits fixed dropdown values and binds list operations to their receiver', 
   assert.ok(emitted.some(block =>
     block.opcode === 'operator_mathop' && block.fields.OPERATOR[0] === 'ceiling'
   ));
+  assert.ok(emitted.some(block => block.opcode === 'control_wait_until'));
+  assert.ok(!emitted.some(block => block.opcode === 'control_while'));
   const event = emitted.find(block => block.opcode === 'event_whengreaterthan');
   assert.deepEqual(event?.fields.WHENGREATERTHANMENU, ['TIMER', null]);
   assert.equal(blocks[event.next].opcode, 'procedures_call');

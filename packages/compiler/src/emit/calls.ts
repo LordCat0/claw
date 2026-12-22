@@ -141,6 +141,7 @@ export default class Calls {
       return code.lists.spread(fn, list, expressions.slice(1), scope);
     }
 
+    const before = scope.lastBlock;
     const args = this.arguments(fn, expressions, scope);
 
     if (fn.procedure) {
@@ -185,6 +186,10 @@ export default class Calls {
       return [scope.lastBlock];
     }
 
+    if (block.opcode === 'control_wait_until' && scope.lastBlock !== before) {
+      return [this.waitLoop(fn, expressions, args.inputs[0], scope)];
+    }
+
     if (fn.blockType === 'reporter') {
       return [code.report(block, fn.resultType === 'boolean')];
     }
@@ -204,6 +209,44 @@ export default class Calls {
     }
 
     return [code.append(scope, block)];
+  }
+
+  /**
+   * waits for a condition that takes a few blocks to work out, checking it every tick.
+   * @param fn - wait until binding.
+   * @param expressions - call arguments holding the condition.
+   * @param first - condition as it was before waiting.
+   * @param scope - scope receiving the loop.
+   * @returns the loop block id.
+   */
+  private waitLoop (
+    fn: FunctionBinding,
+    expressions: Expression[],
+    first: ScratchInput,
+    scope: Scope
+  ) {
+    const code = this.code;
+    const body = scope.createChild();
+    const [again] = this.arguments(fn, expressions, body).inputs;
+    let ready = first;
+
+    // a plain function leaves its answer in the same variable every time
+    if (!Array.isArray(first[1]) || String(first) !== String(again)) {
+      const variable = code.temporary(scope);
+      code.write(variable, first, scope);
+      code.write(variable, again, body);
+      ready = code.read(variable);
+    }
+
+    const id = code.append(scope, {
+      opcode: 'control_while',
+      inputs: {
+        CONDITION: code.not(ready)
+      }
+    });
+    code.attachSubstack(id, 'SUBSTACK', body);
+
+    return id;
   }
 
   /**
