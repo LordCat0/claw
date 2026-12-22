@@ -1068,3 +1068,24 @@ test('adding one struct to a list reads every field before the list changes', as
   `);
   assert.deepEqual(output, ['0,5', '5,0', '6,1', '6,1']);
 });
+
+test('filtering a list in place notices a loop variable looking into it', async () => {
+  const output = await execute(`
+    struct P { x: number, y: number }
+    list ps: P[] = [{ x: 1, y: 2 }, { x: 3, y: 4 }, { x: 3, y: 6 }];
+    function* go() {
+      for (var p of ps) {
+        ps = ps.filter(q -> q.x != p.x);
+        break;
+      }
+      print(ps.length);
+      for (var p of ps) {
+        ps = ps.filter(q -> q.y == p.y);
+        break;
+      }
+      print(ps[0].y);
+    }
+    go();
+  `);
+  assert.deepEqual(output, ['2', '4']);
+});

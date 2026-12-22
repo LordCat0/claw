@@ -1224,10 +1224,16 @@ class ListOperations {
         binding = undefined;
       }
 
+      // looping over structs gives a live peek into the list
+      const field =
+        binding?.kind === 'object' ? binding.struct?.fields[0] : binding;
+
       // a user function could do anything, and the list itself is the whole problem
       if (
         (binding?.kind === 'function' && binding.procedure) ||
-        (binding?.kind === 'list' && binding.field[1] === list.field[1])
+        (binding?.kind === 'list' && binding.field[1] === list.field[1]) ||
+        (field?.kind === 'variable' &&
+          this.columns(list).some(column => column.field[1] === field.list))
       ) {
         return false;
       }
