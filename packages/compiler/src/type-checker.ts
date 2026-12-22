@@ -55,6 +55,9 @@ class TypeChecker extends TypeEnvironment {
   // calls in the current function or try block that could throw something back
   private calls: ThrowCheck[] = [];
 
+  // run these after every module is checked, editors look up names on their own
+  readonly nameChecks: (() => void)[] = [];
+
   /**
    * checks parameter types and defers return inference until the body is needed.
    * @param node - function declaration or expression to check.
@@ -1114,6 +1117,13 @@ class TypeChecker extends TypeEnvironment {
             node,
             `Type '${node.name}' cannot be used as a value.`
           );
+        } else if (!value) {
+          // it might show up further down, so look again later
+          this.nameChecks.push(() => {
+            if (!this.lookup(scope, node.name, 'values')) {
+              this.report(module, node, `Unknown name "${node.name}".`);
+            }
+          });
         }
 
         return value || 'any';

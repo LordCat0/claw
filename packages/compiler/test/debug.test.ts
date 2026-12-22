@@ -239,3 +239,52 @@ export broken;
 `
   }), /lib\.claw:3:3: This variable cannot be set\. "n" is a parameter\.$/);
 });
+
+test('unknown names are caught even in functions nobody calls', async () => {
+  await assert.rejects(build({
+    'main.claw': `
+function unused(p) {
+  print(nope);
+  missing(p);
+  gone = 1;
+}
+`
+  }), error => {
+    const lines = (error as Error).message.split('\n').map(line => basename(line));
+    assert.deepEqual(lines, [
+      'main.claw:3:9: Unknown name "nope".',
+      'main.claw:4:3: Unknown name "missing".',
+      'main.claw:5:3: Unknown name "gone".'
+    ]);
+
+    return true;
+  });
+
+  await build({
+    'main.claw': `
+import { half } from './lib';
+import pen from 'pen';
+
+function unused(p) {
+  helper(later + half(p));
+  function* helper(n) { print(n + inner); }
+  var inner = 2;
+  pen.clear();
+}
+function early() { return later; }
+var later = 1;
+list xs = [1];
+for (var x, i of xs) { print(x + i); }
+for (var n = 0; n < 2; n++) { print(n); }
+try { throw 'no'; } catch (e) { print(e); }
+xs.forEach(function(v, at, all) { print(v + at + all.length); });
+project.whenKeyPressed('space', function() { print(early()); });
+print(math.floor(sprite.x));
+`,
+    'lib.claw': `
+function half(n) { return n / two; }
+var two = 2;
+export half;
+`
+  });
+});

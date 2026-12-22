@@ -114,6 +114,10 @@ export class Modules {
       this.types.check(entry);
     }
 
+    for (const checkName of this.types.nameChecks) {
+      checkName();
+    }
+
     if (this.types.problems.length) {
       throw new Error(
         this.types.problems
