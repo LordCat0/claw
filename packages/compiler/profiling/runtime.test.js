@@ -61,6 +61,30 @@ test('recursion keeps locals and earlier operands', async () => {
   assert.deepEqual(output, ['30', '34']);
 });
 
+test('mutual recursion keeps locals in any call order', async () => {
+  const output = await execute(`
+    function visit(n) { if (n > 0) { step(n); twice(n); } }
+    function step(n) { visit(n - 1); }
+    function twice(n) { var saved = n; step(n); print(saved); }
+    visit(2);
+
+    function expr(n) {
+      if (n == 0) { return 1; }
+      var a = term(n);
+      var b = pair(n);
+      return a + b;
+    }
+    function term(n) { return expr(n - 1); }
+    function pair(n) {
+      var l = term(n) * 1;
+      var r = term(n) * 1;
+      return l * 100 + r;
+    }
+    print(expr(2));
+  `);
+  assert.deepEqual(output, ['1', '1', '2', '10404']);
+});
+
 test('broadcast handlers keep separate locals across a yield', async () => {
   const output = await execute(`
     function echo(value: number) {

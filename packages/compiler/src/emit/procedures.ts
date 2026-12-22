@@ -43,7 +43,7 @@ export interface Procedure {
   results: VariableBinding[];
   effects: number;
   reporter: boolean;
-  recursive: boolean;
+  callees: Procedure[];
   warp: boolean;
   // the list a call hands back, if the function returns one
   list?: ListBinding;
@@ -549,7 +549,7 @@ export default class Procedures {
   }
 
   /**
-   * builds a function once per script and marks any recursive calls.
+   * builds a function once per script and shares possible exits around recursive calls.
    * @param binding - function binding to compile.
    * @param script - script owning the compiled procedure.
    * @param callerWarp - whether the calling code skips screen refresh.
@@ -572,7 +572,6 @@ export default class Procedures {
 
       if (start >= 0) {
         for (const member of this.active.slice(start)) {
-          member.recursive = true;
           member.effects |= this.possibleExits;
         }
       }
@@ -614,7 +613,7 @@ export default class Procedures {
       locals: [],
       effects: 0,
       reporter,
-      recursive: false,
+      callees: [],
       warp,
       list,
       local: list && this.returnedLocal(node)
@@ -866,6 +865,7 @@ export default class Procedures {
     const id = code.append(scope, call);
 
     if (scope.procedure) {
+      scope.procedure.callees.push(procedure);
       this.calls.push({
         id,
         caller: scope.procedure,
@@ -891,6 +891,26 @@ export default class Procedures {
   }
 
   /**
+   * follows calls to find every function that one can end up running.
+   * @param start - function to start from.
+   * @returns the functions it can reach, including itself.
+   */
+  private reachable (start: Procedure) {
+    const found = [start];
+
+    // the list grows as we walk it, so this follows calls of calls too
+    for (const { callees } of found) {
+      for (const callee of callees) {
+        if (!found.includes(callee)) {
+          found.push(callee);
+        }
+      }
+    }
+
+    return found;
+  }
+
+  /**
    * saves locals in scratch arguments and restores them after recursive calls.
    * @returns {void}
    */
@@ -898,7 +918,7 @@ export default class Procedures {
     const code = this.code;
 
     for (const { id, caller, callee } of this.calls) {
-      if (!caller.recursive || !callee.recursive || !callee.locals.length) {
+      if (!callee.locals.length || !this.reachable(callee).includes(caller)) {
         continue;
       }
 
