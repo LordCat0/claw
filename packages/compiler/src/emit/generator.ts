@@ -797,6 +797,7 @@ export default class Generator extends Blocks {
     switch (node.type) {
       case NodeType.Block: {
         const local = scope.createChild();
+        local.topLevel = scope.topLevel;
         this.statements(node.body, local);
         this.extend(scope, local);
         break;

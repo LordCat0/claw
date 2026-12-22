@@ -38,6 +38,8 @@ export default class Scope {
   named = false;
   source?: SourceFrame;
   inTry: boolean;
+  // code here always runs exactly once, so events can be set up
+  topLevel = false;
   loopState?: VariableBinding;
   breakState?: VariableBinding;
   // a slot can hold a spare variable, a spare list, or both

@@ -1270,3 +1270,32 @@ test('short colors load and broken ones get rejected', async () => {
     );
   }
 });
+
+test('events only go where the code runs exactly once', async () => {
+  const event = 'project.whenBroadcastReceived("m", function() { print("m"); });';
+  const wrappers = [
+    `if (n == 1) { ${event} }`,
+    `if (n == 2) { } else { ${event} }`,
+    `while (n == 2) { ${event} }`,
+    `repeat (n) { ${event} }`,
+    `for (var i = 0; i < n; i++) { ${event} }`,
+    `for (var v of [1, 2]) { ${event} }`,
+    `switch (n) { case 1: ${event} }`,
+    `try { ${event} } catch { }`,
+    `function f() { ${event} } f();`
+  ];
+
+  for (const source of wrappers) {
+    await assert.rejects(
+      execute(`var n = 1; ${source}`),
+      /Event handlers must be declared outside/,
+      source
+    );
+  }
+
+  const output = await execute(`
+    { ${event} }
+    project.broadcastAndWait("m");
+  `);
+  assert.deepEqual(output, ['m']);
+});

@@ -112,9 +112,10 @@ export default class Calls {
   ): ScratchInput[] | ListBinding {
     const code = this.code;
 
-    if (fn.blockType === 'hat' && (scope.procedure || scope.inTry)) {
+    if (fn.blockType === 'hat' && !scope.topLevel) {
       throw new Error(
-        'Event handlers must be declared outside functions and try blocks.'
+        'Event handlers must be declared outside functions, try blocks, ' +
+        'loops and if or switch statements.'
       );
     }
 

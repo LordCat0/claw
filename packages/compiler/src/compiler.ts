@@ -282,6 +282,7 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
     for (const module of ordered) {
       const scope = global.createChild();
       scope.named = module === entry;
+      scope.topLevel = true;
       scope.source = {
         path: module.file,
         file: path.relative(root, module.file).split(path.sep).join('/')
