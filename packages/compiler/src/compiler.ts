@@ -319,6 +319,7 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
         }
       }
 
+      code.calls.finishEvents();
       code.extend(start, scope);
     }
 

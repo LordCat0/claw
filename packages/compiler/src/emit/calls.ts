@@ -13,6 +13,7 @@ import type Generator from './generator.ts';
 
 export default class Calls {
   private code: Generator;
+  private waiting: (() => void)[] = [];
 
   constructor (code: Generator) {
     this.code = code;
@@ -166,7 +167,16 @@ export default class Calls {
     }
 
     if (fn.blockType === 'hat') {
-      code.insertBlock(block);
+      const id = code.insertBlock(block);
+      const node = expressions[fn.args.indexOf('body')];
+      this.waiting.push(code.debug.later(scope, () => {
+        const body = this.callback(node, scope, new Scope(scope, new Script()));
+        code.root.blocks[id].next = body;
+
+        if (body) {
+          code.root.blocks[body].parent = id;
+        }
+      }));
       // hats can read these inputs later, so keep their temporaries out of the pool.
       scope.temporaries.values.splice(0, scope.temporaries.next);
       scope.temporaries.lists.splice(0, scope.temporaries.next);
@@ -194,6 +204,40 @@ export default class Calls {
     }
 
     return [code.append(scope, block)];
+  }
+
+  /**
+   * fills in event callbacks once every name in the file exists.
+   * @returns {void}
+   */
+  finishEvents () {
+    for (const finish of this.waiting.splice(0)) {
+      finish();
+    }
+  }
+
+  /**
+   * emits a callback's body into its own stack.
+   * @param node - function given as the callback.
+   * @param scope - scope of the call taking the callback.
+   * @param body - scope receiving the body.
+   * @returns the first block of the body.
+   * @throws {Error} when the callback is not a function without parameters.
+   */
+  private callback (node: Expression, scope: Scope, body: Scope) {
+    const callback = this.code.resolveBinding(node, scope);
+
+    if (
+      callback?.kind !== 'function' ||
+      callback.args.length ||
+      callback.blockType !== 'command'
+    ) {
+      throw new Error('Block bodies require a function without parameters.');
+    }
+
+    this.invoke(callback, [], body, false);
+
+    return body.firstBlock;
   }
 
   /**
@@ -300,22 +344,10 @@ export default class Calls {
         });
         offset += values.length - 1;
       } else if (kind === 'body') {
-        const callback = code.resolveBinding(node, scope);
-
-        if (
-          callback?.kind !== 'function' ||
-          callback.args.length ||
-          callback.blockType !== 'command'
-        ) {
-          throw new Error('Block bodies require a function without parameters.');
+        // event bodies have to wait, they might use names from further down
+        if (fn.blockType !== 'hat') {
+          bodies[i] = this.callback(node, scope, scope.createChild());
         }
-
-        const body =
-          fn.blockType === 'hat'
-            ? new Scope(scope, new Script())
-            : scope.createChild();
-        this.invoke(callback, [], body, false);
-        bodies[i] = body.firstBlock;
       } else if (kind === 'list' && node.type === NodeType.Identifier) {
         const list = scope.resolve(node.name);
 

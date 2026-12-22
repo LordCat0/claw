@@ -1299,3 +1299,24 @@ test('events only go where the code runs exactly once', async () => {
   `);
   assert.deepEqual(output, ['m']);
 });
+
+test('events can use names from further down', async () => {
+  const output = await execute(`
+    var x = 1;
+    project.whenBroadcastReceived("m", named);
+    project.whenBroadcastReceived("m2", function() { move(STEP); print(later); });
+    {
+      project.whenBroadcastReceived("m3", function() { print(x); });
+      var x = "inner";
+    }
+    const var STEP = 3;
+    var later = 7;
+    function named() { print("named"); }
+    function move(n) { print(10 * n); }
+    project.broadcastAndWait("m");
+    project.broadcastAndWait("m2");
+    project.broadcastAndWait("m3");
+  `);
+
+  assert.deepEqual(output, ['named', '30', '7', 'inner']);
+});

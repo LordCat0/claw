@@ -71,6 +71,18 @@ export default class Debug {
   }
 
   /**
+   * saves work for later without losing track of the current node.
+   * @param scope - scope the work is emitted in.
+   * @param emit - work to run later.
+   * @returns a function that runs the work as if no time had passed.
+   */
+  later (scope: Scope, emit: () => void) {
+    const { node } = this;
+
+    return () => node ? this.at(node, scope, emit) : emit();
+  }
+
+  /**
    * describes the current node as one trace line.
    * @param scope - scope the node is emitted in.
    * @returns the trace line, or undefined outside debug builds and user code.
