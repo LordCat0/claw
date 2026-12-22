@@ -964,3 +964,49 @@ test('number literal unions add up like numbers', async () => {
 
   assert.deepEqual(output, ['3', '5', '3']);
 });
+
+test('catch runs when a called function throws', async () => {
+  const throwers = `
+    function risky(n: number) -> number {
+      if (n > 1) { throw "big"; }
+      return n;
+    }
+    function wrapped(n: number) -> number { return risky(n); }
+    function safe(n: number) -> number {
+      try { return risky(n); } catch { return 0; }
+    }
+    function sum(n: number) -> number {
+      if (n < 1) { return 0; }
+      return n + sum(n - 1);
+    }
+  `;
+  const output = await execute(`${throwers}
+    function either(n: number) {
+      try { return wrapped(n); } catch { return "err"; }
+    }
+    function fine() -> number {
+      try { return safe(5) + sum(3) + math.floor(1.5); } catch {}
+    }
+    print(either(1));
+    print(either(2));
+    print(fine());
+  `);
+
+  assert.deepEqual(output, ['1', 'err', '7']);
+
+  await assert.rejects(execute(`${throwers}
+    function either(n: number) {
+      try { return wrapped(n); } catch { return "err"; }
+    }
+    var value: number = either(2);
+  `), /Type 'number \| string' is not assignable/);
+
+  for (const body of ['return wrapped(2);', 'return [1, 2].map(risky)[0];']) {
+    await assert.rejects(execute(`${throwers}
+      function missing() -> number {
+        try { ${body} } catch { print("caught"); }
+      }
+      print(missing());
+    `), /can finish without returning a value/);
+  }
+});

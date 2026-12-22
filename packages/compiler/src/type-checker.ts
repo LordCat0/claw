@@ -25,6 +25,7 @@ import {
   type FunctionType,
   type EnumValue,
   type StructType,
+  type ThrowCheck,
   type ValueType
 } from './check/values.ts';
 
@@ -50,6 +51,9 @@ const Completion = {
 };
 
 class TypeChecker extends TypeEnvironment {
+  // calls in the current function or try block that could throw something back
+  private calls: ThrowCheck[] = [];
+
   /**
    * checks parameter types and defers return inference until the body is needed.
    * @param node - function declaration or expression to check.
@@ -93,11 +97,20 @@ class TypeChecker extends TypeEnvironment {
     };
 
     let result: ValueType;
+    // assume the worst until the whole body has been read
+    let thrown = true;
+    const calls: ThrowCheck[] = [];
     const infer = () => {
       if (!result) {
         result = expected || 'any';
 
+        const outer = this.calls;
+        this.calls = calls;
+
         const completion = this.checkStatements(node.body.body, local, module);
+        this.calls = outer;
+        thrown = Boolean(completion & Completion.Throw);
+
         const { values } = local.returns;
 
         if (completion & Completion.Next) {
@@ -140,10 +153,22 @@ class TypeChecker extends TypeEnvironment {
     };
     module.functions.push(infer);
 
+    const throws: ThrowCheck = (seen = []) => {
+      if (seen.includes(throws)) {
+        return false;
+      }
+
+      infer();
+      seen.push(throws);
+
+      return thrown || calls.some(call => call(seen));
+    };
+
     const type: FunctionType = {
       kind: 'function',
       params,
-      result: expected ? () => expected : infer
+      result: expected ? () => expected : infer,
+      throws
     };
     this.facts(node).procedure = type;
 
@@ -612,8 +637,17 @@ class TypeChecker extends TypeEnvironment {
           this.hover(this.nameToken(node), 'any');
         }
 
+        const outer = this.calls;
+        const calls: ThrowCheck[] = [];
+        this.calls = calls;
+
         const body = this.checkStatement(node.body, scope, module, reachable);
-        const handlerCanRun = Boolean(body & (Completion.Exit | Completion.Throw));
+        this.calls = outer;
+
+        // only functions care, since nothing returns from the top of a file
+        const handlerCanRun =
+          Boolean(body & (Completion.Exit | Completion.Throw)) ||
+          (!!scope.returns && calls.some(call => call()));
         const handlerCompletion = this.checkStatements(
           node.handler.body,
           handler,
@@ -1258,6 +1292,19 @@ class TypeChecker extends TypeEnvironment {
   }
 
   /**
+   * remembers a called function in case it throws, trusting nothing it can't see into.
+   * @param type - type of the function being called.
+   * @returns {void}
+   */
+  private noteCall (type: ValueType) {
+    if (type === 'any') {
+      this.calls.push(() => true);
+    } else if (typeof type === 'object' && type.kind === 'function' && type.throws) {
+      this.calls.push(type.throws);
+    }
+  }
+
+  /**
    * checks calls against function parameters or list method rules.
    * @param node - function or list method call to check.
    * @param scope - scope containing the callee and argument bindings.
@@ -1319,6 +1366,11 @@ class TypeChecker extends TypeEnvironment {
 
           return this.checkExpression(argument, scope, module, context);
         });
+
+        if (transform && args.length) {
+          this.noteCall(args[0]);
+        }
+
         const result = this.rules.union(
           receivers.map(member =>
             this.listCall(member, node, callee.property, args, module)
@@ -1366,6 +1418,8 @@ class TypeChecker extends TypeEnvironment {
 
     return this.rules.union(
       this.rules.members(type).map(member => {
+        this.noteCall(member);
+
         if (member === 'any' || member === 'never') {
           return member;
         }

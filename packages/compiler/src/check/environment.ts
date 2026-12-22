@@ -395,7 +395,8 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
         return {
           kind: 'function',
           params,
-          result: () => result
+          result: () => result,
+          throws: () => true
         };
       }
 

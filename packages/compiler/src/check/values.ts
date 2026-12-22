@@ -128,7 +128,10 @@ export interface FunctionType {
     type: ValueType;
   }[];
   result: () => ValueType;
+  throws?: ThrowCheck;
 }
+
+export type ThrowCheck = (seen?: ThrowCheck[]) => boolean;
 
 export const primitives: Primitive[] = [
   'any',
