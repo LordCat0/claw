@@ -502,7 +502,7 @@ class TypeChecker extends TypeEnvironment {
               node.value,
               scope,
               module,
-              structType(returns?.expected)
+              this.literalContext(returns?.expected)
             )
           : 'void';
 
@@ -633,10 +633,7 @@ class TypeChecker extends TypeEnvironment {
       }
 
       case NodeType.ForOfStatement: {
-        const list =
-          node.list.type === NodeType.ArrayExpression
-            ? this.listItems(node.list, scope, module)
-            : this.checkExpression(node.list, scope, module);
+        const list = this.checkExpression(node.list, scope, module);
         const element = this.rules.element(list);
         const local = this.child(scope);
 
@@ -912,6 +909,11 @@ class TypeChecker extends TypeEnvironment {
     };
   }
 
+  // struct literals need to know their struct, on their own or inside a list
+  private literalContext (type: ValueType | undefined) {
+    return structType(type) || structType(this.rules.element(type)) ? type : undefined;
+  }
+
   /**
    * remembers the struct each item of a list declaration holds.
    * @param node - list declaration.
@@ -943,7 +945,7 @@ class TypeChecker extends TypeEnvironment {
    * @param node - expression to check.
    * @param scope - scope containing referenced bindings.
    * @param module - module used for errors and editor hints.
-   * @param [expected] - expected type for function or struct literals.
+   * @param [expected] - expected type for function, struct, or list literals.
    * @returns the expression's type.
    */
   checkExpression (
@@ -961,6 +963,11 @@ class TypeChecker extends TypeEnvironment {
 
       case NodeType.StructLiteral:
         type = this.structLiteral(node, scope, module, structType(expected));
+        break;
+
+      case NodeType.ArrayExpression:
+        type = this.listItems(node, scope, module, this.rules.element(expected));
+        this.facts(node).itemStruct = structType(this.rules.element(type));
         break;
 
       default:
@@ -1068,14 +1075,14 @@ class TypeChecker extends TypeEnvironment {
 
   /**
    * works out an expression's type from its inputs and bindings.
-   * @param node - expression other than a function or struct literal.
+   * @param node - expression other than a function, struct, or list literal.
    * @param scope - scope containing referenced bindings.
    * @param module - module used for errors and editor hints.
    * @param [expected] - expected struct type for conditional branches.
    * @returns the inferred expression type.
    */
   inferExpression (
-    node: Exclude<Expression, FunctionExpression | StructLiteral>,
+    node: Exclude<Expression, FunctionExpression | StructLiteral | ArrayExpression>,
     scope: TypeScope,
     module: CheckedModule,
     expected?: StructType
@@ -1132,9 +1139,6 @@ class TypeChecker extends TypeEnvironment {
 
         return 'number';
       }
-
-      case NodeType.ArrayExpression:
-        return this.listItems(node, scope, module);
 
       case NodeType.TemplateLiteral:
         for (const expression of node.expressions) {
@@ -1462,7 +1466,12 @@ class TypeChecker extends TypeEnvironment {
     const params =
       typeof type === 'object' && type.kind === 'function' ? type.params : [];
     const args = node.arguments.map((argument, index) =>
-      this.checkExpression(argument, scope, module, structType(params[index]?.type))
+      this.checkExpression(
+        argument,
+        scope,
+        module,
+        this.literalContext(params[index]?.type)
+      )
     );
 
     return this.rules.union(

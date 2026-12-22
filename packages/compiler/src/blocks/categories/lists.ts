@@ -231,7 +231,8 @@ class ListOperations {
 
     // a literal with no list of its own borrows a spare one
     if (expression.type === NodeType.ArrayExpression) {
-      const list = this.code.spare(scope);
+      const { itemStruct } = this.code.types.facts(expression);
+      const list = this.code.spare(scope, itemStruct);
       this.assign(list, expression, scope, true);
 
       return list;

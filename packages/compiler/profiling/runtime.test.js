@@ -1089,3 +1089,21 @@ test('filtering a list in place notices a loop variable looking into it', async 
   `);
   assert.deepEqual(output, ['2', '4']);
 });
+
+test('struct list literals work as arguments, returns and loops', async () => {
+  const output = await execute(`
+    struct P { x: number, y: number }
+    function make(n: number) -> P[] { return [{ x: n, y: 1 }, { x: 2, y: 3 }]; }
+    function* total(ps: P[]) -> number {
+      var sum = 0;
+      for (var p of ps) { sum += p.x * p.y; }
+      return sum;
+    }
+    list ps: P[] = make(5);
+    print(total(ps));
+    print(total([{ x: 4, y: 2 }, ps[1]]));
+    print(total([]));
+    for (var p of [ps[1], ps[0]]) { print(p.x); }
+  `);
+  assert.deepEqual(output, ['11', '14', '0', '2', '5']);
+});
