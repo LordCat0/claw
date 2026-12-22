@@ -33,6 +33,8 @@ const precedence: Record<string, number> = {
   '%': 6
 };
 
+const exportable = ['function', 'function*', 'const', 'var', 'list'];
+
 interface SourceInfo<T extends Token> {
   id: symbol;
   location?: T;
@@ -81,13 +83,39 @@ export default class ASTBuilder {
     const body: Statement[] = [];
 
     while (!this.isAtEnd()) {
-      body.push(this.parseStatement());
+      body.push(...this.exportedValue() ?? [this.parseStatement()]);
     }
 
     return {
       type: NodeType.Program,
       body
     };
+  }
+
+  /**
+   * reads an exported function, variable, or list as a declaration followed by its export.
+   * @returns both statements, or undefined when something else comes next.
+   */
+  private exportedValue (): Statement[] | undefined {
+    const next = this.tokens[this.pos + 1];
+
+    if (
+      !this.at(TokenType.KEYWORD, 'export') ||
+      next.type !== TokenType.KEYWORD ||
+      !exportable.includes(String(next.value))
+    ) {
+      return;
+    }
+
+    const start = this.advance();
+    const declaration = this.parseStatement();
+    const names = sourceOf(declaration).names ?? [];
+    const statement = this.named({
+      type: NodeType.ExportStatement,
+      names: names.map(token => String(token.value))
+    }, ...names);
+
+    return [declaration, this.locate(statement, start)];
   }
 
   current () {
