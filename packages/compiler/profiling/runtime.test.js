@@ -1200,3 +1200,31 @@ test('the console is wiped once, before any target prints', async () => {
     Dog: 'var quiet = 1;'
   }), ['cat', 'stage']);
 });
+
+test('propertyOf reads variables of sprites, in any compile order', async () => {
+  const reader = `
+    wait(0.05);
+    print(project.propertyOf("score", "Cat"));
+    print(project.propertyOf("spot.y", "Cat"));
+    print(project.propertyOf("x position", "Cat"));
+    var target = "Dog";
+    print(project.propertyOf("score", target));
+    print(project.propertyOf("score", "_stage_"));
+  `;
+  const cat = `
+    struct Point { x: number, y: number }
+    var spot: Point = { x: 1, y: 2 };
+    var score = 41;
+    score++;
+    sprite.x = 7;
+    function other() { var score = 5; score++; return score; }
+    other();
+    { var score = 6; score++; }
+  `;
+  const expected = ['42', '2', '7', '9', '3'];
+  const Stage = `var score = 3;\n${reader}`;
+  const Dog = 'var score = 9;';
+
+  assert.deepEqual(await executeAll({ Stage, Cat: cat, Dog }), expected);
+  assert.deepEqual(await executeAll({ Dog, Cat: cat, Stage }), expected);
+});

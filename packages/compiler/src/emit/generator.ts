@@ -729,7 +729,7 @@ export default class Generator extends Blocks {
     if (type) {
       const values = this.values(init, scope);
       const fields = type.fields.map((field, i) => {
-        const variable = this.variable(name + '.' + field, scope);
+        const variable = this.variable(name + '.' + field, scope, scope.named);
         this.write(variable, values[i], scope);
         variable.constant = constant;
 
@@ -749,7 +749,7 @@ export default class Generator extends Blocks {
     }
 
     const value: ScratchInput = init ? this.value(init, scope) : [1, [10, '']];
-    const variable = this.variable(name, scope);
+    const variable = this.variable(name, scope, scope.named);
     this.write(variable, value, scope);
     variable.constant = constant;
     scope.define(name, variable);

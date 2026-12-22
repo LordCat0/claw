@@ -217,11 +217,12 @@ export default class Blocks {
    * allocates sprite storage and tracks it as a local when inside a procedure.
    * @param name - base name for the scratch variable.
    * @param [scope] - scope whose procedure owns the local.
+   * @param [named=false] - whether the scratch variable keeps its plain name.
    * @returns the variable binding with its storage field.
    */
-  variable (name: string, scope?: Scope): VariableBinding {
+  variable (name: string, scope?: Scope, named = false): VariableBinding {
     const id = this.id();
-    const label = `${name}@${id}`;
+    const label = named ? name : `${name}@${id}`;
     this.root.variables[id] = [label, ''];
 
     const variable: VariableBinding = {
