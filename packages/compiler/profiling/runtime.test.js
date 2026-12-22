@@ -1253,3 +1253,20 @@ test('functions can broadcast a name they are given', async () => {
 
   assert.deepEqual(output, ['got', 'waited']);
 });
+
+test('short colors load and broken ones get rejected', async () => {
+  const output = await execute(`
+    import pen from "pen";
+    pen.setPenColorToColor("#0F0");
+    print(sprite.touchingColor("#f00"));
+  `);
+
+  assert.deepEqual(output, ['false']);
+
+  for (const color of ['"red"', '"#ff00"', '255', '""']) {
+    await assert.rejects(
+      execute(`print(sprite.touchingColor(${color}));`),
+      /is not a color/
+    );
+  }
+});

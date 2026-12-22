@@ -196,6 +196,22 @@ export default class Calls {
   }
 
   /**
+   * writes out a color in full, since projects only load with all six digits.
+   * @param text - color as written in the code.
+   * @returns the color as #rrggbb.
+   * @throws {Error} when the text is not a hex color.
+   */
+  private color (text: string) {
+    const full = text.replace(/^#(.)(.)(.)$/, '#$1$1$2$2$3$3');
+
+    if (!/^#[0-9a-f]{6}$/i.test(full)) {
+      throw new Error(`"${text}" is not a color, use hex like "#ff0000" or "#f00".`);
+    }
+
+    return full;
+  }
+
+  /**
    * evaluates arguments in order and binds dropdowns, callbacks, and data names.
    * @param fn - binding describing the expected arguments.
    * @param expressions - arguments in source order.
@@ -241,7 +257,8 @@ export default class Calls {
           literal &&
           node.type !== NodeType.BooleanLiteral
         ) {
-          inputs[i + offset] = [1, [kind, String(node.value)]];
+          const text = String(node.value);
+          inputs[i + offset] = [1, [kind, kind === 9 ? this.color(text) : text]];
           continue;
         }
 
