@@ -333,7 +333,7 @@ test('debug builds point list faults at the user line', async () => {
     print("unreachable");
   `;
 
-  assert.deepEqual(await execute(source), ['List assignment is out of bounds.']);
+  assert.deepEqual(await execute(source), ['unreachable']);
   assert.deepEqual(await execute(source, true), [
     'error: List assignment is out of bounds.' +
       '\n  at main.claw:3:32 (in fn poke)'
@@ -499,4 +499,282 @@ test('string reads count from zero and keep their order', async () => {
   assert.deepEqual(output, [
     'c', 'r', 'c', 'b', 'b', '', '8', 'true', 'c', 'fish', 'hsif'
   ]);
+});
+
+test('lists of structs read, write and move whole items', async () => {
+  const output = await execute(`
+    struct P { x: number, y: number }
+    list ps: P[] = [{ x: 1, y: 2 }, { x: 3, y: 4 }];
+    print(ps[1].x);
+    var i = 0;
+    ps[i].x = 5;
+    ps[i].y += 10;
+    ps[1].x++;
+    var p: P = ps[0];
+    print(\`\${p.x},\${p.y},\${ps[1].x}\`);
+    ps.push({ x: 7, y: 8 }, p);
+    ps.insert(1, { x: 100, y: 200 });
+    var popped: P = ps.pop();
+    ps.remove(0);
+    print(\`\${ps.length} \${ps[0].y} \${popped.x}\`);
+    ps.forEach(function(item, index) { print(item.x + item.y + index); });
+    ps[0] = { x: ps[0].y, y: ps[0].x };
+    print(\`\${ps[0].x},\${ps[0].y}\`);
+  `);
+  assert.deepEqual(output, ['3', '5,12,4', '3 200 5', '300', '9', '17', '200,100']);
+});
+
+test('lists of structs follow scratch rules for odd indexes', async () => {
+  const output = await execute(`
+    struct P { x: number, y: number }
+    list ps: P[] = [{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 0 }];
+    var n = 0;
+    function bump() -> number { n++; return 10; }
+    ps[n].x += bump();
+    ps[n++].y = n;
+    ps[n] = { x: bump(), y: n };
+    print(\`\${ps[0].x} \${ps[1].y} \${ps[2].x} \${ps[2].y}\`);
+    print(ps[n - 2].y++);
+    print(ps[5].x);
+    ps[9].x = 4;
+    print(ps.length);
+    list qs: P[] = [{ x: 0, y: 5 }, { x: 1, y: 6 }];
+    qs[qs[1].x] = { x: 0, y: 7 };
+    var p: P = { x: 1, y: 0 };
+    p = qs[p.x];
+    qs[0] = qs[qs[0].x + 1];
+    print(\`\${qs[0].x} \${qs[0].y} \${qs[1].y} \${p.x} \${p.y}\`);
+  `);
+  assert.deepEqual(output, ['10 2 10 3', '2', '', '3', '0 7 7 0 7']);
+});
+
+test('lists of structs work with nested structs and list methods', async () => {
+  const output = await execute(`
+    struct V { x: number, y: number }
+    struct E { name: string, pos: V, hp: number }
+    function line(e: E) -> string { return \`\${e.name}:\${e.pos.x},\${e.pos.y},\${e.hp}\`; }
+    list es: E[] = [
+      { name: "a", pos: { x: 1, y: 2 }, hp: 10 },
+      { name: "b", pos: { x: 3, y: 4 }, hp: 0 },
+      { name: "c", pos: { x: 5, y: 6 }, hp: 30 }
+    ];
+    es[1].pos.x = 33;
+    es[2].pos = { x: 50, y: 60 };
+    var k = -2;
+    print(\`\${line(es.at(-1))} \${line(es.at(k))} \${es[0].pos.y}\`);
+    list alive: E[] = es.filter(e -> e.hp > 0);
+    list names = es.map(e -> e.name);
+    list moved: E[] = es.map(function(e, i) -> E {
+      return { name: e.name, pos: { x: e.pos.x + i, y: 0 }, hp: e.hp };
+    });
+    list nums = [1, 2];
+    list vs: V[] = nums.map(function(n) -> V { return { x: n, y: n * 10 }; });
+    print(\`\${alive.length} \${names.join()} \${line(moved[2])} \${vs[1].y}\`);
+    es.reverse();
+    list part: E[] = es.slice(1);
+    list joined: E[] = es.concat(part, { name: "z", pos: { x: 0, y: 0 }, hp: 1 });
+    print(\`\${line(es[0])} \${line(part[0])} \${joined.length} \${line(joined[5])}\`);
+    var first: E = es.shift();
+    es.unshift({ name: "u", pos: { x: 9, y: 9 }, hp: 9 });
+    list gone: E[] = es.splice(1, 1, { name: "s", pos: { x: 8, y: 8 }, hp: 8 });
+    print(\`\${first.name} \${line(gone[0])} \${line(es[1])} \${es.length}\`);
+    es.fill({ name: "f", pos: { x: 1, y: 1 }, hp: 1 }, 2);
+    es.length = 2;
+    es.length++;
+    print(\`\${line(es[1])} [\${line(es[2])}] \${es.length}\`);
+    list removed: E[] = joined.remove(0, 3);
+    es = removed;
+    es.clear();
+    print(\`\${removed.length} \${joined.length} \${es.length}\`);
+  `);
+  assert.deepEqual(output, [
+    'c:50,60,30 b:33,4,0 2',
+    '2 a,b,c c:52,0,30 20',
+    'c:50,60,30 b:33,4,0 6 z:0,0,1',
+    'c b:33,4,0 s:8,8,8 3',
+    's:8,8,8 [:,,] 3',
+    '3 3 0'
+  ]);
+});
+
+test('struct list callbacks only skip screen refresh inside warp functions', async () => {
+  const output = await execute(`
+    struct P { v: number }
+    list ps: P[] = [{ v: 1 }, { v: 2 }];
+    project.whenBroadcastReceived("tick", function() { print("tick"); });
+    function* fast() {
+      ps.forEach(function(p) { print("w" + p.v); project.broadcast("tick"); wait(0); });
+    }
+    fast();
+    wait(0);
+    ps.forEach(function(p) { print("s" + p.v); project.broadcast("tick"); wait(0); });
+  `);
+  assert.deepEqual(output, ['w1', 'w2', 'tick', 's1', 'tick', 's2', 'tick']);
+});
+
+test('for...of over struct lists works on the rows in place', async () => {
+  const output = await execute(`
+    struct V { x: number, y: number }
+    struct P { pos: V, hp: number }
+    list ps: P[] = [
+      { pos: { x: 1, y: 2 }, hp: 10 },
+      { pos: { x: 3, y: 4 }, hp: 20 },
+      { pos: { x: 5, y: 6 }, hp: 30 }
+    ];
+    function* run() {
+      for (var p, i of ps) {
+        if (i == 1) { continue; }
+        p.pos.x += p.hp;
+        p.hp++;
+      }
+      for (const var p, i of ps) {
+        print(\`\${i}: \${p.pos.x},\${p.pos.y} \${p.hp}\`);
+      }
+      for (var p of ps) {
+        if (p.hp == 20) {
+          p = { pos: { x: p.pos.y, y: p.pos.x }, hp: 0 };
+          break;
+        }
+        p.pos = { x: 0, y: 0 };
+      }
+      var total = 0;
+      for (var a of ps) {
+        for (var b of ps) { total += a.hp * b.hp; }
+      }
+      print(\`\${ps[0].pos.x} \${ps[1].pos.x},\${ps[1].pos.y} \${ps[1].hp} \${ps[2].pos.x} \${total}\`);
+    }
+    run();
+    for (var p of ps) { p.hp = 1; }
+    print(\`\${ps[0].hp}\${ps[1].hp}\${ps[2].hp}\`);
+  `);
+
+  assert.deepEqual(output, [
+    '0: 11,2 11',
+    '1: 3,4 20',
+    '2: 35,6 31',
+    '0 4,3 0 35 1764',
+    '111'
+  ]);
+});
+
+test('filtering a list into itself gives the same answer on every path', async () => {
+  const output = await execute(`
+    struct P { x: number, y: number }
+    list ps: P[] = [{ x: 1, y: 2 }, { x: 5, y: 6 }, { x: 2, y: 9 }, { x: 7, y: 1 }];
+    list qs: P[] = ps.slice();
+    list xs = [4, 0, 6, 1, 8];
+    list ys = xs.slice();
+    function big(p: P) -> boolean { return p.x > 1; }
+    function* fast() {
+      ps = ps.filter(p -> p.x > 1);
+      xs = xs.filter((x, i) -> x > i);
+      xs = xs.filter(x -> x > 100);
+    }
+    fast();
+    qs = qs.filter(big);
+    ys = ys.filter((y, i) -> y > i);
+    function line(p: P) -> string { return \`\${p.x}:\${p.y}\`; }
+    print(\`\${ps.length} \${line(ps[0])} \${line(ps[1])} \${line(ps[2])}\`);
+    print(\`\${qs.length} \${line(qs[0])} \${line(qs[1])} \${line(qs[2])}\`);
+    print(\`[\${xs.join()}] \${ys.join()}\`);
+  `);
+
+  assert.deepEqual(output, [
+    '3 5:6 2:9 7:1',
+    '3 5:6 2:9 7:1',
+    '[] 4,6,8'
+  ]);
+
+  // callbacks that peek at the list must see it as it was before the filter
+  const peeking = await execute(`
+    list xs = [2, 3, 1, 3];
+    list ys = xs.slice();
+    list zs = xs.slice();
+    list ws = xs.slice();
+    const var over = (x: number) -> x > ys[0];
+    function first() -> number { return zs[0]; }
+    function* go() {
+      xs = xs.filter(x -> x > xs[0]);
+      ys = ys.filter(y -> over(y));
+      zs = zs.filter(z -> z > first());
+      var floor = ws[0];
+      ws = ws.filter(w -> w > floor);
+    }
+    go();
+    print(\`\${xs.join()} \${ys.join()} \${zs.join()} \${ws.join()}\`);
+  `);
+
+  assert.deepEqual(peeking, ['3,3 3,3 3,3 3,3']);
+});
+
+test('normal builds follow scratch rules for list indexes', async () => {
+  const output = await execute(`
+    list xs = [1, 2, 3];
+    var n = 0;
+    function bump() -> number { n++; return 10; }
+    xs[xs.length] = 4;
+    xs[3] = 9;
+    xs[-1] = 7;
+    xs[n] += bump();
+    xs[n]++;
+    print(\`\${xs.join()} [\${xs[5]}] [\${xs[-1]}] \${xs.length}\`);
+    var k = -1;
+    print(\`\${xs.at(k)} \${xs.at(-3)} [\${xs.at(k - 5)}] [\${xs.at(3)}]\`);
+    xs.length--;
+    xs.length--;
+    xs.length--;
+    xs.length--;
+    print(xs.length);
+  `);
+
+  assert.deepEqual(output, ['11,3,3 [] [] 3', '3 11 [] []', '0']);
+});
+
+test('debug builds fault on list edits that scratch would ignore', async () => {
+  const fault = async source => (await execute(source, true))[0].split('\n')[0];
+
+  assert.equal(
+    await fault('list xs = [1, 2]; xs[xs.length] = 3;'),
+    'error: List assignment is out of bounds.'
+  );
+  assert.equal(
+    await fault('list xs = [1, 2]; var i = -1; xs[i] += 3;'),
+    'error: List assignment is out of bounds.'
+  );
+  assert.equal(
+    await fault('list xs = [1, 2]; var i = 0.5; print(xs[i]);'),
+    'error: Expected a finite integer.'
+  );
+  assert.equal(
+    await fault('list xs = []; xs.length--;'),
+    'error: List length cannot be negative.'
+  );
+  assert.equal(
+    await fault(`
+      struct P { x: number, y: number }
+      list ps: P[] = [{ x: 1, y: 2 }];
+      var i = 1;
+      ps[i] = { x: 3, y: 4 };
+    `),
+    'error: List assignment is out of bounds.'
+  );
+  assert.equal(
+    await fault(`
+      list xs = [0];
+      function* flood() { repeat (200000) { xs.push(1); } }
+      flood();
+    `),
+    'error: List length exceeds the Scratch limit.'
+  );
+  assert.deepEqual(await execute(`
+    struct P { x: number, y: number }
+    list ps: P[] = [{ x: 1, y: 2 }];
+    list xs = [1, 2];
+    var i = 1;
+    xs[i] = xs[i - 1] + 5;
+    ps[i - 1].y += xs[i];
+    for (var p of ps) { p.x = p.y; }
+    xs.length--;
+    print(\`\${xs.join()} \${ps[0].x}\`);
+  `, true), ['1 8']);
 });

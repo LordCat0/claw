@@ -80,6 +80,24 @@ test('compiles to one counter and one while loop', async () => {
   });
 });
 
+test('loops over struct lists work on the rows directly', async () => {
+  const blocks = await compile(`
+    struct P { x: number, y: number, vx: number }
+    list ps: P[] = [{ x: 1, y: 2, vx: 3 }];
+    for (var p of ps) { p.x += p.vx; }
+  `);
+  const counts = opcodes(blocks);
+  const replace = Object.values(blocks).find(block =>
+    block.opcode === 'data_replaceitemoflist'
+  );
+
+  assert.equal(counts.data_setvariableto, 1);
+  assert.equal(counts.data_itemoflist, 2);
+  assert.equal(counts.data_replaceitemoflist, 1);
+  assert.equal(counts.operator_subtract, undefined);
+  assert.equal(replace.inputs.INDEX[1][0], 12);
+});
+
 test('folds break into the same while loop without helpers', async () => {
   const counts = opcodes(await compile(`
     list a = [1, 2];

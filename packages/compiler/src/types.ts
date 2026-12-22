@@ -551,6 +551,10 @@ export interface VariableBinding {
   constant?: boolean;
   get?: FunctionBinding | [1, [10, string]];
   set?: FunctionBinding;
+  // writes that need more than one setter block, like list items
+  store?: (value: ScratchInput, scope: Scope) => string;
+  // saves whatever the binding points at before later blocks can move it
+  pin?: (scope: Scope) => void;
 }
 
 export interface ObjectBinding {
@@ -567,6 +571,11 @@ export interface ListBinding {
   kind: 'list';
   field: [string, string];
   constant: boolean;
+  // lists of structs keep one scratch list per field, so field is just the first one
+  struct?: {
+    type: StructType;
+    fields: ListBinding[];
+  };
 }
 
 export type Binding =

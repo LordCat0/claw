@@ -52,8 +52,8 @@ export default class Calls {
           asValue
         );
 
-        if (typeof result === 'string' || Array.isArray(result)) {
-          return [result];
+        if (Array.isArray(result)) {
+          return result;
         }
 
         throw new Error('Use a list declaration to store a list result.');
@@ -98,6 +98,17 @@ export default class Calls {
       throw new Error(
         `Function expects ${fn.args.length} arguments, got ${expressions.length}.`
       );
+    }
+
+    const [first] = expressions;
+    const list =
+      fn.args[0] === 'list' &&
+      first.type === NodeType.Identifier &&
+      scope.resolve(first.name);
+
+    // raw list blocks touch every field of a list of structs
+    if (list && list.kind === 'list' && list.struct) {
+      return code.lists.spread(fn, list, expressions.slice(1), scope);
     }
 
     const args = this.arguments(fn, expressions, scope);

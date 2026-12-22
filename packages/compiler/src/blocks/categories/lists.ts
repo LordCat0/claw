@@ -2,16 +2,22 @@ import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 import ASTBuilder from '../../ast.ts';
 import Tokenizer from '../../tokenizer.ts';
+import { structType, type StructType } from '../../check/values.ts';
 import { globals } from '../index.ts';
 import { internals, listMethods } from './list-bindings.ts';
 import data from './data.ts';
 import {
   NodeType,
+  type BlockOptions,
   type Expression,
   type FunctionBinding,
   type FunctionDeclaration,
+  type IndexExpression,
   type ListBinding,
-  type ScratchInput
+  type ObjectBinding,
+  type ScratchInput,
+  type TypeSyntax,
+  type VariableBinding
 } from '../../types.ts';
 import type Generator from '../../emit/generator.ts';
 import Scope from '../../emit/scope.ts';
@@ -19,6 +25,8 @@ import Scope from '../../emit/scope.ts';
 const LIST_LIMIT = 200000;
 const zero: ScratchInput = [1, [4, 0]];
 const end: ScratchInput = [1, [4, LIST_LIMIT]];
+const blank: ScratchInput = [1, [10, '']];
+const last: ScratchInput = [1, [10, 'last']];
 const defaults: Record<string, ScratchInput[]> = {
   fill: [zero, end],
   lastIndexOf: [end],
@@ -26,10 +34,34 @@ const defaults: Record<string, ScratchInput[]> = {
 };
 const createsList = ['slice', 'copy', 'concat', 'splice', 'remove', 'map', 'filter'];
 const returnsList = [...createsList, 'clear', 'fill', 'reverse', 'sort'];
+// these compare or join whole items, which structs can't do
+const scalarOnly = ['sort', 'join', 'indexOf', 'lastIndexOf', 'includes'];
+// where each method's whole-item arguments start (fill only takes one, up front)
+const firstItem: Record<string, number> = {
+  push: 0,
+  unshift: 0,
+  fill: 0,
+  insert: 1,
+  splice: 2
+};
+// arguments that are positions or counts, which debug builds check
+const positions: Record<string, number[]> = {
+  at: [0],
+  slice: [0, 1],
+  insert: [0],
+  splice: [0, 1],
+  remove: [0, 1],
+  fill: [1, 2],
+  indexOf: [1],
+  includes: [1],
+  lastIndexOf: [1]
+};
+// these reporters give the same answer every time within one statement
+const repeatable = /^(operator_(?!random)|data_itemoflist$|data_lengthoflist$|argument_)/;
 export const listRuntimePath = fileURLToPath(
   new URL('../../internal/lists.claw', import.meta.url)
 );
-const listBlocks = data.internals.lists.members;
+const listBlocks: Record<string, FunctionBinding> = data.internals.lists.members;
 
 class ListOperations {
   private code: Generator;
@@ -100,12 +132,32 @@ class ListOperations {
   }
 
   /**
-   * allocates an empty scratch list and returns its binding.
-   * @param name - base name for the scratch list.
+   * allocates an empty scratch list, or one per field for a list of structs.
+   * @param name - base name for the scratch lists.
    * @param [constant=false] - whether the list binding is read-only.
+   * @param [type] - struct held by each item, if any.
    * @returns the new list binding.
+   * @throws {Error} when the struct has no fields to store.
    */
-  create (name: string, constant = false): ListBinding {
+  create (name: string, constant = false, type?: StructType): ListBinding {
+    if (type) {
+      if (!type.fields.length) {
+        throw new Error(`A list of '${type.name}' needs a struct with fields.`);
+      }
+
+      const fields = type.fields.map(field => this.create(`${name}.${field}`));
+
+      return {
+        kind: 'list',
+        field: fields[0].field,
+        constant,
+        struct: {
+          type,
+          fields
+        }
+      };
+    }
+
     const id = this.code.id();
     const field: ListBinding['field'] = [`${name}@${id}`, id];
     this.code.root.lists[id] = [field[0], []];
@@ -115,6 +167,30 @@ class ListOperations {
       field,
       constant
     };
+  }
+
+  // a list of structs keeps one scratch list per field, everything else has just one
+  private columns (list: ListBinding) {
+    return list.struct?.fields ?? [list];
+  }
+
+  /**
+   * finds the list a name or member points at, without emitting anything.
+   * @param expression - expression that might name a list.
+   * @param scope - scope used to resolve names.
+   * @returns the list binding, or null.
+   */
+  private named (expression: Expression, scope: Scope): ListBinding | null {
+    if (
+      expression.type !== NodeType.Identifier &&
+      expression.type !== NodeType.MemberExpression
+    ) {
+      return null;
+    }
+
+    const binding = this.code.resolveBinding(expression, scope);
+
+    return binding?.kind === 'list' ? binding : null;
   }
 
   /**
@@ -129,15 +205,6 @@ class ListOperations {
     scope: Scope,
     target?: ListBinding
   ): ListBinding | null {
-    if (
-      expression.type === NodeType.Identifier ||
-      expression.type === NodeType.MemberExpression
-    ) {
-      const binding = this.code.resolveBinding(expression, scope);
-
-      return binding?.kind === 'list' ? binding : null;
-    }
-
     if (
       expression.type === NodeType.CallExpression &&
       expression.callee.type === NodeType.MemberExpression &&
@@ -160,30 +227,11 @@ class ListOperations {
       }
     }
 
-    return null;
+    return this.named(expression, scope);
   }
 
   length (list: ListBinding) {
-    return this.emitBlock(list, 'length');
-  }
-
-  /**
-   * builds an item block without adding it to the project yet.
-   * @param list - list to read from.
-   * @param index - one-based item position.
-   * @returns the item block.
-   */
-  item (list: ListBinding, index: ScratchInput) {
-    const definition: FunctionBinding = listBlocks.item;
-
-    return definition.create(
-      {
-        inputs: [null, index],
-        fields: [list.field],
-        bodies: []
-      },
-      this.code
-    );
+    return this.report(list, 'length');
   }
 
   /**
@@ -206,11 +254,31 @@ class ListOperations {
   }
 
   contents (list: ListBinding) {
-    return this.emitBlock(list, 'contents');
+    return this.report(list, 'contents');
   }
 
   /**
-   * checks a computed list index or length unless it is already a valid integer.
+   * finds the struct behind an Item annotation in the list helpers.
+   * @param annotation - type written on a helper variable or parameter.
+   * @param scope - helper scope with its source list bound.
+   * @returns the source list's struct, or undefined for plain items.
+   */
+  itemType (annotation: TypeSyntax | undefined, scope: Scope) {
+    if (
+      !scope.internal ||
+      annotation?.kind !== 'reference' ||
+      annotation.name !== 'Item'
+    ) {
+      return;
+    }
+
+    const source = scope.resolve('source');
+
+    return source?.kind === 'list' ? source.struct?.type : undefined;
+  }
+
+  /**
+   * checks a computed list index or length in debug builds.
    * @param value - index or length input to check.
    * @param scope - scope receiving any runtime checks.
    * @returns an input holding the checked integer.
@@ -218,7 +286,10 @@ class ListOperations {
   private integer (value: ScratchInput, scope: Scope) {
     const literal = this.code.literalNumber(value);
 
-    if (Number.isInteger(literal) && Math.abs(literal) <= LIST_LIMIT) {
+    if (
+      !this.code.debug.enabled ||
+      (Number.isInteger(literal) && Math.abs(literal) <= LIST_LIMIT)
+    ) {
       return value;
     }
 
@@ -228,55 +299,162 @@ class ListOperations {
       return value;
     }
 
-    return this.builtin('integer', [value], scope);
+    // the next check would overwrite this answer, so tuck it away
+    return this.code.capture(this.builtin('integer', [value], scope), scope);
   }
 
   /**
-   * builds access to an item or list length, checking an assignment index only once.
-   * @param list - list being accessed.
-   * @param input - zero-based item index, or null for the list length.
-   * @param scope - scope receiving access and update blocks.
-   * @param writing - whether the index must stay stable during an assignment.
-   * @returns helpers to read, write, and change the selected target.
+   * checks whether an input can be read twice in one statement and agree with itself.
+   * @param input - input to inspect.
+   * @param [written] - list of structs whose fields get written between the reads.
+   * @returns whether reading it again is safe.
    */
-  target (
-    list: ListBinding,
-    input: ScratchInput | null,
-    scope: Scope,
-    writing: boolean
-  ) {
-    let index = input && this.integer(input, scope);
+  private steady (input: ScratchInput, written?: ListBinding): boolean {
+    const id = input[1];
 
-    if (writing && index) {
-      index = this.code.capture(index, scope);
+    if (Array.isArray(id)) {
+      return true;
     }
 
-    return {
-      read: () =>
-        index
-          ? this.emitBlock(list, 'item', [this.offset(index, 1)])
-          : this.length(list),
-      write: (value: ScratchInput) => {
-        if (index) {
-          this.callHelper('listSet', list, scope, [index, value], false);
-        } else {
-          this.callHelper(
-            'listResize',
-            list,
-            scope,
-            [this.integer(value, scope)],
-            false
-          );
+    const block = this.code.root.blocks[String(id)];
+
+    if (!block || !repeatable.test(block.opcode)) {
+      return false;
+    }
+
+    // one field gets written before the next one asks for its index again
+    const moving =
+      block.opcode === 'data_itemoflist' &&
+      written?.struct?.fields.some(column => column.field[1] === block.fields.LIST[1]);
+
+    return (
+      !moving &&
+      Object.values(block.inputs).every(child => this.steady(child, written))
+    );
+  }
+
+  /**
+   * builds a variable (or a struct of them) living at one position of a list.
+   * @param list - list holding the item.
+   * @param at - builds the one-based position, called once for every block.
+   * @param [constant=false] - whether the item is read-only.
+   * @param [pin] - saves the position before later blocks can move it.
+   * @param [check] - debug check to run before each write.
+   * @returns a variable for a plain list, or a struct for a list of structs.
+   */
+  slot (
+    list: ListBinding,
+    at: () => ScratchInput,
+    constant = false,
+    pin?: VariableBinding['pin'],
+    check?: (scope: Scope) => void
+  ): VariableBinding | ObjectBinding {
+    const fields = this.columns(list).map((column): VariableBinding => ({
+      kind: 'variable',
+      constant,
+      pin,
+      get: {
+        kind: 'function',
+        blockType: 'reporter',
+        args: [],
+        create: () => this.block(column, 'item', [at()])
+      },
+      store: (value, scope) => {
+        check?.(scope);
+
+        return this.emit(column, 'replace', [at()], scope, [value]);
+      }
+    }));
+
+    return list.struct
+      ? this.code.struct(list.struct.type, fields, constant)
+      : fields[0];
+  }
+
+  /**
+   * turns `list[i]` into a binding that reads and writes the list directly.
+   * the index is only worked out once the binding gets used.
+   * @param node - index expression that might point into a list.
+   * @param scope - scope receiving the index evaluation.
+   * @param [compute=false] - whether the list itself may be a call that emits blocks.
+   * @returns the item binding, or undefined when the object is not a list.
+   */
+  item (node: IndexExpression, scope: Scope, compute = false) {
+    const list = compute
+      ? this.resolve(node.object, scope)
+      : this.named(node.object, scope);
+
+    if (!list) {
+      return;
+    }
+
+    const code = this.code;
+    // reading a plain item only asks for the index once, anything else may ask again
+    const reused = !compute || !!list.struct;
+    let index: ScratchInput;
+
+    const settle = () => {
+      if (!index) {
+        index = this.integer(code.value(node.index, scope), scope);
+
+        if (reused && !this.steady(index, compute ? undefined : list)) {
+          index = code.capture(index, scope);
         }
+      }
+
+      return index;
+    };
+
+    return this.slot(
+      list,
+      () => this.offset(settle(), 1),
+      false,
+      target => {
+        index = code.capture(settle(), target);
+      },
+      this.code.debug.enabled
+        ? target => this.callHelper('listCheck', list, target, [settle()], false)
+        : undefined
+    );
+  }
+
+  /**
+   * builds access to a list's length for reading, assigning, and stepping.
+   * @param list - list being measured or resized.
+   * @param scope - scope receiving update blocks.
+   * @returns helpers to read, write, and change the length.
+   */
+  size (list: ListBinding, scope: Scope) {
+    const code = this.code;
+
+    return {
+      read: () => this.length(list),
+      write: (value: ScratchInput) => {
+        const count = this.integer(value, scope);
+
+        if (this.code.debug.enabled && !(code.literalNumber(count) >= 0)) {
+          const negative = code.reporter('operator_lt', {
+            OPERAND1: count,
+            OPERAND2: zero
+          });
+          this.failIf(negative, 'List length cannot be negative.', scope);
+        }
+
+        this.callHelper('listResize', list, scope, [count], false);
       },
       changeLength: (grow: boolean) => {
         if (grow) {
-          this.add(list, [[1, [10, '']]], scope);
-        } else {
-          const empty = this.code.equals(this.length(list), zero);
-          this.failIf(empty, 'List length cannot be negative.', scope);
-          this.emitBlock(list, 'delete', [[1, [10, 'last']]], scope);
+          this.add(list, [[blank]], scope);
+
+          return;
         }
+
+        if (this.code.debug.enabled) {
+          const empty = code.equals(this.length(list), zero);
+          this.failIf(empty, 'List length cannot be negative.', scope);
+        }
+
+        this.emit(list, 'delete', [last], scope);
       }
     };
   }
@@ -288,7 +466,7 @@ class ListOperations {
    * @param scope - scope receiving the assignment blocks.
    * @param [initializing=false] - whether this is the list's first assignment.
    * @returns {void}
-   * @throws {Error} when the value is not a list or exceeds the size limit.
+   * @throws {Error} when the value is not a matching list or exceeds the size limit.
    */
   assign (
     target: ListBinding,
@@ -304,13 +482,21 @@ class ListOperations {
         throw new Error('List length exceeds the Scratch limit.');
       }
 
-      const values = this.parseItems(elements, scope, !initializing);
-      this.emitBlock(target, 'clear', [], scope);
+      const rows = this.parseItems(target, elements, scope, !initializing);
 
-      for (const value of values) {
-        this.emitBlock(target, 'add', [value], scope);
-      }
+      // one field at a time, so literal lists can get preloaded
+      this.columns(target).forEach((column, i) => {
+        this.emit(column, 'clear', [], scope);
 
+        for (const row of rows) {
+          this.emit(column, 'add', [], scope, [row[i]]);
+        }
+      });
+
+      return;
+    }
+
+    if (!initializing && this.keep(target, expression, scope)) {
       return;
     }
 
@@ -320,8 +506,12 @@ class ListOperations {
       initializing ? target : undefined
     );
 
-    if (!source) {
-      throw new Error('A list needs an array literal or another list.');
+    if (!source || !source.struct !== !target.struct) {
+      throw new Error(
+        target.struct
+          ? 'A list of structs needs an array literal or another list of structs.'
+          : 'A list needs an array literal or another list.'
+      );
     }
 
     if (source !== target) {
@@ -337,7 +527,8 @@ class ListOperations {
    * @param scope - scope receiving the call blocks.
    * @param asValue - whether the result is needed.
    * @param [target] - list to use for a new result.
-   * @returns the result input, result list, or last command block id.
+   * @returns the result inputs (one per field for a struct item), the result list,
+   * or the last command block id in an array.
    * @throws {Error} when the method, arguments, or result use is invalid.
    */
   call (
@@ -347,9 +538,13 @@ class ListOperations {
     scope: Scope,
     asValue: boolean,
     target?: ListBinding
-  ): ScratchInput | ListBinding {
+  ): ScratchInput[] | ListBinding {
     if (!Object.hasOwn(listMethods, name)) {
       throw new Error(`Unknown list method "${name}".`);
+    }
+
+    if (list.struct && scalarOnly.includes(name)) {
+      throw new Error(`List method '${name}' doesn't work on lists of structs.`);
     }
 
     const [minimum, maximum] = listMethods[name];
@@ -360,7 +555,9 @@ class ListOperations {
 
     const compiler = this.code;
     const result =
-      asValue && createsList.includes(name) ? target || this.create('$list') : null;
+      asValue && createsList.includes(name)
+        ? target || this.create('$list', false, this.made(list, name, expressions[0]))
+        : null;
 
     if (name === 'map' || name === 'filter' || name === 'forEach') {
       if (name === 'forEach' && asValue) {
@@ -369,90 +566,79 @@ class ListOperations {
 
       this.transform(list, name, expressions[0], result, scope);
 
-      return result || scope.lastBlock;
+      return result || [scope.lastBlock];
     }
 
     if (name === 'concat') {
-      const values: (ListBinding | ScratchInput)[] = [];
+      const parts: (ListBinding | ScratchInput[])[] = [];
 
       for (const expression of expressions) {
         if (expression.type === NodeType.ArrayExpression) {
-          for (const value of this.parseItems(expression.elements, scope, true)) {
-            values.push(value);
-          }
+          parts.push(...this.parseItems(list, expression.elements, scope, true));
 
           continue;
         }
 
         const source = this.resolve(expression, scope);
-        values.push(source ?? this.parseItems([expression], scope, true)[0]);
+        parts.push(source ?? this.parseItems(list, [expression], scope, true)[0]);
       }
 
       if (result) {
         this.copy(list, result, scope);
 
-        for (const value of values) {
-          if (typeof value === 'object' && 'field' in value) {
-            this.callHelper('listAppend', value, scope, [zero, end], false, result);
+        for (const part of parts) {
+          if (Array.isArray(part)) {
+            this.add(result, [part], scope);
           } else {
-            this.add(result, [value], scope);
+            this.append(part, result, [zero, end], scope);
           }
         }
       }
 
-      return result || scope.lastBlock;
+      return result || [scope.lastBlock];
     }
 
     const mutates = ['push', 'unshift', 'insert', 'splice', 'remove'].includes(name);
-    const inputs = this.parseItems(
+    const rows = this.parseItems(
+      list,
       expressions,
       scope,
-      mutates && expressions.length > 1
+      mutates && expressions.length > 1,
+      index => (name === 'fill' ? index === 0 : index >= firstItem[name])
     );
-    const [first, second] = inputs;
+
+    for (const index of positions[name] ?? []) {
+      if (rows[index]) {
+        rows[index] = [this.integer(rows[index][0], scope)];
+      }
+    }
+
+    const [first, second] = rows.map(row => row[0]);
 
     switch (name) {
-      case 'at': {
-        const offset = compiler.literalNumber(first);
-
-        if (offset === -1) {
-          return this.emitBlock(list, 'item', [[1, [10, 'last']]]);
-        }
-
-        if (Number.isInteger(offset) && offset < 0 && offset >= -LIST_LIMIT) {
-          return this.emitBlock(list, 'item', [
-            this.offset(this.length(list), offset + 1)
-          ]);
-        }
-
-        if (offset >= 0) {
-          return this.target(list, first, scope, false).read();
-        }
-
-        return this.callHelper('listAt', list, scope, inputs, asValue);
-      }
+      case 'at':
+        return this.at(list, first, scope);
 
       case 'push':
-        this.add(list, inputs, scope);
+        this.add(list, rows, scope);
 
-        return asValue ? this.length(list) : scope.lastBlock;
+        return [asValue ? this.length(list) : scope.lastBlock];
 
       case 'pop':
       case 'shift': {
-        const index =
-          name === 'pop' ? ([1, [10, 'last']] as ScratchInput) : compiler.number(1);
-        const value = asValue
-          ? compiler.capture(this.emitBlock(list, 'item', [index]), scope)
+        const index = name === 'pop' ? last : compiler.number(1);
+        const values = asValue
+          ? this.row(list, index).map(input => compiler.capture(input, scope))
           : null;
-        this.emitBlock(list, 'delete', [index], scope);
+        this.emit(list, 'delete', [index], scope);
 
-        return value || scope.lastBlock;
+        return values || [scope.lastBlock];
       }
 
       case 'clear':
-        this.emitBlock(list, 'clear', [], scope);
+        this.emit(list, 'clear', [], scope);
 
-        return asValue ? list : scope.lastBlock;
+        return asValue ? list : [scope.lastBlock];
 
       case 'show':
       case 'hide':
@@ -460,7 +646,7 @@ class ListOperations {
           throw new Error('This function does not return a value.');
         }
 
-        return this.emitBlock(list, name, [], scope);
+        return [this.emit(list, name, [], scope)];
 
       case 'slice':
       case 'copy':
@@ -468,7 +654,7 @@ class ListOperations {
           this.copy(list, result, scope, first ? [first, second || end] : undefined);
         }
 
-        return result || scope.lastBlock;
+        return result || [scope.lastBlock];
 
       case 'insert':
       case 'unshift':
@@ -479,8 +665,7 @@ class ListOperations {
             ? zero
             : this.builtin('bound', [first, this.length(list)], scope);
         const removes = name === 'splice' || name === 'remove';
-        const firstItem = removes ? 2 : 1;
-        const values = name === 'unshift' ? inputs : inputs.slice(firstItem);
+        const values = name === 'unshift' ? rows : rows.slice(removes ? 2 : 1);
 
         if (removes) {
           const count =
@@ -490,7 +675,7 @@ class ListOperations {
 
         this.add(list, values, scope, position);
 
-        return result || (asValue && !removes ? this.length(list) : scope.lastBlock);
+        return result || [asValue && !removes ? this.length(list) : scope.lastBlock];
       }
 
       case 'indexOf':
@@ -498,27 +683,30 @@ class ListOperations {
         const fromStart = !second || compiler.literalNumber(second) === 0;
 
         if (fromStart && name === 'includes') {
-          return this.emitBlock(list, 'contains', [first]);
+          return [this.report(list, 'contains', [first])];
         }
 
         const index = !fromStart
-          ? this.callHelper('listIndexOf', list, scope, inputs, asValue)
-          : this.offset(this.emitBlock(list, 'indexOf', [first]), -1);
+          ? this.callHelper('listIndexOf', list, scope, [first, second], asValue)
+          : this.offset(this.report(list, 'indexOf', [first]), -1);
 
         if (name === 'includes' && asValue) {
-          return compiler.reporter('operator_gt', {
-            OPERAND1: index,
-            OPERAND2: compiler.number(-1)
-          });
+          return [
+            compiler.reporter('operator_gt', {
+              OPERAND1: index,
+              OPERAND2: compiler.number(-1)
+            })
+          ];
         }
 
-        return index;
+        return [index];
       }
 
       default: {
         const helperName = `list${name[0].toUpperCase()}${name.slice(1)}`;
         const returnsSource = returnsList.includes(name);
-        inputs.push(...(defaults[name] || []).slice(inputs.length - minimum));
+        const inputs = rows.flat();
+        inputs.push(...(defaults[name] || []).slice(expressions.length - minimum));
 
         const value = this.callHelper(
           helperName,
@@ -528,9 +716,71 @@ class ListOperations {
           asValue && !returnsSource
         );
 
-        return asValue && returnsSource ? list : value;
+        return asValue && returnsSource ? list : [value];
       }
     }
+  }
+
+  /**
+   * picks the struct a new result list holds, if it holds one.
+   * @param list - list the method was called on.
+   * @param name - method making the new list.
+   * @param [callback] - map callback, whose result decides the items.
+   * @returns the struct for the new list's items, or undefined for plain items.
+   */
+  private made (list: ListBinding, name: string, callback?: Expression) {
+    if (name !== 'map') {
+      return list.struct?.type;
+    }
+
+    const type = callback && this.code.types.facts(callback).expressionType;
+
+    if (typeof type === 'object' && type.kind === 'function') {
+      return structType(type.result());
+    }
+  }
+
+  /**
+   * reads an item, counting from the end for negative indexes.
+   * @param list - list to read from.
+   * @param index - zero-based index, negative to count from the end.
+   * @param scope - scope receiving any index capture.
+   * @returns the item's inputs, one per field.
+   */
+  private at (list: ListBinding, index: ScratchInput, scope: Scope) {
+    const code = this.code;
+    const offset = code.literalNumber(index);
+
+    if (offset === -1) {
+      return this.row(list, last);
+    }
+
+    if (Number.isInteger(offset) && offset < 0 && offset >= -LIST_LIMIT) {
+      return this.row(list, this.offset(this.length(list), offset + 1));
+    }
+
+    if (offset >= 0) {
+      return this.row(list, this.offset(index, 1));
+    }
+
+    // scratch counts true as 1, so this adds the length only for negative indexes
+    const shared = this.steady(index) ? index : code.capture(index, scope);
+    const wrap = code.reporter('operator_multiply', {
+      NUM1: code.reporter('operator_lt', {
+        OPERAND1: shared,
+        OPERAND2: zero
+      }),
+      NUM2: this.length(list)
+    });
+    const position = code.reporter('operator_add', {
+      NUM1: this.offset(shared, 1),
+      NUM2: wrap
+    });
+
+    return this.row(
+      list,
+      this.columns(list).length > 1 ? code.capture(position, scope) : position
+    );
   }
 
   /**
@@ -550,7 +800,7 @@ class ListOperations {
     result?: ListBinding
   ) {
     if (result) {
-      this.emitBlock(result, 'clear', [], scope);
+      this.emit(result, 'clear', [], scope);
     }
 
     if (this.code.literalNumber(count) === 1) {
@@ -558,12 +808,7 @@ class ListOperations {
 
       if (result) {
         const take = scope.createChild();
-        this.emitBlock(
-          result,
-          'add',
-          [this.emitBlock(list, 'item', [position])],
-          take
-        );
+        this.emit(result, 'add', [], take, this.row(list, position));
 
         const exists = this.code.reporter('operator_lt', {
           OPERAND1: start,
@@ -572,13 +817,12 @@ class ListOperations {
         this.code.branch(scope, exists, take);
       }
 
-      this.emitBlock(list, 'delete', [position], scope);
+      this.emit(list, 'delete', [position], scope);
 
       return;
     }
 
-    const size = this.integer(count, scope);
-    const removed = this.callHelper('listDeleteCount', list, scope, [start, size]);
+    const removed = this.callHelper('listDeleteCount', list, scope, [start, count]);
 
     if (result) {
       this.callHelper('listTake', list, scope, [start, removed], false, result);
@@ -588,33 +832,118 @@ class ListOperations {
   }
 
   /**
-   * binds a scratch list block to its list and emits it as a command or reporter.
-   * @param list - list bound to the block's list field.
+   * builds one scratch list block without adding it to the project.
+   * @param column - single scratch list for the block's list field.
    * @param method - scratch list operation to build.
-   * @param [inputs] - inputs after the list argument.
-   * @param [scope] - command destination, omitted for reporters.
-   * @returns the command block id or reporter input.
+   * @param inputs - inputs after the list argument.
+   * @returns the block.
    */
-  private emitBlock (
-    list: ListBinding,
-    method: keyof typeof listBlocks,
-    inputs: ScratchInput[] = [],
-    scope?: Scope
-  ) {
-    const compiler = this.code;
-    const definition: FunctionBinding = listBlocks[method];
-    const block = definition.create(
+  private block (
+    column: ListBinding,
+    method: string,
+    inputs: ScratchInput[]
+  ): BlockOptions {
+    return listBlocks[method].create(
       {
         inputs: [null, ...inputs],
-        fields: [list.field],
+        fields: [column.field],
         bodies: []
       },
-      compiler
+      this.code
     );
+  }
 
-    return scope
-      ? compiler.append(scope, block)
-      : compiler.reporter(block.opcode, block.inputs, block.fields);
+  /**
+   * builds a reporter for a list, like its length.
+   * @param list - list to ask (a list of structs answers with its first field).
+   * @param method - scratch list reporter to build.
+   * @param [inputs] - inputs after the list argument.
+   * @returns the reporter input.
+   */
+  private report (list: ListBinding, method: string, inputs: ScratchInput[] = []) {
+    const block = this.block(list, method, inputs);
+
+    return this.code.reporter(block.opcode, block.inputs, block.fields);
+  }
+
+  /**
+   * reads every field of the item at a position.
+   * @param list - list to read from.
+   * @param position - one-based item position.
+   * @returns one input per field, or just one for a plain list.
+   */
+  private row (list: ListBinding, position: ScratchInput) {
+    return this.columns(list).map(column => this.report(column, 'item', [position]));
+  }
+
+  /**
+   * emits a list command, once for every field of a list of structs.
+   * @param list - list to change.
+   * @param method - scratch list command to build.
+   * @param inputs - inputs after the list argument, shared by every field.
+   * @param scope - scope receiving the blocks.
+   * @param [row] - item to store, one value per field or a single one for them all.
+   * @returns the last command block id.
+   */
+  private emit (
+    list: ListBinding,
+    method: string,
+    inputs: ScratchInput[],
+    scope: Scope,
+    row?: ScratchInput[]
+  ) {
+    this.columns(list).forEach((column, i) => {
+      const values = row ? [...inputs, row[i] ?? row[0]] : inputs;
+      this.code.append(scope, this.block(column, method, values));
+    });
+
+    return scope.lastBlock;
+  }
+
+  /**
+   * runs a raw list block from the list helpers on every field of a list of structs.
+   * this is what lets one helper loop move whole items around.
+   * @param fn - raw list block binding.
+   * @param list - list of structs given as the block's list.
+   * @param expressions - arguments after the list.
+   * @param scope - scope receiving the blocks.
+   * @returns the item's inputs, the first field's answer, or the last command block id.
+   */
+  spread (
+    fn: FunctionBinding,
+    list: ListBinding,
+    expressions: Expression[],
+    scope: Scope
+  ): ScratchInput[] {
+    const code = this.code;
+    const { fields } = list.struct;
+
+    // text slots hold an item, so they get every field of it
+    const rows = expressions.map((expression, i) =>
+      fn.args[i + 1] === 10
+        ? code.values(expression, scope)
+        : [code.value(expression, scope)]
+    );
+    const build = (i: number) =>
+      fn.create(
+        {
+          inputs: [null, ...rows.map(row => row[i] ?? row[0])],
+          fields: [fields[i].field],
+          bodies: []
+        },
+        code
+      );
+
+    if (fn.blockType !== 'reporter') {
+      fields.forEach((_, i) => code.append(scope, build(i)));
+
+      return [scope.lastBlock];
+    }
+
+    // only reading an item needs every field, anything else can ask the first list
+    return (fn === listBlocks.item ? fields : fields.slice(0, 1)).map((_, i) =>
+      code.report(build(i), fn.resultType === 'boolean')
+    );
   }
 
   /**
@@ -637,73 +966,85 @@ class ListOperations {
   }
 
   /**
-   * evaluates scalar items in order, saving earlier values before side effects.
-   * @param expressions - scalar item expressions in evaluation order.
+   * evaluates method arguments in order, saving earlier values before side effects.
+   * @param list - list receiving the items, which decides how wide an item is.
+   * @param expressions - argument expressions in evaluation order.
    * @param scope - scope receiving their side effects.
-   * @param [capture=false] - whether to save every item before later changes.
-   * @returns the evaluated item inputs.
+   * @param [capture=false] - whether to save every value before later changes.
+   * @param [isItem] - picks the arguments that are whole items instead of plain values.
+   * @returns each argument's inputs, one for a plain value or one per field.
    * @throws {Error} when an item is an array literal.
    */
-  private parseItems (expressions: Expression[], scope: Scope, capture = false) {
-    const values: ScratchInput[] = [];
+  private parseItems (
+    list: ListBinding,
+    expressions: Expression[],
+    scope: Scope,
+    capture = false,
+    isItem = (index: number) => index >= 0
+  ) {
+    const rows: ScratchInput[][] = [];
     const compiler = this.code;
 
-    for (const expression of expressions) {
+    for (const [index, expression] of expressions.entries()) {
       if (expression.type === NodeType.ArrayExpression) {
         throw new Error('Scratch list items must be scalar values.');
       }
 
       const next = scope.createChild();
-      const value = compiler.value(expression, next);
+      const row =
+        list.struct && isItem(index)
+          ? compiler.values(expression, next)
+          : [compiler.value(expression, next)];
 
       if (next.firstBlock) {
-        values.forEach((previous, i) => {
-          values[i] = compiler.capture(previous, scope);
-        });
+        for (const previous of rows) {
+          previous.forEach((input, i) => {
+            previous[i] = compiler.capture(input, scope);
+          });
+        }
+
         compiler.extend(scope, next);
       }
 
-      values.push(capture ? compiler.capture(value, scope) : value);
+      rows.push(capture ? row.map(input => compiler.capture(input, scope)) : row);
     }
 
-    return values;
+    return rows;
   }
 
   /**
-   * checks the size limit and appends or inserts the given items.
+   * appends or inserts the given items, checking the size limit in debug builds.
    * @param list - list to add items to.
-   * @param values - evaluated item inputs.
+   * @param rows - evaluated items, with one input per field.
    * @param scope - scope receiving the insertion blocks.
    * @param [start] - zero-based insertion position, omitted to append.
    * @returns {void}
    */
   private add (
     list: ListBinding,
-    values: ScratchInput[],
+    rows: ScratchInput[][],
     scope: Scope,
     start?: ScratchInput
   ) {
-    if (!values.length) {
+    if (!rows.length) {
       return;
     }
 
     const compiler = this.code;
-    const full = compiler.reporter('operator_gt', {
-      OPERAND1: this.length(list),
-      OPERAND2: compiler.number(LIST_LIMIT - values.length)
-    });
-    this.failIf(full, 'List length exceeds the Scratch limit.', scope);
 
-    for (const [index, value] of values.entries()) {
+    if (this.code.debug.enabled) {
+      const full = compiler.reporter('operator_gt', {
+        OPERAND1: this.length(list),
+        OPERAND2: compiler.number(LIST_LIMIT - rows.length)
+      });
+      this.failIf(full, 'List length exceeds the Scratch limit.', scope);
+    }
+
+    for (const [index, row] of rows.entries()) {
       if (start) {
-        this.emitBlock(
-          list,
-          'insert',
-          [this.offset(start, index + 1), value],
-          scope
-        );
+        this.emit(list, 'insert', [this.offset(start, index + 1)], scope, row);
       } else {
-        this.emitBlock(list, 'add', [value], scope);
+        this.emit(list, 'add', [], scope, row);
       }
     }
   }
@@ -736,10 +1077,10 @@ class ListOperations {
     scope: Scope,
     range?: ScratchInput[]
   ) {
-    this.emitBlock(target, 'clear', [], scope);
+    this.emit(target, 'clear', [], scope);
 
     if (range) {
-      this.callHelper('listAppend', source, scope, range, false, target);
+      this.append(source, target, range, scope);
     } else {
       this.callHelper(
         'listTake',
@@ -750,6 +1091,27 @@ class ListOperations {
         target
       );
     }
+  }
+
+  /**
+   * adds a range of the source to the end of the target.
+   * @param source - list to read from.
+   * @param target - list to grow.
+   * @param range - start and end inputs.
+   * @param scope - scope receiving the blocks.
+   * @returns {void}
+   */
+  private append (
+    source: ListBinding,
+    target: ListBinding,
+    range: ScratchInput[],
+    scope: Scope
+  ) {
+    if (this.code.debug.enabled) {
+      this.callHelper('listRoom', source, scope, range, false, target);
+    }
+
+    this.callHelper('listAppend', source, scope, range, false, target);
   }
 
   /**
@@ -808,12 +1170,82 @@ class ListOperations {
   }
 
   /**
+   * checks that a filter callback has no way to look at the list it is filtering.
+   * @param node - callback syntax to search.
+   * @param list - list being filtered.
+   * @param scope - scope the callback was written in.
+   * @returns whether the callback only works from the item it is handed.
+   */
+  private detached (node: object, list: ListBinding, scope: Scope): boolean {
+    if (
+      'type' in node &&
+      (node.type === NodeType.Identifier || node.type === NodeType.MemberExpression)
+    ) {
+      let binding: ReturnType<Generator['resolveBinding']>;
+
+      try {
+        binding = this.code.resolveBinding(node as Expression, scope);
+      } catch {
+        binding = undefined;
+      }
+
+      // a user function could do anything, and the list itself is the whole problem
+      if (
+        (binding?.kind === 'function' && binding.procedure) ||
+        (binding?.kind === 'list' && binding.field[1] === list.field[1])
+      ) {
+        return false;
+      }
+    }
+
+    return Object.values(node).every(
+      child => !child || typeof child !== 'object' || this.detached(child, list, scope)
+    );
+  }
+
+  /**
+   * filters a list into itself with no second list, when nothing can tell the difference.
+   * @param target - list being assigned.
+   * @param expression - assigned value, which may be a filter of the same list.
+   * @param scope - scope receiving the filter.
+   * @returns whether the assignment was handled here.
+   */
+  private keep (target: ListBinding, expression: Expression, scope: Scope) {
+    if (
+      expression.type !== NodeType.CallExpression ||
+      expression.callee.type !== NodeType.MemberExpression ||
+      expression.callee.property !== 'filter' ||
+      expression.arguments.length !== 1
+    ) {
+      return false;
+    }
+
+    const [callback] = expression.arguments;
+
+    // outside warp code another script could catch the list half squeezed
+    if (
+      !scope.procedure?.warp ||
+      callback.type !== NodeType.FunctionExpression ||
+      callback.params.length > 2 ||
+      this.named(expression.callee.object, scope) !== target ||
+      !this.detached(callback, target, scope)
+    ) {
+      return false;
+    }
+
+    this.transform(target, 'filter', callback, null, scope, 'listKeep');
+
+    return true;
+  }
+
+  /**
    * binds a list callback and runs the matching map, filter, or for-each helper.
    * @param source - list to iterate over.
    * @param method - map, filter, or for-each operation.
    * @param expression - callback expression.
    * @param target - output list, or null when no list is produced.
    * @param scope - scope receiving the callback loop.
+   * @param [name] - helper to run in place of the method's usual one.
    * @returns {void}
    * @throws {Error} when the callback has unsupported parameters.
    */
@@ -822,7 +1254,8 @@ class ListOperations {
     method: string,
     expression: Expression,
     target: ListBinding | null,
-    scope: Scope
+    scope: Scope,
+    name = !target ? 'listEach' : method === 'map' ? 'listMap' : 'listFilter'
   ) {
     const compiler = this.code;
     let callback = compiler.resolveBinding(expression, scope);
@@ -855,10 +1288,9 @@ class ListOperations {
 
     if (target) {
       helper.define('target', target);
-      this.emitBlock(target, 'clear', [], scope);
+      this.emit(target, 'clear', [], scope);
     }
 
-    const name = !target ? 'listEach' : method === 'map' ? 'listMap' : 'listFilter';
     const node = this.template.body.body.find(
       (node): node is FunctionDeclaration =>
         node.type === NodeType.FunctionDeclaration && node.name === name

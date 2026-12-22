@@ -286,10 +286,18 @@ export default class Optimizer {
    * @param input - unused argument input to inspect.
    * @returns whether dropping the input has no side effects.
    */
-  private safeToDrop (input: ScratchInput) {
+  private safeToDrop (input: ScratchInput): boolean {
+    if (Array.isArray(input[1])) {
+      return true;
+    }
+
+    const block = this.blocks[String(input[1])];
+
+    // reading list items and doing math never changes anything
     return (
-      Array.isArray(input[1]) ||
-      this.blocks[String(input[1])]?.opcode === 'argument_reporter_string_number'
+      /^(argument_reporter_string_number|operator_\w+|data_itemoflist|data_lengthoflist)$/
+        .test(block?.opcode) &&
+      Object.values(block.inputs).every(child => this.safeToDrop(child))
     );
   }
 

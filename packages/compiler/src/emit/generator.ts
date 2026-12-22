@@ -70,6 +70,10 @@ export default class Generator extends Blocks {
       return scope.resolve(node.name);
     }
 
+    if (node.type === NodeType.IndexExpression) {
+      return this.lists.item(node, scope);
+    }
+
     if (node.type !== NodeType.MemberExpression) {
       return;
     }
@@ -130,7 +134,7 @@ export default class Generator extends Blocks {
     const type = this.types.facts(node).struct;
 
     if (!type) {
-      return [this.value(node, scope)];
+      return this.helperItem(node, scope) ?? [this.value(node, scope)];
     }
 
     switch (node.type) {
@@ -162,7 +166,11 @@ export default class Generator extends Blocks {
       case NodeType.CallExpression:
         return this.calls.emit(node, scope, true);
       default: {
-        const binding = this.resolveBinding(node, scope);
+        // an item of a list made on the spot, like ps.slice(1)[0]
+        const binding =
+          node.type === NodeType.IndexExpression
+            ? this.lists.item(node, scope, true)
+            : this.resolveBinding(node, scope);
 
         if (binding?.kind === 'object' && binding.struct) {
           return binding.struct.fields.map(field => this.read(field));
@@ -174,6 +182,29 @@ export default class Generator extends Blocks {
 
         throw new Error('Expected a struct value.');
       }
+    }
+  }
+
+  /**
+   * reads a whole item inside the list helpers, which have no type facts to go on.
+   * @param node - helper expression that may hold every field of a struct item.
+   * @param scope - scope receiving evaluation blocks.
+   * @returns the item's inputs, or undefined when the usual rules apply.
+   */
+  private helperItem (node: Expression, scope: Scope) {
+    if (!scope.internal) {
+      return;
+    }
+
+    if (node.type === NodeType.CallExpression) {
+      return this.calls.emit(node, scope, true);
+    }
+
+    const binding =
+      node.type === NodeType.Identifier ? scope.resolve(node.name) : undefined;
+
+    if (binding?.kind === 'object' && binding.struct) {
+      return binding.struct.fields.map(field => this.read(field));
     }
   }
 
@@ -353,24 +384,34 @@ export default class Generator extends Blocks {
     node: Extract<Expression, { type: 'IndexExpression' | 'MemberExpression' }>,
     scope: Scope
   ) {
+    if (node.type === NodeType.IndexExpression) {
+      const item = this.lists.item(node, scope, true);
+
+      if (item?.kind === 'object') {
+        throw new Error('Expected a scalar value.');
+      }
+
+      return item ? this.read(item) : this.strings.read(node, scope);
+    }
+
     const list = this.lists.resolve(node.object, scope);
 
     return list
-      ? this.listTarget(node, scope, false, list).read()
+      ? this.listSize(node, scope, false, list).read()
       : this.strings.read(node, scope);
   }
 
   /**
-   * builds access to a list item, length, or contents for reading or writing.
-   * @param node - list index or property access.
+   * builds access to a list's length or contents for reading or writing.
+   * @param node - list property access.
    * @param scope - scope receiving access blocks.
    * @param [writing=false] - whether this access will be assigned to.
    * @param [list] - list the object already resolved to.
-   * @returns helpers for reading and updating the selected target.
+   * @returns helpers for reading and updating the property.
    * @throws {Error} when the object is not a list or the property cannot be assigned.
    */
-  private listTarget (
-    node: Extract<Expression, { type: 'IndexExpression' | 'MemberExpression' }>,
+  private listSize (
+    node: Extract<Expression, { type: 'MemberExpression' }>,
     scope: Scope,
     writing = false,
     list = this.lists.resolve(node.object, scope)
@@ -381,19 +422,17 @@ export default class Generator extends Blocks {
       );
     }
 
-    if (
-      writing &&
-      node.type === NodeType.MemberExpression &&
-      node.property !== 'length'
-    ) {
+    if (writing && node.property !== 'length') {
       throw new Error('Only the length property of a list can be assigned.');
     }
 
-    const index =
-      node.type === NodeType.IndexExpression ? this.value(node.index, scope) : null;
-    const target = this.lists.target(list, index, scope, writing);
+    const target = this.lists.size(list, scope);
 
-    if (node.type === NodeType.MemberExpression && node.property === 'contents') {
+    if (node.property === 'contents') {
+      if (list.struct) {
+        throw new Error("Lists of structs don't have 'contents'.");
+      }
+
       target.read = () => this.lists.contents(list);
     }
 
@@ -434,28 +473,39 @@ export default class Generator extends Blocks {
       return old ?? scope.lastBlock;
     }
 
-    if (
-      node.type !== NodeType.IndexExpression &&
-      node.type !== NodeType.MemberExpression
-    ) {
+    if (node.type !== NodeType.MemberExpression) {
       throw new Error('This variable cannot be incremented or decremented.');
     }
 
-    const target = this.listTarget(node, scope, true);
+    const target = this.listSize(node, scope, true);
     const old = asValue ? this.capture(target.read(), scope) : null;
-
-    if (node.type === NodeType.MemberExpression) {
-      target.changeLength(operator === '++');
-    } else {
-      target.write(
-        this.reporter('operator_add', {
-          NUM1: old ?? target.read(),
-          NUM2: delta
-        })
-      );
-    }
+    target.changeLength(operator === '++');
 
     return asValue ? old : scope.lastBlock;
+  }
+
+  /**
+   * checks whether an input reads any of the given struct fields.
+   * @param input - input to inspect.
+   * @param fields - variables that are about to change.
+   * @returns whether the input depends on one of them.
+   */
+  private reads (input: ScratchInput, fields: VariableBinding[]): boolean {
+    const id = input[1];
+    const stored = (name: unknown) =>
+      fields.some(field => field.storage && field.storage[1] === name);
+
+    if (Array.isArray(id)) {
+      return id[0] === 12 && stored(id[2]);
+    }
+
+    const block = this.root.blocks[String(id)];
+
+    return (
+      !!block &&
+      (stored(block.fields.VARIABLE?.[1]) ||
+        Object.values(block.inputs).some(child => this.reads(child, fields)))
+    );
   }
 
   /**
@@ -474,9 +524,19 @@ export default class Generator extends Blocks {
         throw new Error('This struct cannot be reassigned.');
       }
 
-      let values = this.values(value, scope);
+      const next = scope.createChild();
+      let values = this.values(value, next);
 
-      if (value.type === NodeType.StructLiteral) {
+      if (next.firstBlock) {
+        binding.struct.fields[0].pin?.(scope);
+        this.extend(scope, next);
+      }
+
+      // writing one field at a time must not change what the later fields read
+      if (
+        value.type === NodeType.StructLiteral ||
+        values.slice(1).some(input => this.reads(input, binding.struct.fields))
+      ) {
         values = values.map(input => this.capture(input, scope));
       }
 
@@ -516,19 +576,23 @@ export default class Generator extends Blocks {
           scope
         );
       } else {
+        const next = scope.createChild();
         const input = operator
-          ? this.operators.binary(operator, target, value, scope)
-          : this.value(value, scope);
+          ? this.operators.binary(operator, target, value, next, this.read(binding))
+          : this.value(value, next);
+
+        if (next.firstBlock) {
+          binding.pin?.(scope);
+          this.extend(scope, next);
+        }
+
         this.write(binding, input, scope);
       }
-    } else if (
-      target.type === NodeType.IndexExpression ||
-      target.type === NodeType.MemberExpression
-    ) {
-      const item = this.listTarget(target, scope, true);
-      item.write(
+    } else if (target.type === NodeType.MemberExpression) {
+      const size = this.listSize(target, scope, true);
+      size.write(
         operator
-          ? this.operators.binary(operator, target, value, scope, item.read())
+          ? this.operators.binary(operator, target, value, scope, size.read())
           : this.value(value, scope)
       );
     } else {
@@ -544,10 +608,11 @@ export default class Generator extends Blocks {
    */
   private declaration (node: VarDeclaration, scope: Scope) {
     const { name, init, constant, list } = node;
-    const type = this.types.facts(node).struct;
+    const facts = this.types.facts(node);
+    const type = facts.struct ?? this.lists.itemType(node.annotation, scope);
 
     if (list) {
-      const binding = this.lists.create(name, constant);
+      const binding = this.lists.create(name, constant, facts.itemStruct);
       this.lists.assign(binding, init, scope, true);
       scope.define(name, binding);
 

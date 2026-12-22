@@ -1,10 +1,14 @@
 type Scalar = number | string | boolean;
 
+// one scalar, or every field of a struct when the bound list holds structs
+type Item = Scalar;
+
 function* fail(message: string) -> never {
   compiler.fault(message);
   project.stopAll();
 }
 
+// debug builds call this before a computed index or length gets used
 function* integer(value: Scalar) -> number {
   if (value != math.floor(value)) {
     fail("Expected a finite integer.");
@@ -15,8 +19,8 @@ function* integer(value: Scalar) -> number {
   return value - 0;
 }
 
-function* bound(inputIndex: Scalar, count: number) -> number {
-  var index = integer(inputIndex);
+function* bound(inputIndex: number, count: number) -> number {
+  var index = inputIndex;
   if (index < 0) {
     index += count;
   }
@@ -30,19 +34,20 @@ function* bound(inputIndex: Scalar, count: number) -> number {
 }
 
 // The compiler binds source and target to specific Scratch lists.
-function* listHelpers(source: Scalar[], target: Scalar[]) -> void {
+function* listHelpers(source: Item[], target: Item[]) -> void {
   // the compiler ignores the star on map, filter and forEach
   // they copy the caller instead, so callbacks can still yield
   // Repeat takes a snapshot of the length. A callback can still shrink the source.
+  // The index counts from 1 so reading an item needs no extra math.
   function* listMap() -> void {
     var index = 0;
     repeat (source.length) {
       if (index < source.length) {
-        lists.add(target, callback(lists.item(source, index + 1), index));
+        index++;
+        lists.add(target, callback(lists.item(source, index), index - 1));
       } else {
         lists.add(target, "");
       }
-      index++;
     }
   }
 
@@ -50,12 +55,29 @@ function* listHelpers(source: Scalar[], target: Scalar[]) -> void {
     var index = 0;
     repeat (source.length) {
       if (index < source.length) {
-        var value = lists.item(source, index + 1);
-        if (callback(value, index)) {
-          lists.add(target, value);
+        index++;
+        if (callback(lists.item(source, index), index - 1)) {
+          lists.add(target, lists.item(source, index));
         }
       }
-      index++;
+    }
+  }
+
+  // Filters the source in place by sliding the keepers forward, then trims the leftovers.
+  function* listKeep() -> void {
+    var from = 0;
+    var to = 0;
+    repeat (source.length) {
+      from++;
+      if (callback(lists.item(source, from), from - 1)) {
+        to++;
+        if (to < from) {
+          lists.replace(source, to, lists.item(source, from));
+        }
+      }
+    }
+    repeat (from - to) {
+      lists.delete(source, "last");
     }
   }
 
@@ -63,40 +85,28 @@ function* listHelpers(source: Scalar[], target: Scalar[]) -> void {
     var index = 0;
     repeat (source.length) {
       if (index < source.length) {
-        callback(lists.item(source, index + 1), index);
+        index++;
+        callback(lists.item(source, index), index - 1);
       }
-      index++;
     }
   }
 
-  function* listAt(input: Scalar) -> Scalar {
-    var index = integer(input);
-    if (index < 0) {
-      index += lists.length(source);
-    }
-    // Scratch list positions start at 1.
-    return lists.item(source, index + 1);
-  }
-
-  function* listSet(index: number, value: Scalar) -> void {
-    var count = lists.length(source);
-    if (index < 0 || index > count) {
+  // debug builds call this before writing an item
+  function* listCheck(index: number) -> void {
+    if (index < 0 || index >= lists.length(source)) {
       fail("List assignment is out of bounds.");
     }
-    if (index == count) {
-      if (count == 200000) {
-        fail("List length exceeds the Scratch limit.");
-      }
-      lists.add(source, value);
-    } else {
-      lists.replace(source, index + 1, value);
+  }
+
+  // debug builds call this before appending a range to the target
+  function* listRoom(start: number, end: number) -> void {
+    var count = lists.length(source);
+    if (lists.length(target) + bound(end, count) - bound(start, count) > 200000) {
+      fail("List length exceeds the Scratch limit.");
     }
   }
 
   function* listResize(count: number) -> void {
-    if (count < 0) {
-      fail("List length cannot be negative.");
-    }
     var length = lists.length(source);
     repeat (length - count) {
       lists.delete(source, "last");
@@ -106,12 +116,9 @@ function* listHelpers(source: Scalar[], target: Scalar[]) -> void {
     }
   }
 
-  function* listAppend(startInput: Scalar, endInput: Scalar) -> void {
+  function* listAppend(startInput: number, endInput: number) -> void {
     var index = bound(startInput, lists.length(source)) + 1;
     var end = bound(endInput, lists.length(source)) + 1;
-    if (lists.length(target) + end - index > 200000) {
-      fail("List length exceeds the Scratch limit.");
-    }
     repeat (end - index) {
       lists.add(target, lists.item(source, index));
       index++;
@@ -159,7 +166,7 @@ function* listHelpers(source: Scalar[], target: Scalar[]) -> void {
     var left = 1;
     var right = lists.length(source);
     while (left < right) {
-      var value = lists.item(source, left);
+      var value: Item = lists.item(source, left);
       lists.replace(source, left, lists.item(source, right));
       lists.replace(source, right, value);
       left++;
@@ -167,7 +174,7 @@ function* listHelpers(source: Scalar[], target: Scalar[]) -> void {
     }
   }
 
-  function* listFill(value: Scalar, startInput: Scalar, endInput: Scalar) -> void {
+  function* listFill(value: Item, startInput: number, endInput: number) -> void {
     var index = bound(startInput, lists.length(source)) + 1;
     var end = bound(endInput, lists.length(source)) + 1;
     repeat (end - index) {
@@ -176,7 +183,7 @@ function* listHelpers(source: Scalar[], target: Scalar[]) -> void {
     }
   }
 
-  function* listIndexOf(value: Scalar, startInput: Scalar) -> number {
+  function* listIndexOf(value: Scalar, startInput: number) -> number {
     var index = bound(startInput, lists.length(source)) + 1;
     repeat (lists.length(source) - index + 1) {
       if (lists.item(source, index) == value) {
@@ -187,8 +194,8 @@ function* listHelpers(source: Scalar[], target: Scalar[]) -> void {
     return -1;
   }
 
-  function* listLastIndexOf(value: Scalar, startInput: Scalar) -> number {
-    var index = integer(startInput);
+  function* listLastIndexOf(value: Scalar, startInput: number) -> number {
+    var index = startInput;
     var count = lists.length(source);
     if (index < 0) {
       index += count;

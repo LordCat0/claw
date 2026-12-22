@@ -1,0 +1,43 @@
+// the same moving work as struct-lists.claw, but with one list per field written by hand
+list xs: number[] = [];
+list ys: number[] = [];
+list vxs: number[] = [];
+list vys: number[] = [];
+
+function* spawn(count: number) {
+  for (var i = 0; i < count; i++) {
+    xs.push(i);
+    ys.push(0);
+    vxs.push(1);
+    vys.push(0.5);
+  }
+}
+
+function* step() {
+  for (var i = 0; i < xs.length; i++) {
+    xs[i] += vxs[i];
+    ys[i] += vys[i];
+  }
+}
+
+function* fall() {
+  for (var i = 0; i < vys.length; i++) {
+    vys[i] -= 0.01;
+  }
+}
+
+function* run() {
+  spawn(300);
+  repeat (20) {
+    step();
+    fall();
+  }
+
+  var total = 0;
+  ys.forEach(function(y) {
+    total += y;
+  });
+  print(total);
+}
+
+run();

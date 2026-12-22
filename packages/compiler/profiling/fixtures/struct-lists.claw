@@ -1,0 +1,45 @@
+struct Bullet {
+  x: number,
+  y: number,
+  vx: number,
+  vy: number
+}
+
+list bullets: Bullet[] = [];
+
+function* spawn(count: number) {
+  for (var i = 0; i < count; i++) {
+    bullets.push({ x: i, y: 0, vx: 1, vy: 0.5 });
+  }
+}
+
+function* step() {
+  for (var i = 0; i < bullets.length; i++) {
+    bullets[i].x += bullets[i].vx;
+    bullets[i].y += bullets[i].vy;
+  }
+}
+
+function* fall() {
+  for (var bullet of bullets) {
+    bullet.vy -= 0.01;
+  }
+}
+
+function* run() {
+  spawn(300);
+  repeat (20) {
+    step();
+    fall();
+  }
+
+  var total = 0;
+  bullets.forEach(function(bullet) {
+    total += bullet.y;
+  });
+  bullets = bullets.filter(bullet -> bullet.x < 200);
+  print(total);
+  print(bullets.length);
+}
+
+run();

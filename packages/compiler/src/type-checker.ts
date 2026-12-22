@@ -8,7 +8,8 @@ import {
   type FunctionExpression,
   type Literal,
   type Statement,
-  type StructLiteral
+  type StructLiteral,
+  type VarDeclaration
 } from './types.ts';
 import {
   TypeEnvironment,
@@ -34,6 +35,9 @@ export {
   type ValueType
 } from './check/values.ts';
 export type { TypeModule } from './check/environment.ts';
+
+// these need to compare or join whole items, which structs can't do
+const structListBlocked = ['sort', 'join', 'indexOf', 'lastIndexOf', 'includes'];
 
 // different branches can leave the same statement in different ways.
 const Completion = {
@@ -299,7 +303,7 @@ class TypeChecker extends TypeEnvironment {
         if (init) {
           actual =
             node.list && init.type === NodeType.ArrayExpression
-              ? this.listItems(init, scope, module)
+              ? this.listItems(init, scope, module, this.rules.element(expected))
               : this.checkExpression(init, scope, module, expected || undefined);
 
           if (!node.list && actual !== 'any' && this.rules.element(actual)) {
@@ -317,7 +321,7 @@ class TypeChecker extends TypeEnvironment {
           this.requireAssignable(actual, expected, init, module);
         }
 
-        if (node.list && expected) {
+        if (node.list && expected && !structType(this.rules.element(expected))) {
           this.requireAssignable(
             expected,
             {
@@ -331,6 +335,10 @@ class TypeChecker extends TypeEnvironment {
         }
 
         const type = expected || this.rules.widen(actual);
+
+        if (node.list) {
+          this.listStruct(node, type, module);
+        }
 
         if (struct) {
           if (!init) {
@@ -386,7 +394,7 @@ class TypeChecker extends TypeEnvironment {
           !node.operator &&
           this.rules.element(type) &&
           this.acceptsListItems(node.target, scope)
-            ? this.listItems(node.value, scope, module)
+            ? this.listItems(node.value, scope, module, this.rules.element(type))
             : this.checkExpression(
                 node.value,
                 scope,
@@ -664,6 +672,15 @@ class TypeChecker extends TypeEnvironment {
     module: CheckedModule
   ): ValueType {
     const { element } = receiver;
+
+    if (structType(element) && structListBlocked.includes(property)) {
+      this.report(
+        module,
+        node.callee,
+        `List method '${property}' doesn't work on lists of structs.`
+      );
+    }
+
     const firstItem = {
       push: 0,
       unshift: 0,
@@ -753,7 +770,7 @@ class TypeChecker extends TypeEnvironment {
             kind: 'array',
             element: this.rules.union([
               element,
-              ...args.map(arg => this.rules.element(arg) || 'any')
+              ...args.map(arg => this.rules.element(arg) || structType(arg) || 'any')
             ])
           };
         }
@@ -769,33 +786,66 @@ class TypeChecker extends TypeEnvironment {
   }
 
   /**
-   * checks that list items are scalar values and combines their types.
+   * checks that list items are scalars or structs and combines their types.
    * @param node - array literal containing the items.
    * @param scope - scope used to check item expressions.
    * @param module - module used for item errors.
+   * @param [expected] - expected item type, so struct literals know their struct.
    * @returns the array type with its combined item type.
    */
   listItems (
     node: ArrayExpression,
     scope: TypeScope,
-    module: CheckedModule
+    module: CheckedModule,
+    expected?: ValueType
   ): ValueType {
+    const struct = structType(expected);
     const elements = node.elements.map(element => {
-      const type = this.checkExpression(element, scope, module);
-      const nested =
-        this.rules.element(type) || this.rules.members(type).some(structType);
+      const type = this.checkExpression(element, scope, module, struct);
 
-      if (type !== 'any' && nested) {
+      if (type !== 'any' && this.rules.element(type)) {
         this.report(module, element, 'List items must be scalar values.');
       }
 
       return type;
     });
+    const element = elements.length ? this.rules.union(elements) : (struct ?? 'any');
+    const members = this.rules.members(element);
+
+    if (!struct && members.length > 1 && members.some(structType)) {
+      this.report(module, node, 'List items must all be the same struct.');
+    }
 
     return {
       kind: 'array',
-      element: elements.length ? this.rules.union(elements) : 'any'
+      element
     };
+  }
+
+  /**
+   * remembers the struct each item of a list declaration holds.
+   * @param node - list declaration.
+   * @param type - declared or inferred list type.
+   * @param module - module used for errors.
+   * @returns {void}
+   */
+  private listStruct (node: VarDeclaration, type: ValueType, module: CheckedModule) {
+    const element = this.rules.element(type);
+    const struct = structType(element);
+
+    if (struct) {
+      if (!struct.fields.length) {
+        this.report(module, node, `A list of '${struct.name}' needs a struct with fields.`);
+      }
+
+      this.facts(node).itemStruct = struct;
+    } else if (
+      node.annotation &&
+      element &&
+      this.rules.members(element).some(structType)
+    ) {
+      this.report(module, node, 'A list of structs needs a single struct type.');
+    }
   }
 
   /**
@@ -1104,6 +1154,10 @@ class TypeChecker extends TypeEnvironment {
         const member = this.rules.member(object, node.property);
         this.facts(node).text = isText(object);
 
+        if (node.property === 'contents' && structType(this.rules.element(object))) {
+          this.report(module, node, `Lists of structs don't have 'contents'.`);
+        }
+
         if (!member) {
           const description = this.rules.describe(object);
           this.report(
@@ -1155,6 +1209,36 @@ class TypeChecker extends TypeEnvironment {
   }
 
   /**
+   * finds the struct a list method argument should be, so struct literals can be pushed.
+   * @param receiver - list type receiving the call.
+   * @param method - list method name.
+   * @param index - argument position.
+   * @returns the item struct when that argument is an item, otherwise undefined.
+   */
+  private itemContext (receiver: ValueType, method: string, index: number) {
+    const struct = structType(this.rules.element(receiver));
+    const firstItem: Record<string, number> = {
+      push: 0,
+      unshift: 0,
+      concat: 0,
+      insert: 1,
+      splice: 2
+    };
+
+    if (!struct) {
+      return;
+    }
+
+    if (method === 'fill') {
+      return index === 0 ? struct : undefined;
+    }
+
+    if (Object.hasOwn(firstItem, method) && index >= firstItem[method]) {
+      return struct;
+    }
+  }
+
+  /**
    * checks calls against function parameters or list method rules.
    * @param node - function or list method call to check.
    * @param scope - scope containing the callee and argument bindings.
@@ -1202,10 +1286,17 @@ class TypeChecker extends TypeEnvironment {
             callee.property === 'concat' &&
             argument.type === NodeType.ArrayExpression
           ) {
-            return this.listItems(argument, scope, module);
+            return this.listItems(
+              argument,
+              scope,
+              module,
+              this.rules.element(receiver)
+            );
           }
 
-          const context = transform && i === 0 ? callback : undefined;
+          const context = transform && i === 0
+            ? callback
+            : this.itemContext(receiver, callee.property, i);
 
           return this.checkExpression(argument, scope, module, context);
         });

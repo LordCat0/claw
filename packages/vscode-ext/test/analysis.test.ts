@@ -221,3 +221,42 @@ test('reports no problems in the internal lists helpers', async () => {
   assert.deepEqual(analysis.syntax.errors, []);
   assert.deepEqual(analysis.errors, []);
 });
+
+test('lets fields of struct list items be changed in place', async () => {
+  const analysis = await Analysis.create(`
+    struct V { x: number, y: number }
+    struct P { pos: V, hp: number }
+    list ps: P[] = [{ pos: { x: 1, y: 2 }, hp: 3 }];
+    const var fixed: P = { pos: { x: 1, y: 2 }, hp: 3 };
+    var i = 0;
+    ps[i].hp = 5;
+    ps[i].hp += 1;
+    ps[i].hp++;
+    ps[i].pos.x = 4;
+    fixed.hp = 2;
+    ps.sort();
+  `, false, testFile.replace('.test.claw', '.claw'));
+  assert.deepEqual(analysis.errors.map(error => error.message), [
+    "List method 'sort' doesn't work on lists of structs.",
+    'Cannot assign to "hp".'
+  ]);
+});
+
+test('lets for...of loops change struct list items unless they are const', async () => {
+  const analysis = await Analysis.create(`
+    struct V { x: number, y: number }
+    struct P { pos: V, hp: number }
+    list ps: P[] = [{ pos: { x: 1, y: 2 }, hp: 3 }];
+    for (var p, i of ps) {
+      p.hp += i;
+      p.pos.x++;
+      p = { pos: { x: 0, y: 0 }, hp: 0 };
+    }
+    for (const var locked of ps) {
+      locked.hp = 2;
+    }
+  `, false, testFile.replace('.test.claw', '.claw'));
+  assert.deepEqual(analysis.errors.map(error => error.message), [
+    'Cannot assign to "hp".'
+  ]);
+});

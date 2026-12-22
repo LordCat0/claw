@@ -296,17 +296,21 @@ export default class Flow {
       code.write(state, code.number(0), body);
     }
 
-    const item = code.lists.item(list, code.read(counter));
-    this.name(node.name, node.constant, scope, body, item);
+    const item = code.lists.slot(list, () => code.read(counter), node.constant);
+
+    if (item.kind === 'object') {
+      // a struct stays in its list, so the loop reads and writes it right there
+      scope.define(node.name, item);
+    } else {
+      this.name(node.name, node.constant, scope, body, code.read(item));
+    }
 
     if (node.index) {
-      this.name(node.index, node.constant, scope, body, {
-        opcode: 'operator_subtract',
-        inputs: {
-          NUM1: code.read(counter),
-          NUM2: code.number(1)
-        }
+      const index = code.reporter('operator_subtract', {
+        NUM1: code.read(counter),
+        NUM2: code.number(1)
       });
+      this.name(node.index, node.constant, scope, body, index);
     }
 
     this.statements(node.body.body, body);
@@ -327,7 +331,7 @@ export default class Flow {
    * @param constant - whether the name is read-only.
    * @param scope - loop scope receiving the binding.
    * @param body - loop body, where the copy goes.
-   * @param value - reporter block for the value.
+   * @param value - input holding the value.
    * @returns {void}
    */
   private name (
@@ -335,11 +339,11 @@ export default class Flow {
     constant: boolean,
     scope: Scope,
     body: Scope,
-    value: BlockOptions
+    value: ScratchInput
   ) {
     const code = this.code;
     const variable = code.variable(name, scope);
-    code.write(variable, code.report(value), body);
+    code.write(variable, value, body);
     variable.constant = constant;
     scope.define(name, variable);
   }

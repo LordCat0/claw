@@ -91,6 +91,7 @@ interface TypeFacts {
   mayFallThrough?: boolean;
   expressionType?: ValueType;
   struct?: StructType;
+  itemStruct?: StructType;
   enumMember?: Literal;
   procedure?: FunctionType;
   // reads a letter, length or method from a string

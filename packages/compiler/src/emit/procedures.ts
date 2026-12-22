@@ -1,5 +1,5 @@
 import { sourceOf } from '../ast.ts';
-import { structType } from '../type-checker.ts';
+import { structType, type StructType } from '../type-checker.ts';
 import control from '../blocks/categories/control.ts';
 import {
   NodeType,
@@ -82,7 +82,8 @@ export default class Procedures {
         (node.type === NodeType.CallExpression ||
           node.type === NodeType.ThrowStatement ||
           node.type === NodeType.TryStatement ||
-          node.type === NodeType.IndexExpression)
+          // debug builds check list indexes with a helper call
+          (node.type === NodeType.IndexExpression && this.code.debug.enabled))
       ) {
         this.requiresCommands[sourceOf(procedure).id] = true;
       }
@@ -113,7 +114,10 @@ export default class Procedures {
       kind: 'function',
       blockType: 'command',
       args: params.map(() => 10),
-      structParams: params.map((_, i) => structType(signature?.params[i].type)),
+      structParams: params.map((_, i) =>
+        structType(signature?.params[i].type) ??
+        this.code.lists.itemType(node.paramTypes?.[i], scope)
+      ),
       procedure: {
         id: Symbol(),
         node,
@@ -363,25 +367,59 @@ export default class Procedures {
   }
 
   /**
-   * counts how many times a name is read in an expression.
+   * counts how many times a parameter, or each field of a struct parameter, is read.
    * @param node - expression or child object to search.
    * @param name - parameter name to count.
-   * @returns the number of reads.
+   * @param [type] - struct layout, when the parameter is a struct.
+   * @param [counts] - running read counts for each flattened field.
+   * @returns the number of reads of each field, or one count for a plain value.
    */
-  private uses (node: object, name: string): number {
-    if ('type' in node && node.type === NodeType.Identifier && 'name' in node) {
-      return node.name === name ? 1 : 0;
+  private uses (
+    node: object,
+    name: string,
+    type?: StructType,
+    counts = Array.from({ length: type?.fields.length ?? 1 }, () => 0)
+  ): number[] {
+    const path: string[] = [];
+    let root = node as Expression;
+
+    while (root.type === NodeType.MemberExpression) {
+      path.unshift(root.property);
+      root = root.object;
     }
 
-    let count = 0;
+    if (root.type === NodeType.Identifier && root.name === name) {
+      let layout = type;
+      let offset = 0;
+      let width = counts.length;
+
+      // only count the fields that p.a.b actually touches
+      for (const property of path) {
+        const entry = layout?.properties[property];
+
+        if (!entry) {
+          break;
+        }
+
+        offset += entry.offset;
+        width = entry.width;
+        layout = structType(entry.type);
+      }
+
+      for (let i = offset; i < offset + width; i++) {
+        counts[i]++;
+      }
+
+      return counts;
+    }
 
     for (const child of Object.values(node)) {
       if (child && typeof child === 'object') {
-        count += this.uses(child, name);
+        this.uses(child, name, type, counts);
       }
     }
 
-    return count;
+    return counts;
   }
 
   /**
@@ -421,32 +459,36 @@ export default class Procedures {
       node.body.body.length !== 1 ||
       statement.type !== NodeType.ReturnStatement ||
       !statement.value ||
-      binding.structParams.some(Boolean) ||
       this.code.types.facts(statement.value).struct ||
       this.cost(statement.value) > 4
     ) {
       return;
     }
 
-    // don't roll the dice twice when a parameter is reused.
-    const values = inputs.map((input, i) => {
-      if (this.uses(statement.value, node.params[i]) < 2 && this.pure(input)) {
-        return input;
-      }
-
-      // extension reporters might do stuff, so run them once and in order
-      return this.code.capture(input, scope);
-    });
-
     const local = new Scope(parent, scope.script);
     local.temporaries = scope.temporaries;
     local.procedure = scope.procedure;
-    values.forEach((inline, i) =>
-      local.define(node.params[i], {
-        kind: 'variable',
-        inline
-      })
-    );
+
+    let next = 0;
+
+    binding.structParams.forEach((type, i) => {
+      const name = node.params[i];
+      const uses = this.uses(statement.value, name, type);
+      const fields = uses.map((count, field): VariableBinding => {
+        const input = inputs[next + field];
+
+        // don't roll the dice twice when a parameter is reused.
+        return {
+          kind: 'variable',
+          inline: count < 2 && this.pure(input)
+            ? input
+            // extension reporters might do stuff, so run them once and in order
+            : this.code.capture(input, scope)
+        };
+      });
+      next += uses.length;
+      local.define(name, type ? this.code.struct(type, fields, true) : fields[0]);
+    });
 
     if (list) {
       local.define(node.params.at(-1), list);

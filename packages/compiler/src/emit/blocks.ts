@@ -314,6 +314,10 @@ export default class Blocks {
       throw new Error('This variable cannot be set.');
     }
 
+    if (variable.store) {
+      return variable.store(value, scope);
+    }
+
     if (variable.storage) {
       return this.append(scope, {
         opcode: 'data_setvariableto',

@@ -625,11 +625,13 @@ export class Analysis {
         if (struct) {
           this.structFields.push(sourceOf<SourceToken>(node).location);
           if (struct.properties[node.property]) {
+            // items in a list of structs can always be changed in place
+            const item = node.object.type === NodeType.IndexExpression;
             return this.checkUse({
               name: node.property,
               kind: 'variable',
-              readOnly: !object || object.readOnly ||
-                object.kind === 'constant' || object.kind === 'parameter'
+              readOnly: !item && (!object || object.readOnly ||
+                object.kind === 'constant' || object.kind === 'parameter')
             }, use, range);
           }
           return;
