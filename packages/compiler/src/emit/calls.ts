@@ -301,6 +301,8 @@ export default class Calls {
         fields[i] = list.field;
       } else if (!literal) {
         throw new Error('Block dropdowns and data names require a literal value.');
+      } else if (kind === 'field') {
+        fields[i] = [String(node.value), null];
       } else if (kind === 'variable') {
         const variable = scope.resolve(String(node.value));
 
