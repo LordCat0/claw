@@ -8,6 +8,7 @@ import {
   type Block,
   type CallExpression,
   type Expression,
+  type FunctionArgument,
   type FunctionDeclaration,
   type FunctionExpression,
   type IfStatement,
@@ -755,15 +756,27 @@ export default class Folder {
           return this.textCall(node, node.callee, names);
         }
 
-        const values = this.valueArguments(node.callee, names);
+        const kindOf = this.argumentKinds(node.callee, names);
         node.callee = this.target(node.callee, names);
 
         // bare names might be variables or lists the block needs by name
-        node.arguments = node.arguments.map((argument, i) =>
-          argument.type === NodeType.Identifier && !values(i)
-            ? this.target(argument, names)
-            : this.expression(argument, names)
-        );
+        node.arguments = node.arguments.map((argument, i) => {
+          const kind = kindOf(i);
+          const byName = kind === undefined || kind === 'list' || kind === 'body';
+
+          if (argument.type === NodeType.Identifier && byName) {
+            return this.target(argument, names);
+          }
+
+          const folded = this.expression(argument, names);
+
+          // the text names a variable, so that variable has to stick around
+          if (kind === 'variable' && this.literal(folded)) {
+            names.use(String(this.literal(folded).value), false);
+          }
+
+          return folded;
+        });
 
         return node;
       }
@@ -976,12 +989,12 @@ export default class Folder {
   }
 
   /**
-   * finds out which arguments of a call are plain values, so constant names can go there.
+   * finds out what each argument of a call is for, so constant names go where they can.
    * @param callee - function being called.
    * @param names - scope the call happens in.
-   * @returns a check for whether an argument slot takes a plain value.
+   * @returns a lookup for the kind of an argument slot, undefined when nobody knows.
    */
-  private valueArguments (callee: Expression, names: Names) {
+  private argumentKinds (callee: Expression, names: Names) {
     const path: string[] = [];
     let root = callee;
 
@@ -991,7 +1004,7 @@ export default class Folder {
     }
 
     if (root.type !== NodeType.Identifier) {
-      return () => false;
+      return (): FunctionArgument => undefined;
     }
 
     const entry = names.find(root.name);
@@ -999,7 +1012,7 @@ export default class Folder {
     if (entry) {
       const procedure = entry.procedure && !entry.pending;
 
-      return () => procedure;
+      return (): FunctionArgument => procedure ? 10 : undefined;
     }
 
     let binding: Binding | undefined = Object.hasOwn(globals, root.name)
@@ -1014,12 +1027,12 @@ export default class Folder {
     }
 
     if (binding?.kind !== 'function') {
-      return () => false;
+      return (): FunctionArgument => undefined;
     }
 
     const { args } = binding;
 
-    return (i: number) => args[i] !== 'list' && args[i] !== 'body';
+    return (i: number) => args[i];
   }
 
   /**

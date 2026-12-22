@@ -411,6 +411,19 @@ test('constant names work where blocks need a literal', async () => {
   assert.deepEqual(compiler.root.variables, {});
 });
 
+test('constants shown on screen keep their variable', async () => {
+  const compiler = await build(`
+    const var score = 5;
+    const var other = 6;
+    variables.show("score");
+    print(score + other);
+  `);
+  const names = Object.values(compiler.root.variables).map(([name]) => name);
+
+  assert.equal(names.length, 1);
+  assert.match(names[0], /^score$/);
+});
+
 test('folded nodes keep the position of the code they replace', async () => {
   const program = await fold('var x = 1;\nvar y = x + (2 * 3 + 4);\n');
   const declaration = program.body[1] as Extract<Statement, { type: 'VarDeclaration' }>;
