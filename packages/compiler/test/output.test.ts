@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
-import { readdir } from 'node:fs/promises';
+import {
+  mkdtemp,
+  readdir,
+  rm,
+  writeFile
+} from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -167,4 +173,38 @@ test('sprites stack up in the order they were compiled', async () => {
       ['C', 3]
     ]
   );
+});
+
+test('imported costumes replace the blank one', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'claw-costumes-'));
+
+  try {
+    for (const name of ['first', 'second']) {
+      await writeFile(join(directory, `${name}.svg`), `<svg id="${name}"/>`);
+    }
+
+    const script = join(directory, 'main.claw');
+    await writeFile(script, `
+      import first from './first.svg';
+      import second from './second.svg';
+      sprite.switchCostume(second);
+      sprite.switchCostume(first);
+    `);
+
+    const compiler = new Compiler();
+    await compiler.compile({
+      Cat: {
+        script
+      }
+    });
+    assert.deepEqual(
+      compiler.root.costumes.map(({ name }) => name),
+      ['first', 'second']
+    );
+  } finally {
+    await rm(directory, {
+      recursive: true,
+      force: true
+    });
+  }
 });

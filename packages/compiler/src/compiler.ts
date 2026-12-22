@@ -430,6 +430,16 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
     const assetId = createHash('md5').update(data).digest('hex');
     const md5ext = `${assetId}.${dataFormat}`;
     const base = path.basename(file, path.extname(file));
+
+    // the blank stand-in can go home once a real costume shows up
+    if (
+      type === AssetType.Costume &&
+      this.root.costumes[0]?.name === '_empty' &&
+      this.root.costumes[0].md5ext === EMPTY_COSTUME_FILE
+    ) {
+      this.root.costumes = [];
+    }
+
     const assets =
       type === AssetType.Costume ? this.root.costumes : this.root.sounds;
     let name = base;
