@@ -1034,6 +1034,15 @@ export default class Procedures {
       return this.returnValues([], scope);
     }
 
+    const type = code.types.facts(value).expressionType;
+
+    // nothing comes back from a print, so just run it and leave
+    if (type === 'void' || type === 'never') {
+      code.value(value, scope, false);
+
+      return this.returnValues([], scope);
+    }
+
     const result = code.operand(value, scope);
 
     if (isList(result)) {

@@ -1228,3 +1228,15 @@ test('propertyOf reads variables of sprites, in any compile order', async () => 
   assert.deepEqual(await executeAll({ Stage, Cat: cat, Dog }), expected);
   assert.deepEqual(await executeAll({ Dog, Cat: cat, Stage }), expected);
 });
+
+test('arrows can run blocks that return nothing', async () => {
+  const output = await execute(`
+    list l = [1, 2];
+    l.forEach(v -> print(v));
+    project.whenBroadcastReceived("m", () -> print("x"));
+    project.broadcastAndWait("m");
+  `);
+
+  assert.deepEqual(output, ['1', '2', 'x']);
+  await assert.rejects(execute('var x = print(1);'), /does not return a value/);
+});
