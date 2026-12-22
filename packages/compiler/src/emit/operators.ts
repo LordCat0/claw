@@ -4,6 +4,7 @@ import {
   type ScratchInput,
   type TemplateLiteral
 } from '../types.ts';
+import { isNumber } from '../check/values.ts';
 import type Scope from './scope.ts';
 import type Generator from './generator.ts';
 
@@ -38,13 +39,7 @@ export default class Operators {
   numeric (node: Expression) {
     const type = this.code.types.facts(node).expressionType;
 
-    return (
-      node.type === NodeType.NumberLiteral ||
-      type === 'number' ||
-      (typeof type === 'object' &&
-        type.kind === 'literal' &&
-        typeof type.value === 'number')
-    );
+    return node.type === NodeType.NumberLiteral || isNumber(type);
   }
 
   /**

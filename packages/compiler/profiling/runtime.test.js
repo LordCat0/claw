@@ -952,3 +952,15 @@ test('functions can hand back lists of structs', async () => {
 
   assert.deepEqual(output, ['4', '2', '4', '2']);
 });
+
+test('number literal unions add up like numbers', async () => {
+  const output = await execute(`
+    function f(big: boolean) -> number { return (big ? 2 : 4) + 1; }
+    function g(n: 1 | 2) -> number { return n + 1; }
+    print(f(true));
+    print(f(false));
+    print(g(2));
+  `);
+
+  assert.deepEqual(output, ['3', '5', '3']);
+});
