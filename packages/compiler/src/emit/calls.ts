@@ -50,7 +50,11 @@ export default class Calls {
     asValue = true,
     target?: ListBinding
   ): ScratchInput[] | ListBinding {
-    return this.code.debug.at(node, () => this.call(node, scope, asValue, target));
+    return this.code.debug.at(
+      node,
+      scope,
+      () => this.call(node, scope, asValue, target)
+    );
   }
 
   private call (
@@ -86,7 +90,7 @@ export default class Calls {
       }
     }
 
-    throw new Error('Expected a function.');
+    throw this.code.misuse('Expected a function.', callee, scope);
   }
 
   /**

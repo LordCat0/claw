@@ -99,6 +99,25 @@ export default class Generator extends Blocks {
   }
 
   /**
+   * adds what a name turned out to be to an error about using it.
+   * @param message - what went wrong.
+   * @param node - expression that did not fit.
+   * @param scope - scope the expression was resolved in.
+   * @returns the error to throw.
+   */
+  misuse (message: string, node: Expression, scope: Scope) {
+    if (node.type !== NodeType.Identifier) {
+      return new Error(message);
+    }
+
+    const kind = scope.resolve(node.name)?.kind;
+    const article = kind === 'object' ? 'an' : 'a';
+    const reason = kind ? `is ${article} ${kind}` : 'is not defined here';
+
+    return new Error(`${message} "${node.name}" ${reason}.`);
+  }
+
+  /**
    * builds nested member bindings over a struct's flat storage fields.
    * @param type - struct layout.
    * @param fields - bindings for the flattened storage slots.
@@ -382,7 +401,7 @@ export default class Generator extends Blocks {
           }
         }
 
-        throw new Error('Expected a variable.');
+        throw this.misuse('Expected a variable.', node, scope);
       }
     }
   }
@@ -542,7 +561,11 @@ export default class Generator extends Blocks {
     }
 
     if (node.type !== NodeType.MemberExpression) {
-      throw new Error('This variable cannot be incremented or decremented.');
+      throw this.misuse(
+        'This variable cannot be incremented or decremented.',
+        node,
+        scope
+      );
     }
 
     const target = this.listSize(node, scope, true);
@@ -694,7 +717,7 @@ export default class Generator extends Blocks {
           : this.value(value, scope)
       );
     } else {
-      throw new Error('This variable cannot be set.');
+      throw this.misuse('This variable cannot be set.', target, scope);
     }
   }
 
@@ -767,7 +790,7 @@ export default class Generator extends Blocks {
    * @throws {Error} when a statement is used in an unsupported location.
    */
   statement (node: Statement, scope: Scope): void {
-    this.debug.at(node, () => this.emitStatement(node, scope));
+    this.debug.at(node, scope, () => this.emitStatement(node, scope));
   }
 
   private emitStatement (node: Statement, scope: Scope): void {

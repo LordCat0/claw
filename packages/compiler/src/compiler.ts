@@ -283,6 +283,7 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
       const scope = global.createChild();
       scope.named = module === entry;
       scope.source = {
+        path: module.file,
         file: path.relative(root, module.file).split(path.sep).join('/')
       };
       const published: Bindings = Object.create(null);
@@ -296,11 +297,13 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
               ? exports[dependency.file]
               : this.external(module, node);
 
-            this.importNames(
-              node.source,
-              modules.names(node),
-              bindings,
-              scope
+            code.debug.at(node, scope, () =>
+              this.importNames(
+                node.source,
+                modules.names(node),
+                bindings,
+                scope
+              )
             );
           }
         } else if (node.type === NodeType.ExportStatement) {

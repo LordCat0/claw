@@ -312,7 +312,11 @@ export default class Blocks {
    */
   write (variable: VariableBinding, value: ScratchInput, scope: Scope) {
     if (variable.constant) {
-      throw new Error('This variable cannot be set.');
+      const name = variable.parameter?.split('@')[0];
+
+      throw new Error(
+        'This variable cannot be set.' + (name ? ` "${name}" is a parameter.` : '')
+      );
     }
 
     if (variable.store) {

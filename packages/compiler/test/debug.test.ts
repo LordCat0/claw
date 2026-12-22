@@ -7,7 +7,12 @@ import {
   writeFile
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join
+} from 'node:path';
 import { test } from 'node:test';
 import Compiler, { type CompileOptions } from '../src/compiler.ts';
 
@@ -172,4 +177,65 @@ poke(7);
 
   assert.match(json, /\$site/);
   assert.ok(json.includes('at main.claw:5:3 (in fn poke)'));
+});
+
+test('build errors point at the line that broke', async () => {
+  const cases: [string, string][] = [
+    [
+      'print(early);\nvar early = 1;',
+      'main.claw:1:1: Expected a variable. "early" is not defined here.'
+    ],
+    [
+      'early();\nfunction early() {}',
+      'main.claw:1:1: Expected a function. "early" is not defined here.'
+    ],
+    [
+      'function twice(n) {\n  n = n * 2;\n}\ntwice(2);',
+      'main.claw:2:3: This variable cannot be set. "n" is a parameter.'
+    ],
+    [
+      'const var c = 1;\nc += 1;',
+      'main.claw:2:1: This variable cannot be set.'
+    ],
+    [
+      'var a = 1;\nvar a = 2;',
+      'main.claw:2:1: "a" is already defined in this scope.'
+    ],
+    [
+      'if (sprite.x) {\n  break;\n}',
+      'main.claw:2:3: "break" can only be used inside a loop or switch.'
+    ]
+  ];
+
+  for (const [source, message] of cases) {
+    for (const debug of [false, true]) {
+      await assert.rejects(build({
+        'main.claw': source
+      }, {
+        debug
+      }), error => {
+        const text = (error as Error).message;
+        assert.ok(isAbsolute(text), text);
+        assert.equal(basename(text), message);
+
+        return true;
+      });
+    }
+  }
+});
+
+test('build errors inside an imported function name its own file', async () => {
+  await assert.rejects(build({
+    'main.claw': `
+import { broken } from './lib';
+print(broken(1));
+`,
+    'lib.claw': `
+function broken(n) {
+  n++;
+  return n;
+}
+export broken;
+`
+  }), /lib\.claw:3:3: This variable cannot be set\. "n" is a parameter\.$/);
 });

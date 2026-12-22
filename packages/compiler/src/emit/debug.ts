@@ -12,6 +12,9 @@ import type Scope from './scope.ts';
 
 const TRACE_PREFIX = '\n  at ';
 
+// an error that already knows which line to blame
+class LocatedError extends Error {}
+
 /**
  * remembers where code came from and writes it down in debug builds.
  * release builds never ask it for blocks, so they stay just as small.
@@ -28,15 +31,19 @@ export default class Debug {
   }
 
   /**
-   * points every error made while emitting at a node.
+   * points every error made while emitting at a node, at compile time and in traces.
    * nodes with no position (like ones a folding pass made up) keep the outer one.
    * @template T - result of the emit work.
    * @param node - syntax node being emitted.
+   * @param scope - scope the node is emitted in.
    * @param emit - work to run while pointing at the node.
    * @returns whatever the emit work returns.
+   * @throws {LocatedError} when the emit work fails in user code.
    */
-  at<T> (node: object, emit: () => T): T {
-    if (!this.enabled || !sourceOf(node).location) {
+  at<T> (node: object, scope: Scope, emit: () => T): T {
+    const { location } = sourceOf(node);
+
+    if (!location) {
       return emit();
     }
 
@@ -45,6 +52,19 @@ export default class Debug {
 
     try {
       return emit();
+    } catch (error) {
+      if (error instanceof LocatedError || !scope.source) {
+        throw error;
+      }
+
+      const reason = error instanceof Error ? error.message : String(error);
+
+      throw new LocatedError(
+        `${scope.source.path}:${location.line}:${location.col}: ${reason}`,
+        {
+          cause: error
+        }
+      );
     } finally {
       this.node = previous;
     }

@@ -509,7 +509,7 @@ export default class Procedures {
 
     if (scope.source) {
       local.source = {
-        file: scope.source.file,
+        ...scope.source,
         label: node.type === NodeType.FunctionDeclaration
           ? `fn ${node.name}`
           : 'anonymous fn'

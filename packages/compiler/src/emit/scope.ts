@@ -15,6 +15,8 @@ export class Script {
 }
 
 export interface SourceFrame {
+  path: string;
+  // the same path, but short enough for traces
   file: string;
   // like "fn update", or nothing at the top of a file
   label?: string;
