@@ -552,6 +552,8 @@ export interface FunctionBinding {
 export interface VariableBinding {
   kind: 'variable';
   storage?: [string, string];
+  // id of the scratch list holding this value, for list items
+  list?: string;
   parameter?: string;
   inline?: ScratchInput;
   constant?: boolean;

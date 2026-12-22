@@ -1045,3 +1045,13 @@ test('enum values keep their type in variables, loops and returns', async () => 
     dir = "left";
   `), /Type '"left"' is not assignable/);
 });
+
+test('copying a struct item keeps its fields together when the index reads the list', async () => {
+  const output = await execute(`
+    struct P { x: number, y: number }
+    list ps: P[] = [{ x: 1, y: 2 }, { x: 3, y: 4 }];
+    ps[0] = ps[ps[0].x];
+    print(\`\${ps[0].x},\${ps[0].y}\`);
+  `);
+  assert.deepEqual(output, ['3,4']);
+});

@@ -379,6 +379,7 @@ class ListOperations {
   ): VariableBinding | ObjectBinding {
     const fields = this.columns(list).map((column): VariableBinding => ({
       kind: 'variable',
+      list: column.field[1],
       constant,
       pin,
       get: {

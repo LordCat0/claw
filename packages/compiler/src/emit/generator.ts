@@ -536,26 +536,46 @@ export default class Generator extends Blocks {
   }
 
   /**
-   * checks whether an input reads any of the given struct fields.
+   * checks whether an input reads any of the given variables or lists.
    * @param input - input to inspect.
-   * @param fields - variables that are about to change.
+   * @param ids - ids of the variables or lists that are about to change.
    * @returns whether the input depends on one of them.
    */
-  private reads (input: ScratchInput, fields: VariableBinding[]): boolean {
+  private reads (input: ScratchInput, ids: string[]): boolean {
     const id = input[1];
-    const stored = (name: unknown) =>
-      fields.some(field => field.storage && field.storage[1] === name);
 
     if (Array.isArray(id)) {
-      return id[0] === 12 && stored(id[2]);
+      return id[0] === 12 && ids.includes(String(id[2]));
     }
 
     const block = this.root.blocks[String(id)];
 
+    if (!block) {
+      return false;
+    }
+
+    // swapping an item never changes how long its list is
+    const source =
+      block.opcode === 'data_lengthoflist'
+        ? undefined
+        : block.fields.VARIABLE ?? block.fields.LIST;
+
     return (
-      !!block &&
-      (stored(block.fields.VARIABLE?.[1]) ||
-        Object.values(block.inputs).some(child => this.reads(child, fields)))
+      ids.includes(String(source?.[1])) ||
+      Object.values(block.inputs).some(child => this.reads(child, ids))
+    );
+  }
+
+  /**
+   * saves the struct fields that would notice an earlier field being written first.
+   * @param values - struct inputs, one per field.
+   * @param ids - ids of the variables or lists each field gets written to.
+   * @param scope - scope receiving any temporaries.
+   * @returns inputs that are safe to write one at a time.
+   */
+  untangle (values: ScratchInput[], ids: string[], scope: Scope) {
+    return values.map((input, i) =>
+      this.reads(input, ids.slice(0, i)) ? this.capture(input, scope) : input
     );
   }
 
@@ -583,15 +603,19 @@ export default class Generator extends Blocks {
         this.extend(scope, next);
       }
 
-      // writing one field at a time must not change what the later fields read
-      if (
-        value.type === NodeType.StructLiteral ||
-        values.slice(1).some(input => this.reads(input, binding.struct.fields))
-      ) {
-        values = values.map(input => this.capture(input, scope));
-      }
+      const { fields } = binding.struct;
 
-      binding.struct.fields.forEach((field, i) =>
+      // writing one field at a time must not change what the later fields read
+      values =
+        value.type === NodeType.StructLiteral
+          ? values.map(input => this.capture(input, scope))
+          : this.untangle(
+              values,
+              fields.map(field => field.storage?.[1] ?? field.list),
+              scope
+            );
+
+      fields.forEach((field, i) =>
         this.write(field, values[i], scope)
       );
     } else if (binding?.kind === 'list') {
