@@ -57,6 +57,12 @@ test('allows trailing commas and keyword names in struct properties', () => {
   assert.equal(program.body.length, 3);
 });
 
+test('equality binds looser than ordering', () => {
+  assert.deepEqual(parse('print(x > 1 == x < 10);'), parse('print((x > 1) == (x < 10));'));
+  assert.deepEqual(parse('print(a != b >= c + 1);'), parse('print(a != (b >= (c + 1)));'));
+  assert.notDeepEqual(parse('print((a == b) < c);'), parse('print(a == b < c);'));
+});
+
 test('source notes distinguish identical statements and stay out of JSON', () => {
   const [first, second] = parse('print(1);\nprint(1);').body;
   const start = sourceOf(first);
