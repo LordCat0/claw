@@ -184,11 +184,11 @@ test('build errors point at the line that broke', async () => {
   const cases: [string, string][] = [
     [
       'print(early);\nvar early = 1;',
-      'main.claw:1:1: Expected a variable. "early" is not defined here.'
+      'main.claw:1:1: "early" is declared further down, on line 2. Move this call below it.'
     ],
     [
       'early();\nfunction early() {}',
-      'main.claw:1:1: Expected a function. "early" is not defined here.'
+      'main.claw:1:1: "early" is declared further down, on line 2. Move this call below it.'
     ],
     [
       'function twice(n) {\n  n = n * 2;\n}\ntwice(2);',
@@ -222,6 +222,97 @@ test('build errors point at the line that broke', async () => {
         return true;
       });
     }
+  }
+});
+
+test('names used before their declaration say what to move', async () => {
+  const later = (line: number, call = true) =>
+    `is declared further down, on line ${line}. Move this${call ? ' call' : ''} below it.`;
+  const cases: [string, string][] = [
+    ['x = 2;\nvar x = 1;', `main.claw:1:1: "x" ${later(2, false)}`],
+    ['var y = K + 1;\nconst var K = 1;', `main.claw:1:1: "K" ${later(2, false)}`],
+    ['xs.push(1);\nlist xs = [1];', `main.claw:1:1: "xs" ${later(2)}`],
+    ['list ys = xs;\nlist xs = [1];', `main.claw:1:1: "xs" ${later(2, false)}`],
+    [
+      'struct P { x: number }\nprint(p.x);\nvar p: P = { x: 1 };',
+      `main.claw:2:1: "p" ${later(3)}`
+    ],
+    [
+      'struct P { x: number }\nvar q: P = p;\nvar p: P = { x: 1 };',
+      `main.claw:2:12: "p" ${later(3, false)}`
+    ],
+    ['print(E.a);\nenum E { a = 1 }', `main.claw:1:7: "E" ${later(2, false)}`],
+    ['export { x };\nvar x = 1;', `main.claw:1:10: "x" ${later(2, false)}`],
+    [
+      'print(K);\nimport { K } from "./lib";',
+      'main.claw:1:1: "K" is imported further down, on line 2. Move this call below it.'
+    ],
+    [
+      'for (var i = 0; i < n; i++) {}\nvar i = 5;\nvar n = 3;',
+      `main.claw:1:1: "n" ${later(3, false)}`
+    ],
+    ['repeat (3) {\n  f();\n}\nfunction f() {}', `main.claw:2:3: "f" ${later(4)}`],
+    [
+      'function out() {\n  f();\n  function f() {}\n}\nout();',
+      `main.claw:2:3: "f" ${later(3)}`
+    ],
+    [
+      'function apply(f, x) { f(x); }\napply(g, 1);\nfunction g(x) { print(x); }',
+      `main.claw:2:1: "g" ${later(3)}`
+    ],
+    // the call that starts it all has to move, not the one inside the function
+    [
+      'function a() { b(); }\na();\nfunction b() {}',
+      `main.claw:2:1: "a" uses "b", which ${later(3)}`
+    ],
+    [
+      'function a() { c(); }\nfunction c() { b(); }\na();\nfunction b() {}',
+      `main.claw:3:1: "c" uses "b", which ${later(4)}`
+    ],
+    [
+      'function f() { return x; }\nprint(f());\nvar x = 1;',
+      `main.claw:2:7: "f" uses "x", which ${later(3)}`
+    ],
+    [
+      'function f() { return xs; }\nlist ys = f();\nlist xs = [1];',
+      `main.claw:2:11: "f" uses "xs", which ${later(3)}`
+    ],
+    [
+      'list xs = [1];\nxs.forEach(function(x) { b(x); });\nfunction b(x) {}',
+      `main.claw:2:1: This uses "b", which ${later(3)}`
+    ],
+    ['import { run } from "./early";\nrun();', `early.claw:1:1: "setup" ${later(2)}`],
+    // moving these below their own declaration makes no sense
+    ['var x = x + 1;', 'main.claw:1:1: Expected a variable. "x" is not defined here.'],
+    ['nope();\n{\n  function nope() {}\n}', 'main.claw:1:1: Unknown name "nope".']
+  ];
+
+  for (const [source, message] of cases) {
+    await assert.rejects(build({
+      'main.claw': source,
+      'lib.claw': 'export const var K = 3;',
+      'early.claw': 'setup();\nfunction setup() {}\nexport function run() {}'
+    }), error => {
+      assert.equal(basename((error as Error).message), message);
+
+      return true;
+    });
+  }
+});
+
+test('functions can use names from further down when they are called later', async () => {
+  const sources = [
+    'function a() { b(); }\nfunction b() {}\na();',
+    'function a(n) { if (n > 0) { b(n - 1); } }\nfunction b(n) { a(n); }\na(3);',
+    'function unused() { b(); }\nfunction b() {}',
+    'function a() { return 1; b(); }\na();\nfunction b() {}',
+    'project.whenBroadcastReceived("m", b);\nfunction b() { print(x); }\nvar x = 1;'
+  ];
+
+  for (const source of sources) {
+    await build({
+      'main.claw': source
+    });
   }
 });
 

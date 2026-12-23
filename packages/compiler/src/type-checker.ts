@@ -219,6 +219,7 @@ class TypeChecker extends TypeEnvironment {
     module: CheckedModule,
     reachable = true
   ) {
+    scope.body = body;
     this.declareTypes(body, scope, module);
 
     let completion = Completion.Next;
@@ -1163,6 +1164,7 @@ class TypeChecker extends TypeEnvironment {
         };
       case NodeType.Identifier: {
         const value = this.lookup(scope, node.name, 'values');
+        const { location } = sourceOf(node);
 
         if (isEnum(value)) {
           this.report(
@@ -1178,13 +1180,25 @@ class TypeChecker extends TypeEnvironment {
           this.report(
             module,
             node,
-            `Type '${node.name}' cannot be used as a value.`
+            this.early(node.name, scope, location) ||
+              `Type '${node.name}' cannot be used as a value.`
           );
         } else if (!value) {
           // it might show up further down, so look again later
           this.nameChecks.push(() => {
             if (!this.lookup(scope, node.name, 'values')) {
               this.report(module, node, `Unknown name "${node.name}".`);
+
+              return;
+            }
+
+            // nothing was known about its type, which is a confusing thing to complain about
+            const problem = this.problems.find(({ token, message }) =>
+              token === location && message.includes("Type 'any' is not assignable")
+            );
+
+            if (problem) {
+              problem.message = this.early(node.name, scope, location) || problem.message;
             }
           });
         }

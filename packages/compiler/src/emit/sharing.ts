@@ -218,6 +218,7 @@ export default class Sharing {
       const local = scope.createChild();
       local.topLevel = true;
       local.shared = this.storage(node);
+      local.body = node.body;
 
       for (const child of node.body) {
         this.statement(child, local, module, target);

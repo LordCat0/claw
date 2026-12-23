@@ -591,6 +591,11 @@ class ListOperations {
       initializing ? target : undefined
     );
 
+    // a call that isn't a list might have a better reason for that
+    if (!source && expression.type === NodeType.CallExpression) {
+      this.code.calls.result(expression, scope);
+    }
+
     if (!source || !source.struct !== !target.struct) {
       throw new Error(
         target.struct

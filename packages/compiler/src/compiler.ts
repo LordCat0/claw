@@ -345,6 +345,7 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
       const scope = global.createChild();
       scope.named = visible[module.file];
       scope.topLevel = true;
+      scope.body = module.program.body;
       scope.source = {
         path: module.file,
         file: path.relative(root, module.file).split(path.sep).join('/')

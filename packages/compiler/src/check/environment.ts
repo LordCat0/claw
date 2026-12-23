@@ -4,6 +4,7 @@ import path from 'node:path';
 import { sourceOf } from '../ast.ts';
 import type { LoadedExtension } from '../util/load-extension.ts';
 import { assetImport } from '../util/asset-import.ts';
+import { declaredLater, findDeclaration } from '../util/declared-later.ts';
 import {
   NodeType,
   type Bindings,
@@ -37,6 +38,8 @@ export interface TypeScope {
   values: Record<string, ValueType>;
   scalarVariables: string[];
   aliases: Record<string, TypeAlias>;
+  // everything that gets declared here, even if it hasn't been yet
+  body?: Statement[];
   returns?: {
     expected?: ValueType;
     values: ValueType[];
@@ -252,6 +255,24 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
     }
 
     return false;
+  }
+
+  /**
+   * explains what to move when a name is used before its declaration.
+   * @param name - name that has no value yet.
+   * @param scope - scope the name was used in.
+   * @param token - where the name was used.
+   * @returns the explanation, or undefined when it is not declared later.
+   */
+  protected early (name: string, scope: TypeScope, token: Token) {
+    const found = findDeclaration(name, scope);
+    const later = found && declaredLater(found.statement, token);
+
+    return later && `"${name}" ${later} ` + (
+      found.scope.returns === scope.returns
+        ? 'Move this below it.'
+        : 'Move it above the first call to this function.'
+    );
   }
 
   nameToken (node: object, index = 0) {
@@ -893,7 +914,8 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
         this.report(
           module,
           statement,
-          `'${name}' is not defined and cannot be exported.`,
+          this.early(name, scope, token) ||
+            `'${name}' is not defined and cannot be exported.`,
           token
         );
       }

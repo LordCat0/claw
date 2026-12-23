@@ -930,7 +930,7 @@ export default class Procedures {
     this.defineBound(binding, local);
 
     // compiling it properly gives an error at the return
-    if (this.code.callback(expression, local)) {
+    if (this.code.callback(expression, local) || this.code.debug.early(expression, local)) {
       return;
     }
 

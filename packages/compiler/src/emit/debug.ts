@@ -1,19 +1,38 @@
 import { sourceOf } from '../ast.ts';
 import data from '../blocks/categories/data.ts';
 import testing from '../blocks/testing.ts';
-import type {
-  BlockOptions,
-  CallArguments,
-  ScratchInput,
-  VariableBinding
+import {
+  NodeType,
+  type BlockOptions,
+  type CallArguments,
+  type Expression,
+  type ForStatement,
+  type ScratchInput,
+  type Statement,
+  type VariableBinding
 } from '../types.ts';
+import { declaredLater, findDeclaration } from '../util/declared-later.ts';
 import type Generator from './generator.ts';
-import type Scope from './scope.ts';
+import type { default as Scope, SourceFrame } from './scope.ts';
 
 const TRACE_PREFIX = '\n  at ';
 
+type Identifier = Extract<Expression, { type: 'Identifier' }>;
+
 // an error that already knows which line to blame
-class LocatedError extends Error {}
+class LocatedError extends Error {
+  early?: EarlyUse;
+}
+
+// a name that was needed before the code declaring it
+interface EarlyUse {
+  name: string;
+  statement: Statement;
+  // where the name is declared
+  scope: Scope;
+  // code that needed it
+  source?: SourceFrame;
+}
 
 /**
  * remembers where code came from and writes it down in debug builds.
@@ -53,21 +72,96 @@ export default class Debug {
     try {
       return emit();
     } catch (error) {
-      if (error instanceof LocatedError || !scope.source) {
+      if (!scope.source) {
         throw error;
       }
 
-      const reason = error instanceof Error ? error.message : String(error);
+      const place = `${scope.source.path}:${location.line}:${location.col}: `;
+      let located = error as LocatedError;
 
-      throw new LocatedError(
-        `${scope.source.path}:${location.line}:${location.col}: ${reason}`,
-        {
+      if (!(error instanceof LocatedError)) {
+        const reason = error instanceof Error ? error.message : String(error);
+        located = new LocatedError(place + reason, {
           cause: error
-        }
-      );
+        });
+        located.early = this.early(node, scope);
+      }
+
+      const advice = this.advice(located.early, node, scope);
+
+      throw advice
+        ? new LocatedError(place + advice, {
+            cause: error
+          })
+        : located;
     } finally {
       this.node = previous;
     }
+  }
+
+  /**
+   * finds a name in an expression or statement that gets declared later on.
+   * @param node - syntax node to search, leaving out any code blocks inside it.
+   * @param scope - scope the node is emitted in.
+   * @returns the first name used too early, or undefined.
+   */
+  early (node: object, scope: Scope): EarlyUse | undefined {
+    if ('type' in node) {
+      if (node.type === NodeType.Identifier) {
+        const { name } = node as Identifier;
+        const found = !scope.resolve(name) && findDeclaration(name, scope);
+
+        return found ? { ...found, name, source: scope.source } : undefined;
+      }
+
+      // the loop's own variable is gone by now, but it was there
+      if (node.type === NodeType.ForStatement) {
+        const { init } = node as ForStatement;
+
+        if (init.type === NodeType.VarDeclaration) {
+          scope = scope.createChild();
+          scope.define(init.name, {
+            kind: 'variable'
+          });
+        }
+      }
+    }
+
+    for (const [key, child] of Object.entries(node)) {
+      const found =
+        key !== 'body' && child && typeof child === 'object' && this.early(child, scope);
+
+      if (found) {
+        return found;
+      }
+    }
+  }
+
+  /**
+   * explains what to move when a name is used before its declaration.
+   * @param early - name that was needed too early, if that is what went wrong.
+   * @param node - syntax node being emitted.
+   * @param scope - scope the node is emitted in.
+   * @returns the explanation, or undefined when moving this node would not help.
+   */
+  private advice (early: EarlyUse | undefined, node: object, scope: Scope) {
+    // only code next to the declaration can move below it, not code in a function
+    if (!early || early.scope.procedure !== scope.procedure) {
+      return;
+    }
+
+    const later = declaredLater(early.statement, sourceOf(node).location);
+    const call = 'type' in node && node.type === NodeType.CallExpression;
+    const { name, source } = early;
+    const user = source.label?.startsWith('fn ') ? `"${source.label.slice(3)}"` : 'This';
+
+    return (
+      later &&
+      (source === scope.source
+        ? `"${name}" ${later}`
+        : `${user} uses "${name}", which ${later}`) +
+        ` Move this${call ? ' call' : ''} below it.`
+    );
   }
 
   /**

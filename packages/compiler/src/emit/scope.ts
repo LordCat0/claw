@@ -2,6 +2,7 @@ import type {
   Binding,
   Bindings,
   ListBinding,
+  Statement,
   VariableBinding
 } from '../types.ts';
 import type { Procedure } from './procedures.ts';
@@ -29,6 +30,8 @@ export interface SourceFrame {
 export default class Scope {
   readonly parent?: Scope;
   bindings: Bindings = Object.create(null);
+  // everything that gets declared here, even if it hasn't been yet
+  body?: Statement[];
   firstBlock: string | null = null;
   lastBlock: string | null = null;
   script: Script;

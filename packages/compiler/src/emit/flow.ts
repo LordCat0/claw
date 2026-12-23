@@ -107,6 +107,7 @@ export default class Flow {
    */
   statements (body: Statement[], scope: Scope) {
     const code = this.code;
+    scope.body = body;
 
     for (const [i, node] of body.entries()) {
       const mark = scope.temporaries.next;
