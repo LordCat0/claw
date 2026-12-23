@@ -857,3 +857,202 @@ loose(make);`]
     });
   }
 });
+
+// compiles sprites that can import each other's files, and lists the names they end up with
+async function labels (sources: Record<string, string>, modules: Record<string, string> = {}) {
+  const folder = await mkdtemp(join(tmpdir(), 'claw-names-'));
+
+  try {
+    const sprites: Record<string, { script: string }> = {};
+
+    for (const [name, source] of Object.entries({ ...modules, ...sources })) {
+      const script = join(folder, `${name}.claw`);
+      await writeFile(script, source);
+
+      if (Object.hasOwn(sources, name)) {
+        sprites[name] = {
+          script
+        };
+      }
+    }
+
+    const compiler = new Compiler();
+    await compiler.compile(sprites);
+
+    const { targets, monitors, stage } = compiler;
+    const names: Record<string, string> = {};
+
+    for (const { variables, lists } of targets) {
+      for (const [id, [name]] of Object.entries({ ...variables, ...lists })) {
+        names[id] = name;
+      }
+    }
+
+    // everything that mentions a variable or list has to agree on its name
+    for (const { fields, inputs } of targets.flatMap(({ blocks }) => Object.values(blocks))) {
+      const used = [
+        ...Object.values(fields),
+        ...Object.values(inputs).flat().flatMap(value =>
+          Array.isArray(value) && Number(value[0]) > 11 ? [value.slice(1)] : []
+        )
+      ];
+
+      for (const [name, id] of used) {
+        assert.equal(name, names[String(id)] ?? name);
+      }
+    }
+
+    // and a sprite can only see each name once
+    for (const target of targets) {
+      for (const storage of ['variables', 'lists'] as const) {
+        const seen = Object.values({
+          ...stage[storage],
+          ...target[storage]
+        }).map(([name]) => name);
+        assert.equal(new Set(seen).size, seen.length);
+      }
+    }
+
+    return {
+      names: Object.fromEntries(targets.map(({ name, variables, lists }) => [
+        name,
+        [...Object.values(variables), ...Object.values(lists)]
+          .map(([label]) => label.replace(/@.+/, '@'))
+          .filter(label => label !== 'console')
+          .sort()
+      ])),
+      monitors: monitors.slice(1).map(({ params }) =>
+        String(params.VARIABLE ?? params.LIST).replace(/@.+/, '@')
+      ).sort()
+    };
+  } finally {
+    await rm(folder, {
+      recursive: true,
+      force: true
+    });
+  }
+}
+
+test('only variables and lists that can be shown have plain names', async () => {
+  const { names, monitors } = await labels({
+    Cat: `
+      struct Point { x: number, y: number }
+      list shown = [1];
+      list hidden = [2];
+      list plain = [3];
+      list points: Point[] = [{ x: 1, y: 2 }];
+      function run() {
+        var local = math.random(1, 5);
+        var secret = math.random(1, 5);
+        var other = math.random(1, 5);
+        if (local > 9) { variables.show("local"); }
+        variables.hide("secret");
+        print(other + other);
+      }
+      shown.show();
+      hidden.hide();
+      points.show();
+      print(plain.length);
+      run();
+    `
+  });
+
+  assert.deepEqual(names.Cat, [
+    'hidden@', 'local', 'other@', 'plain@', 'points.x', 'points.y', 'secret@', 'shown'
+  ]);
+  assert.deepEqual(monitors, [
+    'hidden@', 'local', 'points.x', 'points.y', 'secret@', 'shown'
+  ]);
+});
+
+test('lists shown through parameters and results are named after what holds them', async () => {
+  const { names } = await labels({
+    Cat: `
+      list first = [1];
+      list second = [2];
+      list third = [3];
+      function reveal(items: number[]) { items.show(); }
+      function peek(items: number[]) { print(items.length); }
+      function make(n: number) -> number[] { list made = [n]; made.show(); return made; }
+      reveal(first);
+      reveal(second);
+      reveal([4, 5]);
+      peek(third);
+      list kept = make(6);
+      print(kept.length);
+    `
+  });
+
+  // a list written right in the call has no other name than the parameter
+  assert.deepEqual(names.Cat, ['first', 'items', 'kept', 'second', 'third@']);
+});
+
+test('imported variables and lists get plain names when anyone can show them', async () => {
+  const modules = {
+    shared: `
+      var total = 3;
+      var inner = 4;
+      list seen = [1];
+      list rest = [2];
+      function reveal() { variables.show("inner"); print(rest.length); }
+      export { total, seen, reveal };
+    `
+  };
+  const Cat = `
+    import { total, reveal } from "./shared.claw";
+    variables.show("total");
+    reveal();
+  `;
+  const Dog = `
+    import { seen } from "./shared.claw";
+    seen.show();
+  `;
+  const alone = await labels({
+    Cat
+  }, modules);
+  assert.deepEqual(alone.names.Cat, ['inner', 'rest@', 'seen@', 'total']);
+
+  const both = await labels({
+    Cat,
+    Dog
+  }, modules);
+  assert.deepEqual(both.names, {
+    Stage: ['inner', 'rest@', 'seen', 'total'],
+    Cat: [],
+    Dog: []
+  });
+});
+
+test('shown names stay unique for every sprite that can see them', async () => {
+  const twice = `
+    var other = 1;
+    print(other);
+    function one() { var other = 2; list items = [1]; variables.show("other"); items.show(); }
+    function two() { var other = 3; list items = [2]; variables.show("other"); items.show(); }
+    one();
+    two();
+  `;
+  const local = await labels({
+    Cat: twice
+  });
+  assert.deepEqual(local.names.Cat, ['items', 'items@', 'other', 'other@', 'other@']);
+  assert.deepEqual(local.monitors, ['items', 'items@', 'other', 'other']);
+
+  const show = 'var score = 1; list items = [1]; variables.show("score"); items.show();';
+  const { names, monitors } = await labels({
+    Stage: show,
+    Cat: show,
+    Dog: show
+  });
+  assert.deepEqual(names, {
+    Stage: ['items@', 'score@'],
+    Cat: ['items', 'score'],
+    Dog: ['items', 'score']
+  });
+  assert.deepEqual(monitors, ['items', 'items', 'items@', 'score', 'score', 'score']);
+
+  const { names: printed } = await labels({
+    Cat: 'list console = [1]; console.show();'
+  });
+  assert.deepEqual(printed.Cat, ['console@']);
+});

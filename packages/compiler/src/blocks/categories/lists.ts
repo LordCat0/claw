@@ -200,6 +200,32 @@ class ListOperations {
     return list;
   }
 
+  /**
+   * names a borrowed list after the parameter or variable that holds it.
+   * @param list - list that is about to be shown.
+   * @param node - expression the list came from.
+   * @returns the same list, going by its name in the source.
+   */
+  titled (list: ListBinding, node: Expression): ListBinding {
+    if (node.type !== NodeType.Identifier) {
+      return list;
+    }
+
+    const [label, id] = list.field;
+
+    return {
+      ...list,
+      // names in the source never start with a dollar sign
+      field: [label.replace(/^\$\w+/, node.name), id],
+      ...(list.struct && {
+        struct: {
+          ...list.struct,
+          fields: list.struct.fields.map(column => this.titled(column, node))
+        }
+      })
+    };
+  }
+
   // a list of structs keeps one scratch list per field, everything else has just one
   private columns (list: ListBinding) {
     return list.struct?.fields ?? [list];

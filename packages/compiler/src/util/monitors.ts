@@ -22,9 +22,14 @@ const CONSOLE: Box = {
  * makes the monitors that show and hide blocks need, since scratch only toggles existing ones.
  * @param targets - finished sprites, including the stage.
  * @param stage - owner of every variable that isn't in the sprite using it.
+ * @param shown - source names of everything that gets shown, keyed by id.
  * @returns one invisible monitor per variable or list that gets shown or hidden.
  */
-export function hiddenMonitors (targets: Sprite[], stage: Sprite) {
+export function hiddenMonitors (
+  targets: Sprite[],
+  stage: Sprite,
+  shown: Record<string, string>
+) {
   const found: Record<string, Monitor> = Object.create(null);
 
   for (const target of targets) {
@@ -45,7 +50,8 @@ export function hiddenMonitors (targets: Sprite[], stage: Sprite) {
         mode: list ? 'list' : 'default',
         opcode: list ? 'data_listcontents' : 'data_variable',
         params: {
-          [kind.toUpperCase()]: name
+          // scratch puts the real name back for lists, but variables can always look right
+          [kind.toUpperCase()]: list ? name : shown[id] ?? name
         },
         spriteName: owner.isStage ? null : owner.name,
         // players read this before the first update, so lists can't leave it out

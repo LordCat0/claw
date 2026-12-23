@@ -14,6 +14,7 @@ import Sharing, { type Target } from './emit/sharing.ts';
 import { EMPTY_COSTUME_FILE, newSprite } from './util/project-util.ts';
 import { assetImport, AssetType } from './util/asset-import.ts';
 import { hiddenMonitors } from './util/monitors.ts';
+import { nameShown } from './util/shown.ts';
 import { extensions, globals } from './blocks/index.ts';
 import {
   NodeType,
@@ -256,7 +257,8 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
       sharing.wipeConsole();
     }
 
-    this.monitors.push(...hiddenMonitors(this.targets, this.stage));
+    const shown = nameShown(this.targets, this.stage, this.consoleList);
+    this.monitors.push(...hiddenMonitors(this.targets, this.stage, shown));
 
     if (target === 'scratch' && Object.keys(this.extensionURLs).length) {
       console.warn(

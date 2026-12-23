@@ -140,7 +140,7 @@ test('emits fixed dropdown values and binds list operations to their receiver', 
   const key = emitted.find(block => block.opcode === 'event_whenkeypressed');
   assert.deepEqual(key?.fields.KEY_OPTION, ['1', null]);
 
-  const [id, [name]] = Object.entries(lists).find(([, [name]]) => name.startsWith('scores@'));
+  const [id, [name]] = Object.entries(lists).find(([, [name]]) => name === 'scores');
   for (const opcode of ['data_showlist', 'data_deletealloflist', 'data_listcontents', 'data_hidelist']) {
     assert.ok(emitted.some(block =>
       block.opcode === opcode && block.fields.LIST[0] === name && block.fields.LIST[1] === id

@@ -79,7 +79,7 @@ export default class Calls {
 
       if (list) {
         const result = this.code.lists.call(
-          list,
+          callee.property === 'show' ? this.code.lists.titled(list, callee.object) : list,
           callee.property,
           args,
           scope,

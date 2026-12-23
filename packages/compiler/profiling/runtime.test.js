@@ -2479,3 +2479,87 @@ test('sprites can pass functions to a shared module', async () => {
   }, modules);
   assert.deepEqual(output, ['6', '11', '3']);
 });
+
+test('shown variables with the same name keep their own values and labels', async () => {
+  const directory = await realpath(await mkdtemp(join(tmpdir(), 'claw-test-')));
+  const runner = new Runner();
+
+  try {
+    const sources = {
+      Stage: `
+        var score = 1; list items = [1];
+        variables.show("score"); items.show(); score += 1; items.push(score);
+        wait(0.2);
+      `,
+      Cat: `
+        var score = 10; list items = [10];
+        function run() { var score = 100; variables.show("score"); wait(0); score += 1; }
+        variables.show("score"); items.show(); score += 1; items.push(score);
+        run();
+        wait(0.2);
+      `
+    };
+    const sprites = {};
+
+    for (const [name, source] of Object.entries(sources)) {
+      const script = join(directory, `${name}.claw`);
+      await writeFile(script, source);
+      sprites[name] = {
+        script
+      };
+    }
+
+    const compiler = new Compiler();
+    await compiler.compile(sprites);
+    await runner.load(
+      await compiler.generateZip('uint8array'),
+      compiler.consoleList
+    );
+    await runner.run();
+
+    const monitors = runner.vm.runtime.getMonitorState().valueSeq().toArray()
+      .filter(({ id }) => id !== compiler.consoleList)
+      .map(({ params, spriteName, value, visible }) => {
+        const label = (params.VARIABLE ?? params.LIST).replace(/@.+/, '@');
+
+        return `${spriteName} ${label} ${value} ${visible}`;
+      });
+    assert.deepEqual(monitors.sort(), [
+      'Cat items 10,11 true',
+      'Cat score 101 true',
+      'Cat score 11 true',
+      'null items@ 1,2 true',
+      'null score 2 true'
+    ]);
+  } finally {
+    runner.close();
+    await rm(directory, {
+      recursive: true,
+      force: true
+    });
+  }
+});
+
+test('propertyOf still finds the right variable next to shown ones', async () => {
+  const output = await executeAll({
+    Stage: 'var score = 1; variables.show("score");',
+    Cat: `
+      const var limit = 5;
+      var score = 10;
+      function run() {
+        var score = 100; var limit = 200;
+        variables.show("score"); variables.show("limit");
+        wait(0); score += 1; limit += 1;
+      }
+      variables.show("score");
+      run();
+    `,
+    Dog: `
+      wait(0.2);
+      print(project.propertyOf("score", "Cat"));
+      print(project.propertyOf("limit", "Cat"));
+      print(project.propertyOf("score", "_stage_"));
+    `
+  });
+  assert.deepEqual(output, ['10', '5', '1']);
+});
