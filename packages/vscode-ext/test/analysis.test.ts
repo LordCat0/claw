@@ -238,8 +238,8 @@ test('lets fields of struct list items be changed in place', async () => {
     ps.sort();
   `, false, testFile.replace('.test.claw', '.claw'));
   assert.deepEqual(analysis.errors.map(error => error.message), [
-    "List method 'sort' doesn't work on lists of structs.",
-    'Cannot assign to "hp".'
+    'This variable cannot be set.',
+    "List method 'sort' doesn't work on lists of structs."
   ]);
 });
 
@@ -258,7 +258,7 @@ test('lets for...of loops change struct list items unless they are const', async
     }
   `, false, testFile.replace('.test.claw', '.claw'));
   assert.deepEqual(analysis.errors.map(error => error.message), [
-    'Cannot assign to "hp".'
+    'This variable cannot be set.'
   ]);
 });
 
@@ -566,4 +566,19 @@ test('keeps the problems it found when the analysis crashes', () => {
   assert.equal(analysis.errors.length, 1);
   assert.ok(analysis.syntax.tokens.some(token => analysis.types.facts(token).enumToken));
   assert.ok(analysis.symbolsAt(source.length).E);
+});
+
+test('reports writes to parameters and constants once', () => {
+  for (const [source, message] of [
+    ['function f(x: number) { x = 2; }', 'This variable cannot be set. "x" is a parameter.'],
+    ['function f(x: number) { x++; }', 'This variable cannot be set. "x" is a parameter.'],
+    ['const var x = 1;\nx += 1;', 'This variable cannot be set.']
+  ]) {
+    const start = source.lastIndexOf('x');
+    assert.deepEqual(new Analysis(source).errors, [{
+      message,
+      start,
+      end: start + 1
+    }], source);
+  }
 });

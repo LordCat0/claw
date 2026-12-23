@@ -539,7 +539,7 @@ export class Analysis {
         return false;
       }
       case NodeType.Assignment:
-        this.visitExpression(node.target, scope, 'assign');
+        this.visitExpression(node.target, scope, this.writeUse(node.target, 'assign'));
         this.visitExpression(node.value, scope);
         return false;
       case NodeType.ExpressionStatement:
@@ -731,7 +731,11 @@ export class Analysis {
         this.visitExpression(node.index, scope);
         break;
       case NodeType.UpdateExpression:
-        this.visitExpression(node.argument, scope, node.operator === '++' ? 'increment' : 'decrement');
+        this.visitExpression(
+          node.argument,
+          scope,
+          this.writeUse(node.argument, node.operator === '++' ? 'increment' : 'decrement')
+        );
         break;
       case NodeType.ConditionalExpression: {
         const branchUse = use === 'statement' ? 'statement' : 'value';
@@ -762,6 +766,11 @@ export class Analysis {
         node.type !== NodeType.IndexExpression) {
       this.report('Expected a writable variable or list element.', range);
     }
+  }
+
+  // the type checker already reports writes to parameters and constants
+  private writeUse (target: Expression, use: ExpressionUse): ExpressionUse {
+    return this.types.facts(target).readOnly ? 'binding' : use;
   }
 
   checkUse (symbol: Symbol, use: ExpressionUse, range: Range) {

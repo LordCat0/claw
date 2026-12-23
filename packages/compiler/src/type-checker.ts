@@ -111,6 +111,7 @@ class TypeChecker extends TypeEnvironment {
       const token = this.nameToken(node.body, index);
       this.hover(token, type);
       this.defineValue(local, module, node, name, type, token);
+      local.readOnly[name] = 'parameter';
 
       return {
         name,
@@ -461,6 +462,10 @@ class TypeChecker extends TypeEnvironment {
           scope.scalarVariables.push(name);
         }
 
+        if (node.constant) {
+          scope.readOnly[name] = 'constant';
+        }
+
         this.hover(this.nameToken(node), scope.values[name]);
         break;
       }
@@ -482,6 +487,10 @@ class TypeChecker extends TypeEnvironment {
 
         if (this.facts(node.target).text) {
           this.report(module, node.target, READ_ONLY_TEXT);
+          break;
+        }
+
+        if (this.refuseWrite(node, node.target, scope, module)) {
           break;
         }
 
@@ -695,6 +704,11 @@ class TypeChecker extends TypeEnvironment {
             this.nameToken(node, i)
           );
           local.scalarVariables.push(name);
+
+          if (node.constant) {
+            local.readOnly[name] = 'constant';
+          }
+
           this.hover(this.nameToken(node, i), types[i]);
         });
 
@@ -1396,7 +1410,7 @@ class TypeChecker extends TypeEnvironment {
           this.report(module, node.argument, 'Enum members cannot be reassigned.');
         } else if (this.facts(node.argument).text) {
           this.report(module, node.argument, READ_ONLY_TEXT);
-        } else {
+        } else if (!this.refuseWrite(node, node.argument, scope, module)) {
           this.requireAssignable('number', type, node.argument, module);
         }
 
@@ -1406,6 +1420,58 @@ class TypeChecker extends TypeEnvironment {
       case NodeType.CallExpression:
         return this.checkCall(node, scope, module);
     }
+  }
+
+  /**
+   * reports setting a parameter, a constant, or a field of one.
+   * @param node - assignment or update to report.
+   * @param target - expression being written to.
+   * @param scope - scope of the write.
+   * @param module - module used for the error.
+   * @returns whether the write was reported.
+   */
+  private refuseWrite (
+    node: object,
+    target: Expression,
+    scope: TypeScope,
+    module: CheckedModule
+  ) {
+    let root = target;
+    let field = '';
+
+    // items of a list can still change, so this only follows struct fields
+    while (root.type === NodeType.MemberExpression && this.facts(root.object).struct) {
+      field = `.${root.property}${field}`;
+      root = root.object;
+    }
+
+    if (root.type !== NodeType.Identifier) {
+      return false;
+    }
+
+    const { name } = root;
+
+    while (scope && !Object.hasOwn(scope.values, name)) {
+      scope = scope.parent;
+    }
+
+    const reason = scope?.readOnly[name];
+
+    if (!reason) {
+      return false;
+    }
+
+    const { expressionType: type } = this.facts(target);
+    const list = typeof type === 'object' && type.kind === 'array';
+    const kind = structType(type) ? 'struct' : list ? 'list' : 'variable';
+    const message = kind === 'variable'
+      ? 'This variable cannot be set.' +
+        (reason === 'parameter' ? ` "${name}${field}" is a parameter.` : '')
+      : `This ${kind} cannot be reassigned.`;
+    this.report(module, node, message, undefined, sourceOf(target).location);
+    this.facts(target).readOnly = true;
+
+    return true;
   }
 
   /**

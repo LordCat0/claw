@@ -377,7 +377,7 @@ test('rejects list uses that would need copies at runtime', async () => {
       function f(l) { if (l.length > 1) { f(l.slice(1)); } }
       f(a);
     `,
-    'This list cannot be reassigned.': `
+    'This variable cannot be set. "l" is a parameter.': `
       list a = [1];
       list b = [2];
       function f(l) { l = b; }

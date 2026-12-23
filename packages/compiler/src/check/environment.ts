@@ -37,6 +37,8 @@ export interface TypeScope {
   parent?: TypeScope;
   values: Record<string, ValueType>;
   scalarVariables: string[];
+  // names that can't be set, and whether that is because they are parameters
+  readOnly: Record<string, 'constant' | 'parameter'>;
   aliases: Record<string, TypeAlias>;
   // everything that gets declared here, even if it hasn't been yet
   body?: Statement[];
@@ -104,6 +106,8 @@ interface TypeFacts {
   text?: boolean;
   // a + or += that glues text together instead of adding
   joins?: boolean;
+  // a write to this was already reported
+  readOnly?: boolean;
 }
 
 export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
@@ -208,6 +212,7 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
       parent,
       values: Object.create(null),
       scalarVariables: [],
+      readOnly: Object.create(null),
       aliases: Object.create(null),
       returns: parent?.returns
     };

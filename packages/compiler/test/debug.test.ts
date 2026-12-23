@@ -574,3 +574,49 @@ test('errors name builtin objects instead of listing everything in them', async 
     });
   }
 });
+
+test('setting parameters and constants is an error even when nothing calls the function', async () => {
+  const cases = [
+    ['x = 2;', 'This variable cannot be set. "x" is a parameter.'],
+    ['x += 2;', 'This variable cannot be set. "x" is a parameter.'],
+    ['x++;', 'This variable cannot be set. "x" is a parameter.'],
+    ['l = [1];', 'This list cannot be reassigned.'],
+    ['p = { a: 1 };', 'This struct cannot be reassigned.'],
+    ['p.a = 1;', 'This variable cannot be set. "p.a" is a parameter.'],
+    ['later(() -> 1); if (x > 1) { x = 1; }', 'This variable cannot be set. "x" is a parameter.'],
+    ['c = 2;', 'This variable cannot be set.'],
+    ['for (const var v of l) { v = 1; }', 'This variable cannot be set.']
+  ];
+
+  for (const [body, message] of cases) {
+    await assert.rejects(build({
+      'main.claw': `
+const var c = 1;
+struct P { a: number }
+function later(f) {}
+function unused(x: number, l: number[], p: P) { ${body} }
+`
+    }), error => {
+      const lines = String(error).split('\n');
+      assert.equal(lines.length, 1, String(error));
+      assert.ok(lines[0].includes(`main.claw:5:`) && lines[0].endsWith(`: ${message}`), lines[0]);
+
+      return true;
+    }, body);
+  }
+
+  // names that only look like parameters, and things inside them that can change
+  await build({
+    'main.claw': `
+struct P { a: number }
+function unused(x: number, l: number[], ps: P[]) {
+  if (x > 1) { var x = 1; x = 2; x++; }
+  l[0] = 1;
+  l.push(2);
+  ps[0].a = 3;
+  for (var v of l) { v = 1; }
+  try { throw "a"; } catch (e) { e = "b"; }
+}
+`
+  });
+});

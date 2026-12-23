@@ -826,7 +826,7 @@ pick(project.timer > 1, () -> print(1), () -> print(2));`],
       'function pick(f: (x: number) -> number) { return f; }'],
     ['1:20', 'A function cannot return another function.', `function pick(f) { return f; }
 pick(x -> x);`],
-    ['1:25', 'This variable cannot be set. "f" is a function.', `function change(f, g) { f = g; }
+    ['1:25', 'This variable cannot be set. "f" is a parameter.', `function change(f, g) { f = g; }
 change(x -> x, x -> x);`],
     ['3:10', 'A recursive call cannot use a different list or function.', `function walk(n, f) {
   if (n == 0) { return f(0); }
