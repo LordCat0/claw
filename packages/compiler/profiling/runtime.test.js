@@ -1435,6 +1435,159 @@ test('plain numbers do not fit a number enum', async () => {
   }
 });
 
+test('enum values in lists and conditionals still fit their enum', async () => {
+  const output = await executeAll({
+    Sprite: `
+      import { Level, Side, levels, side } from './enums.claw';
+      enum Mixed { One = 1, Two = "two" }
+      function show(level: Level) { print(level); }
+      function showSide(side: Side) { print(side); }
+      function showSides(sides: Side[]) { print(sides.join(",")); }
+      function showMixed(mixed: Mixed) { print(mixed); }
+      function pick(high) { return high ? Level.High : Level.Low; }
+      function pickSide(right) {
+        if (right) { return Side.Right; }
+        return right ? Side.Up : Side.Left;
+      }
+      var x = 5;
+
+      var chosen = x > 0 ? Side.Right : Side.Left;
+      showSide(chosen);
+      chosen = Side.Up;
+      showSide(chosen);
+      var nested = x > 9 ? Level.Low : x > 3 ? Level.High : Level.Low;
+      show(nested);
+      const var fixed = x > 0 ? Side.Left : chosen;
+      showSide(fixed);
+      show(pick(true));
+      var picked = pickSide(false);
+      showSide(picked);
+
+      list all = [x > 0 ? Level.High : Level.Low, nested, Level.Low];
+      show(all[0]);
+      show(all[2]);
+      const list sides = [Side.Left, x > 0 ? Side.Up : Side.Right];
+      showSides(sides);
+      list copy: Side[] = sides;
+      showSides(copy);
+      for (var each of [Level.Low, Level.High]) { show(each); }
+      for (const var each of sides) { showSide(each); }
+
+      list kept = sides.filter(function (item) { return item != Side.Left; });
+      showSides(kept);
+      showSides(kept.concat([Side.Right]));
+      list flipped = [Side.Left, Side.Right].map(function (item) {
+        return item == Side.Left ? Side.Right : Side.Left;
+      });
+      showSides(flipped);
+      list more = [Level.High].concat([Level.Low]);
+      show(more[1]);
+
+      list mixed = [Mixed.One, Mixed.Two];
+      showMixed(mixed[1]);
+      show(levels[0]);
+      showSide(side);
+    `
+  }, {
+    enums: `
+      export enum Level { Low, High }
+      export enum Side { Left = "left", Right = "right", Up = "up" }
+      export list levels = [Level.High];
+      export var side = levels.length > 0 ? Side.Right : Side.Left;
+    `
+  });
+
+  assert.deepEqual(output, [
+    'right', 'up', '1', 'left', '1', 'left',
+    '1', '0', 'left,up', 'left,up', '0', '1', 'left', 'up',
+    'up', 'up,right', 'right,left', '0',
+    'two', '1', 'right'
+  ]);
+});
+
+test('lists and variables from enum values can still hold anything else', async () => {
+  const output = await execute(`
+    enum Level { Low, High }
+    enum Side { Left = "left", Right = "right" }
+    enum Mixed { One = 1, Two = "two" }
+    function add(a: number, b: number) { print(a + b); }
+    function pick(left) { return left ? Side.Left : Side.Right; }
+    var c = 3 > 2;
+
+    list levels = [Level.Low];
+    levels.push(5);
+    levels[0] = 7;
+    levels[1]++;
+    print(levels.join(","));
+    print(levels[0] + levels[1]);
+    list names = [Side.Left];
+    names.push("up");
+    names[0] = "4";
+    print(names[0] + names[1]);
+    print(names[0] + 1);
+
+    var level = c ? Level.Low : Level.High;
+    level = 5;
+    level += 2;
+    print(level + 1);
+    var side = c ? Side.Left : Side.Right;
+    side = "7";
+    print(side + 1);
+    side += "up";
+    print(side.length);
+    var picked = pick(true);
+    picked = "up";
+    print(picked);
+    for (var each of [Side.Left]) { each = "down"; print(each); }
+
+    list ones = [Mixed.One];
+    add(ones[0], 2);
+    var number = c ? Mixed.One : 3;
+    add(number, 2);
+    list any = [Side.Left, Level.High, "x", 9];
+    any.push("y");
+    any.push(10);
+    print(any.join(","));
+  `);
+
+  assert.deepEqual(output, [
+    '7,6', '13', '4up', '41', '8', '71', '3', 'up', 'down', '3', '3', 'left,1,x,9,y,10'
+  ]);
+});
+
+test('lists and conditionals with ordinary values do not fit an enum', async () => {
+  for (const source of [
+    'list all = [5]; show(all[0]);',
+    'list all = [Level.Low, 5]; show(all[0]);',
+    'list all = [Level.Low, Side.Left]; show(all[0]);',
+    'list all = [Level.Low].concat([5]); show(all[0]);',
+    'list all = [Level.Low].map(function (level) { return level + 1; }); show(all[0]);',
+    'var level = c ? Level.Low : 5; show(level);',
+    'var level = c ? Level.Low : c ? 5 : Level.High; show(level);',
+    'var size = c ? Size.Small : Size.Big; show(size);',
+    'list all: Level[] = [Level.Low]; all.push(5);',
+    'var level: Level = c ? Level.Low : Level.High; level = 5;',
+    'list all = ["left"]; showSide(all[0]);',
+    'list all = [Side.Left, "up"]; showSide(all[0]);',
+    'list all = [Side.Left, Way.Up]; showSide(all[0]);',
+    'var side = c ? Side.Left : "up"; showSide(side);',
+    'list all: Side[] = [Side.Left]; all.push("up");',
+    'var side: Side = c ? Side.Left : Side.Right; side = "up";',
+    'var side = Side.Left; side = "up";'
+  ]) {
+    await assert.rejects(execute(`
+      enum Level { Low, High }
+      enum Size { Small = 1, Big = 2 }
+      enum Side { Left = "left", Right = "right" }
+      enum Way { Up = "up", Down = "down" }
+      function show(level: Level) { print(level); }
+      function showSide(side: Side) { print(side); }
+      var c = 3 > 2;
+      ${source}
+    `), /is not assignable to type '(0 \| 1|"left" \| "right")'/, source);
+  }
+});
+
 test('copying a struct item keeps its fields together when the index reads the list', async () => {
   const output = await execute(`
     struct P { x: number, y: number }

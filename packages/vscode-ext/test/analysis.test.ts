@@ -446,6 +446,19 @@ test('hovers show the values of a number enum for variables set from it', () => 
   assert.equal(atCursor('var n = 1; print(|n);').hover, 'number');
 });
 
+test('hovers show every value of an enum for lists and conditionals that use it', () => {
+  const start = 'enum Side { Left = "left", Right = "right" }\nvar x = 5;\n';
+  for (const [source, expected] of [
+    ['list sides = [Side.Right]; print(|sides);', '("left" | "right")[]'],
+    ['var side = x > 0 ? Side.Right : Side.Left; side = "up"; print(|side);', '"left" | "right"'],
+    ['list mixed = [Side.Right, "up"]; print(|mixed);', 'string[]']
+  ]) {
+    const { analysis, hover } = atCursor(start + source);
+    assert.deepEqual(analysis.errors, []);
+    assert.equal(hover, expected);
+  }
+});
+
 test('hovers list what a builtin object has, while errors just name it', () => {
   const { hover } = atCursor('print(|thread);');
   assert.equal(hover, '{ stop }');

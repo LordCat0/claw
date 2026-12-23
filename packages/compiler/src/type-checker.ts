@@ -268,6 +268,7 @@ class TypeChecker extends TypeEnvironment {
 
   /**
    * widens plain literals, but keeps enums and types that came from a declaration.
+   * enum values inside lists and conditionals are kept too, but still accept other values.
    * @param node - expression that made the value.
    * @param type - checked type of the value.
    * @returns the type to remember for the value.
@@ -285,7 +286,7 @@ class TypeChecker extends TypeEnvironment {
       root = 'object' in root ? root.object : root.callee;
     }
 
-    return root.type === NodeType.Identifier ? type : this.rules.widen(type);
+    return root.type === NodeType.Identifier ? type : this.rules.open(type);
   }
 
   /**
@@ -1358,13 +1359,14 @@ class TypeChecker extends TypeEnvironment {
             }
 
             this.facts(node).enumMember = literal;
-            this.facts(node).enumType = this.rules.enumValues(
-              Object.values(enumeration.members)
-            );
+            const whole = this.rules.enumValues(Object.values(enumeration.members));
+            this.facts(node).enumType = whole;
 
             return {
               kind: 'literal',
-              value
+              value,
+              enum: 'strict',
+              whole
             };
           }
         }

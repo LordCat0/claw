@@ -18,6 +18,8 @@ export type ValueType =
       value: LiteralValue;
       // only for enum values, open ones also accept the rest of their primitive type
       enum?: 'strict' | 'open';
+      // every value of the enum, for a member that was just picked from it
+      whole?: ValueType;
     }
   | {
       kind: 'array';
@@ -398,13 +400,20 @@ export class TypeSystem {
       };
     }
 
-    return this.union(this.members(type).map(member => {
-      return typeof member === 'object' && member.kind === 'literal' && member.enum
-        ? {
-            ...member,
-            enum: 'open'
-          }
-        : this.widen(member);
+    return this.union(this.members(type).flatMap((member): ValueType[] => {
+      if (typeof member !== 'object' || member.kind !== 'literal' || !member.enum) {
+        return [this.widen(member)];
+      }
+
+      const primitive = this.widen(member);
+
+      // text can't go where only numbers went before, so leave out other kinds of values
+      return this.members(member.whole || member)
+        .filter(value => this.widen(value) === primitive)
+        .map(value => ({
+          ...value as typeof member,
+          enum: 'open'
+        }));
     }));
   }
 
