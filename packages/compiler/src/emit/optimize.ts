@@ -15,7 +15,7 @@ export const listWrites = [
 ];
 
 /**
- * visits each reachable block once, following stack links and inputs.
+ * visits each reachable block once in the order they run, following stack links and inputs.
  * @param blocks - generated blocks.
  * @param roots - pending block ids, consumed and extended during the walk.
  * @param [seen] - shared table of visited block ids.
@@ -42,7 +42,7 @@ export function *walk (
       roots.push(block.next);
     }
 
-    for (const input of Object.values(block.inputs)) {
+    for (const input of Object.values(block.inputs).reverse()) {
       for (const child of input.slice(1)) {
         if (typeof child === 'string' && blocks[child]) {
           roots.push(child);

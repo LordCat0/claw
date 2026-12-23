@@ -60,11 +60,13 @@ export interface Procedure {
 export default class Procedures {
   private code: Generator;
   readonly definitions: Record<string, string> = Object.create(null);
+  // definition blocks of the list helpers
+  readonly helpers: string[] = [];
   private possibleExits = 0;
   private requiresCommands: Record<symbol, boolean> = Object.create(null);
   private active: Procedure[] = [];
   private scanning: object[] = [];
-  private calls: {
+  readonly calls: {
     id: string;
     caller: Procedure;
     callee: Procedure;
@@ -633,6 +635,10 @@ export default class Procedures {
       list,
       local: list && this.returnedLocal(node)
     };
+
+    if (scope.internal) {
+      this.helpers.push(local.firstBlock);
+    }
 
     local.procedure = procedure;
     script.procedures[id] = procedure;

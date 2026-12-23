@@ -1626,3 +1626,75 @@ test('filter keeps the item its callback judged even when the list changes', asy
   `);
   assert.deepEqual(output, ['1,2,4', '1,2,4', '9,-3', '1,2', '5,6']);
 });
+
+test('struct loops keep their item when the list moves around', async () => {
+  const output = await execute(`
+    struct P { x: number, y: number }
+    list ps: P[] = [{ x: 1, y: 2 }, { x: 3, y: 4 }, { x: 5, y: 6 }];
+    function show(label: string) {
+      var text: string = label;
+      for (var p of ps) { text = \`\${text} \${p.x},\${p.y}\`; }
+      print(text);
+    }
+    function* drop(i: number) {
+      if (ps[i].x == 1) { ps[i].y = 7; ps.remove(i); }
+    }
+    for (var p of ps) { ps.shift(); print(p.x + "," + p.y); }
+    ps = [{ x: 1, y: 2 }, { x: 3, y: 4 }, { x: 5, y: 6 }];
+    for (var p, i of ps) {
+      p.x += 10;
+      if (i == 1) { ps.remove(0); ps.insert(0, { x: 8, y: 8 }, { x: 9, y: 9 }); ps.reverse(); }
+      p.y += 1;
+      if (i == 1) { break; }
+    }
+    show("moved");
+    ps = [{ x: 1, y: 2 }, { x: 3, y: 4 }, { x: 5, y: 6 }];
+    for (var p, i of ps) { drop(i); p.y++; print(p.y); }
+    show("called");
+    for (var p of ps) {
+      for (var q of ps) { if (q.x == 3) { q.y = 50; ps.unshift({ x: 0, y: 0 }); break; } }
+      print(p.y);
+      break;
+    }
+    show("nested");
+  `);
+  assert.deepEqual(output, [
+    '1,2',
+    '5,6',
+    'moved 5,6 13,4 9,9 8,8',
+    '8',
+    '7',
+    'called 3,4 5,7',
+    '50',
+    'nested 0,0 3,50 5,7'
+  ]);
+});
+
+test('struct loops can still change their item after removing a later one', async () => {
+  const output = await execute(`
+    struct P { x: number, y: number }
+    list ps: P[] = [{ x: 1, y: 1 }, { x: 2, y: 2 }, { x: 1, y: 3 }, { x: 4, y: 4 }];
+    for (var p, i of ps) {
+      for (var j = ps.length - 1; j > i; j--) {
+        if (ps[j].x == p.x) { ps.remove(j); p.y += 10; }
+      }
+    }
+    for (var p of ps) { print(p.x + "," + p.y); }
+  `);
+  assert.deepEqual(output, ['1,11', '2,2', '4,4']);
+});
+
+test('recursive struct loops never write to the wrong item', async () => {
+  const output = await execute(`
+    struct P { x: number, y: number }
+    list ps: P[] = [{ x: 1, y: 2 }, { x: 3, y: 4 }, { x: 5, y: 6 }];
+    function* visit(depth: number) {
+      for (var p of ps) {
+        if (depth < 2) { ps.shift(); visit(depth + 1); p.x += 100; print(p.x + "," + p.y); }
+      }
+    }
+    visit(0);
+    print(ps[0].x);
+  `);
+  assert.deepEqual(output, ['103,4', '101,2', '5']);
+});
