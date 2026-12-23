@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Analysis } from '../src/analysis.ts';
 import { Imports } from '../src/imports.ts';
+import { parse } from '../src/parser.ts';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -385,4 +386,20 @@ test('accepts arrows inside template strings', () => {
   const analysis = new Analysis('list a = [3];\nprint(`next: ${a.map(x -> x + 1)[0]}`);');
   assert.deepEqual(analysis.syntax.errors, []);
   assert.deepEqual(analysis.errors, []);
+});
+
+test('places syntax errors in the editor', () => {
+  const cases: [string, string, number][] = [
+    ['var b = 2\nprint(b);', "Expected SEMICOLON but got IDENTIFIER 'print'", 10],
+    ['var b = 2', 'Expected SEMICOLON before the end of the file', 9],
+    ['print(1); @', "Unexpected character '@'", 10],
+    ['print(1); /* a\nb', 'Unterminated block comment', 10],
+    ['/* a */ print(`a\nb ${1} c', 'Unterminated template string', 14],
+    ['print(`a ${"b`);', 'Unterminated string', 6]
+  ];
+
+  for (const [source, message, start] of cases) {
+    const { errors } = parse(source);
+    assert.deepEqual(errors.map(error => [error.message, error.start]), [[message, start]], source);
+  }
 });

@@ -85,4 +85,8 @@ test('reports unterminated template strings with locations', () => {
     () => new Tokenizer().tokenize('print(`a ${x'),
     /Unterminated template string at line 1, col 13/
   );
+  assert.throws(
+    () => new Tokenizer().tokenize('print(`a\n  b ${1} c'),
+    /Unterminated template string at line 2, col 11/
+  );
 });

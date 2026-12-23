@@ -3,6 +3,7 @@ import {
   TokenType,
   type Token
 } from './types.ts';
+import ClawSyntaxError from './util/syntax-error.ts';
 
 const punctuation: Record<string, TokenType> = {
   '(': TokenType.LPAREN,
@@ -142,8 +143,13 @@ export default class Tokenizer {
     });
   }
 
-  private fail (message: string): never {
-    throw new Error(`${message} at line ${this.line}, col ${this.col}`);
+  private fail (message: string, pos = this.pos): never {
+    const lines = this.source.slice(0, pos).split('\n');
+
+    throw new ClawSyntaxError(message, {
+      line: lines.length,
+      col: lines.at(-1).length + 1
+    });
   }
 
   /**
@@ -245,8 +251,7 @@ export default class Tokenizer {
       end++;
     }
 
-    this.col += Math.min(end, this.source.length) - this.pos;
-    this.fail('Unterminated string');
+    this.fail('Unterminated string', end);
   }
 
   /**
@@ -304,8 +309,7 @@ export default class Tokenizer {
       end++;
     }
 
-    this.col += Math.min(end, this.source.length) - this.pos;
-    this.fail('Unterminated template string');
+    this.fail('Unterminated template string', end);
   }
 
   skipLineComment () {

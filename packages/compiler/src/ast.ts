@@ -16,6 +16,7 @@ import {
   type Token,
   type TypeSyntax
 } from './types.ts';
+import ClawSyntaxError from './util/syntax-error.ts';
 
 const precedence: Record<string, number> = {
   '||': 1,
@@ -68,6 +69,8 @@ export default class ASTBuilder {
   tokens: Token[] = [];
   pos = 0;
   typeTokens: Token[] = [];
+  // what the end marker closes, for error messages
+  private region = 'file';
 
   /**
    * parses the token stream into a complete program.
@@ -143,7 +146,7 @@ export default class ASTBuilder {
   }
 
   private fail (message: string, token = this.current()): never {
-    throw new Error(`${message} at line ${token.line}, col ${token.col}`);
+    throw new ClawSyntaxError(message, token);
   }
 
   /**
@@ -158,7 +161,10 @@ export default class ASTBuilder {
 
     if (!this.at(type, value)) {
       const expected = value === undefined ? type : `${type} '${value}'`;
-      this.fail(`Expected ${expected} but got ${token.type} '${token.value}'`);
+      const found = this.isAtEnd()
+        ? `before the end of the ${this.region}`
+        : `but got ${token.type} '${token.value}'`;
+      this.fail(`Expected ${expected} ${found}`);
     }
 
     return this.advance();
@@ -1163,6 +1169,7 @@ export default class ASTBuilder {
         const parser = new ASTBuilder();
         parser.tokens = tokens;
         parser.typeTokens = this.typeTokens;
+        parser.region = 'template part';
 
         if (parser.isAtEnd()) {
           parser.fail('Expected an expression inside the template part');
@@ -1260,6 +1267,9 @@ export default class ASTBuilder {
         }
 
         this.fail(`Unexpected keyword '${token.value}'`);
+
+      case TokenType.EOF:
+        this.fail(`Unexpected end of the ${this.region}`);
 
       default:
         this.fail(`Unexpected token ${token.type} '${token.value}'`);

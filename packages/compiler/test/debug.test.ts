@@ -15,6 +15,7 @@ import {
 } from 'node:path';
 import { test } from 'node:test';
 import Compiler, { type CompileOptions } from '../src/compiler.ts';
+import ClawSyntaxError from '../src/util/syntax-error.ts';
 
 /**
  * compiles a little project from strings in a throwaway folder.
@@ -238,6 +239,62 @@ function broken(n) {
 export broken;
 `
   }), /lib\.claw:3:3: This variable cannot be set\. "n" is a parameter\.$/);
+});
+
+test('syntax errors name the file they are in', async () => {
+  const cases = [
+    ['var b = 2\nprint(b);', "main.claw:2:1: Expected SEMICOLON but got IDENTIFIER 'print'"],
+    ['var b = 2', 'main.claw:1:10: Expected SEMICOLON before the end of the file'],
+    ['print(1);\nprint("a', 'main.claw:2:9: Unterminated string'],
+    ['/* a\n b', 'main.claw:2:3: Unterminated block comment'],
+    ['print(`a\nb ${1} c', 'main.claw:2:9: Unterminated template string'],
+    ['print(1);\n@', "main.claw:2:1: Unexpected character '@'"]
+  ];
+
+  for (const [source, message] of cases) {
+    await assert.rejects(build({
+      'main.claw': source
+    }), error => {
+      const text = (error as Error).message;
+      assert.ok(isAbsolute(text), text);
+      assert.equal(basename(text), message);
+
+      return true;
+    });
+  }
+});
+
+test('syntax errors in an imported file point at that file first', async () => {
+  await assert.rejects(build({
+    'main.claw': "import { a } from './middle';\n",
+    'middle.claw': "var b = 1;\nimport { c } from './lib';\nexport var a = 1;\n",
+    'lib.claw': 'var ready = true;\nvar value = ;\n'
+  }), error => {
+    assert.ok(error instanceof ClawSyntaxError);
+    assert.ok(isAbsolute(error.file), error.file);
+    assert.equal(basename(error.file), 'lib.claw');
+    assert.deepEqual([error.line, error.col], [2, 13]);
+
+    const middle = join(dirname(error.file), 'middle.claw');
+    assert.equal(
+      error.message,
+      `${error.file}:2:13: Unexpected token SEMICOLON ';' (imported at ${middle}:2:1)`
+    );
+
+    return true;
+  });
+});
+
+test('failed imports of other files keep the import location', async () => {
+  for (const [source, reason] of [
+    ["import { x } from './gone.claw';", /main\.claw:1:1: Cannot import '\.\/gone\.claw'\. Failed to load file: /],
+    ["import x from './gone.js';", /main\.claw:1:1: Cannot import '\.\/gone\.js'\. ENOENT/],
+    ["import x from './gone.svg';", /main\.claw:1:1: Cannot load costume '\.\/gone\.svg'\.$/]
+  ] as const) {
+    await assert.rejects(build({
+      'main.claw': source
+    }), reason);
+  }
 });
 
 test('unknown names are caught even in functions nobody calls', async () => {

@@ -12,10 +12,12 @@ import loadExtension, {
   resolveExtensionImport,
   type LoadedExtension
 } from './util/load-extension.ts';
+import ClawSyntaxError from './util/syntax-error.ts';
 import {
   NodeType,
   type ExportStatement,
-  type ImportStatement
+  type ImportStatement,
+  type Program
 } from './types.ts';
 
 export interface Module extends TypeModule {
@@ -68,8 +70,18 @@ export class Modules {
       throw new Error(`Failed to load file: ${file}`);
     }
 
-    const parser = new ASTBuilder();
-    const program = parser.build(new Tokenizer().tokenize(source));
+    let program: Program;
+
+    try {
+      program = new ASTBuilder().build(new Tokenizer().tokenize(source));
+    } catch (error) {
+      if (error instanceof ClawSyntaxError) {
+        throw new ClawSyntaxError(error.reason, error, file);
+      }
+
+      throw error;
+    }
+
     const module: Module = {
       file,
       program,
@@ -100,8 +112,18 @@ export class Modules {
           await this.load(module, statement);
         } catch (error) {
           const { line, col } = sourceOf(statement).location;
-          const reason = error instanceof Error ? error.message : String(error);
           const location = `${module.file}:${line}:${col}`;
+
+          // the broken file goes first, since that is the one to fix
+          if (error instanceof ClawSyntaxError) {
+            throw new ClawSyntaxError(
+              `${error.reason} (imported at ${location})`,
+              error,
+              error.file
+            );
+          }
+
+          const reason = error instanceof Error ? error.message : String(error);
 
           throw new Error(
             `${location}: Cannot import '${statement.source}'. ${reason}`

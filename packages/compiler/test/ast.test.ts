@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import ASTBuilder, { sourceOf } from '../src/ast.ts';
 import Tokenizer from '../src/tokenizer.ts';
 import { NodeType } from '../src/types.ts';
+import ClawSyntaxError from '../src/util/syntax-error.ts';
 
 function parse (source: string) {
   return new ASTBuilder().build(new Tokenizer().tokenize(source));
@@ -12,6 +13,28 @@ test('reports the unexpected token at its source location', () => {
   assert.throws(
     () => parse('var ready = true;\nvar value = ;'),
     /Unexpected token SEMICOLON ';' at line 2, col 13/
+  );
+});
+
+test('syntax errors keep their position apart from the message', () => {
+  assert.throws(() => parse('print(1);\nvar b = 2'), error => {
+    assert.ok(error instanceof ClawSyntaxError);
+    assert.equal(error.message, 'Expected SEMICOLON before the end of the file at line 2, col 10');
+    assert.equal(error.reason, 'Expected SEMICOLON before the end of the file');
+    assert.deepEqual([error.line, error.col, error.file], [2, 10, undefined]);
+
+    const located = new ClawSyntaxError(error.reason, error, 'C:\\game\\main.claw');
+    assert.equal(
+      located.message,
+      'C:\\game\\main.claw:2:10: Expected SEMICOLON before the end of the file'
+    );
+
+    return true;
+  });
+  assert.throws(() => parse('if (true) {'), /^Error: Unexpected end of the file at line 1, col 12$/);
+  assert.throws(
+    () => parse('print(`${(1}`);'),
+    /Expected RPAREN before the end of the template part at line 1, col 12/
   );
 });
 

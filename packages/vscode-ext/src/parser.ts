@@ -10,6 +10,7 @@ import {
   type Statement,
   type Token
 } from '../../compiler/src/types.ts';
+import ClawSyntaxError from '../../compiler/src/util/syntax-error.ts';
 
 export interface Range {
   start: number;
@@ -302,17 +303,16 @@ class EditorParser extends ASTBuilder {
   }
 
   recordError (error: unknown) {
-    const location = error instanceof Error && / at line (\d+), col (\d+)$/.exec(error.message);
-    if (!location) {
+    if (!(error instanceof ClawSyntaxError)) {
       throw error;
     }
 
     const previous = this.tokens[this.pos - 1];
-    const token = previous?.line === Number(location[1]) && previous.col === Number(location[2])
+    const token = previous?.line === error.line && previous.col === error.col
       ? previous
       : this.current();
     if (token.type !== invalidString) {
-      this.addError(location.input.slice(0, location.index), token);
+      this.addError(error.reason, token);
     }
   }
 
@@ -340,15 +340,15 @@ export function parse (source: string) {
   try {
     tokenizer.tokenize(source);
   } catch (error) {
-    if (!(error instanceof Error)) {
+    if (!(error instanceof ClawSyntaxError)) {
       throw error;
     }
-    const message = error.message.replace(/ at line \d+, col \d+$/, '');
     const pos = Math.min(tokenizer.pos, source.length);
     const ignored = tokenizer.ignored.at(-1);
     lexicalError = {
-      message,
-      start: message.startsWith('Unterminated') ? ignored.start : pos,
+      message: error.reason,
+      // only an unclosed comment gets skipped before it fails
+      start: pos === source.length ? ignored.start : pos,
       end: Math.min(source.length, pos + 1)
     };
     tokenizer.push(TokenType.EOF, null);
