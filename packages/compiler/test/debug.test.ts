@@ -630,6 +630,69 @@ test('errors name builtin objects instead of listing everything in them', async 
   }
 });
 
+test('writing to a property that does not exist is only one error', async () => {
+  const readOnly = 'Strings are read-only, so build a new string instead.';
+  const cases: [string, ...string[]][] = [
+    ['s.size = 1;', "Type 'string' has no property 'size'."],
+    ['s.size += "x";', "Type 'string' has no property 'size'."],
+    ['s.size++;', "Type 'string' has no property 'size'."],
+    ['s[0].size = 1;', "Type 'string' has no property 'size'."],
+    ['p.b = 1;', "Type 'P' has no property 'b'."],
+    ['p.b = [1];', "Type 'P' has no property 'b'."],
+    ['p.a.b = p;', "Type 'number' has no property 'b'."],
+    ['c.b = 1;', "Type 'P' has no property 'b'."],
+    ['c.b -= 1;', "Type 'P' has no property 'b'."],
+    ['c.b--;', "Type 'P' has no property 'b'."],
+    ['function f(x: P) { x.b = 1; }', "Type 'P' has no property 'b'."],
+    ['ps.contents = 1;', "Lists of structs don't have 'contents'."],
+    ['ps.contents++;', "Lists of structs don't have 'contents'."],
+    ['l.size = 1;', "Type 'number[]' has no property 'size'."],
+    ['n.size++;', "Type 'number' has no property 'size'."],
+    ['sprite.z = 1;', "sprite has no property 'z'."],
+    ['E.Missing = 1;', "Enum 'E' has no member 'Missing'."],
+    ['E.Missing = p;', "Enum 'E' has no member 'Missing'."],
+    ['E.Missing++;', "Enum 'E' has no member 'Missing'."],
+    // properties that do exist still can't be written to
+    ['s.length = 1;', readOnly],
+    ['s.length += 1;', readOnly],
+    ['s.length++;', readOnly],
+    ['s[0] = "x";', readOnly],
+    ['c.a = 1;', 'This variable cannot be set.'],
+    ['E.A = 1;', 'Enum members cannot be reassigned.'],
+    // a mistake in the new value is a separate one
+    ['s.size = nope;', "Type 'string' has no property 'size'.", 'Unknown name "nope".'],
+    ['s.size += nope;', "Type 'string' has no property 'size'.", 'Unknown name "nope".'],
+    ['c.b = [nope];', "Type 'P' has no property 'b'.", 'Unknown name "nope".'],
+    ['E.Missing = nope;', "Enum 'E' has no member 'Missing'.", 'Unknown name "nope".']
+  ];
+
+  for (const [write, ...reasons] of cases) {
+    await assert.rejects(build({
+      'main.claw': `
+struct P { a: number }
+enum E { A, B }
+var s = "ab";
+var n = 1;
+var p: P = { a: 1 };
+const var c: P = { a: 1 };
+list l = [1];
+list ps: P[] = [{ a: 1 }];
+${write}
+`
+    }), error => {
+      assert.deepEqual(
+        (error as Error).message
+          .split('\n')
+          .map(line => line.replace(/^.*?main\.claw:10:\d+: /, '')),
+        reasons,
+        write
+      );
+
+      return true;
+    });
+  }
+});
+
 test('setting parameters and constants is an error even when nothing calls the function', async () => {
   const cases = [
     ['x = 2;', 'This variable cannot be set. "x" is a parameter.'],

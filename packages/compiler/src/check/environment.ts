@@ -108,6 +108,8 @@ interface TypeFacts {
   joins?: boolean;
   // a write to this was already reported
   readOnly?: boolean;
+  // a property that was already reported because it doesn't exist
+  missing?: boolean;
 }
 
 export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {

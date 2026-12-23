@@ -481,6 +481,12 @@ class TypeChecker extends TypeEnvironment {
       case NodeType.Assignment: {
         const type = this.checkExpression(node.target, scope, module);
 
+        // the property is the mistake, so only the new value is left to check
+        if (this.facts(node.target).missing) {
+          this.checkExpression(node.value, scope, module);
+          break;
+        }
+
         if (this.facts(node.target).enumMember) {
           this.report(module, node.target, 'Enum members cannot be reassigned.');
           break;
@@ -1329,6 +1335,7 @@ class TypeChecker extends TypeEnvironment {
                 `Enum '${enumeration.name}' has no member '${node.property}'.` +
                   suggest(node.property, Object.keys(enumeration.members))
               );
+              this.facts(node).missing = true;
 
               return 'any';
             }
@@ -1377,10 +1384,12 @@ class TypeChecker extends TypeEnvironment {
 
         if (node.property === 'contents' && structType(this.rules.element(object))) {
           this.report(module, node, `Lists of structs don't have 'contents'.`);
+          this.facts(node).missing = true;
         }
 
         if (!member) {
           this.missingProperty(node, object, module);
+          this.facts(node).missing = true;
         }
 
         return member || 'any';
@@ -1407,6 +1416,10 @@ class TypeChecker extends TypeEnvironment {
 
       case NodeType.UpdateExpression: {
         const type = this.checkExpression(node.argument, scope, module);
+
+        if (this.facts(node.argument).missing) {
+          return type;
+        }
 
         if (this.facts(node.argument).enumMember) {
           this.report(module, node.argument, 'Enum members cannot be reassigned.');
