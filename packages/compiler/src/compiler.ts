@@ -9,7 +9,7 @@ import turbowarp from './adapters/turbowarp.ts';
 import { Modules, type Module } from './modules.ts';
 import Generator from './emit/generator.ts';
 import Scope from './emit/scope.ts';
-import { EMPTY_COSTUME_FILE, newSprite } from './util/project-util.ts';
+import { EMPTY_COSTUME_FILE, newBlock, newSprite } from './util/project-util.ts';
 import { assetImport, AssetType } from './util/asset-import.ts';
 import { extensions, globals } from './blocks/index.ts';
 import {
@@ -181,12 +181,6 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
 
     this.reset();
 
-    // scratch wakes up the front sprite first, so it cleans the console for the stage
-    const front = entries.filter(entry => entry.name !== this.stage.name).at(-1);
-    const cleaner = entries.some(entry => entry.name === this.stage.name)
-      ? (front?.name ?? this.stage.name)
-      : undefined;
-
     for (const { name, costume, module } of entries) {
       this.root = this.stage;
 
@@ -215,7 +209,13 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
         debug,
         this.id
       );
-      this.emitTarget(modules, module, code, base, name === cleaner);
+      this.emitTarget(modules, module, code, base);
+    }
+
+    const hasStage = entries.some(entry => entry.name === this.stage.name);
+
+    if (hasStage || this.printsAnything()) {
+      this.wipeConsole();
     }
 
     if (target === 'scratch' && Object.keys(this.extensionURLs).length) {
@@ -238,21 +238,53 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
     });
   }
 
+  private printsAnything () {
+    return this.targets.some(({ blocks }) =>
+      Object.values(blocks).some(block => block.fields.LIST?.[1] === this.consoleList)
+    );
+  }
+
+  /**
+   * empties the console at the start of the script that scratch runs first.
+   * @returns {void}
+   */
+  private wipeConsole () {
+    // scratch wakes up the front sprite first, and the stage last
+    const { blocks } = this.targets.at(-1);
+    const [flag, hat] = Object.entries(blocks).find(
+      ([, block]) => block.opcode === 'event_whenflagclicked'
+    );
+    const id = this.id();
+
+    blocks[id] = newBlock({
+      opcode: 'data_deletealloflist',
+      fields: {
+        LIST: ['console', this.consoleList]
+      },
+      parent: flag,
+      next: hat.next
+    });
+
+    if (hat.next) {
+      blocks[hat.next].parent = id;
+    }
+
+    hat.next = id;
+  }
+
   /**
    * builds one sprite, running imports before the code that uses them.
    * @param modules - checked modules and their dependencies.
    * @param entry - entry module for the current sprite.
    * @param code - block generator for the current sprite.
    * @param root - folder that error locations are relative to.
-   * @param clean - whether this sprite empties the console first.
    * @returns {void}
    */
   private emitTarget (
     modules: Modules,
     entry: Module,
     code: Generator,
-    root: string,
-    clean: boolean
+    root: string
   ) {
     const exports: Record<string, Bindings> = Object.create(null);
     const global = new Scope();
@@ -263,15 +295,6 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
       opcode: 'event_whenflagclicked',
       topLevel: true
     });
-
-    if (clean) {
-      code.append(start, {
-        opcode: 'data_deletealloflist',
-        fields: {
-          LIST: ['console', this.consoleList]
-        }
-      });
-    }
 
     const ordered = modules.order(entry);
 

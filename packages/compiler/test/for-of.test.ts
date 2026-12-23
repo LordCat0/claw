@@ -70,6 +70,7 @@ test('compiles to one counter and one while loop', async () => {
 
   assert.deepEqual({ ...opcodes(blocks) }, {
     event_whenflagclicked: 1,
+    data_deletealloflist: 1,
     data_setvariableto: 2,
     control_while: 1,
     operator_lt: 1,

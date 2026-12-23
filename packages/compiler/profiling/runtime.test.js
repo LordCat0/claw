@@ -1199,6 +1199,14 @@ test('the console is wiped once, before any target prints', async () => {
     Stage: 'print("stage");',
     Dog: 'var quiet = 1;'
   }), ['cat', 'stage']);
+  assert.deepEqual(await executeAll({
+    Cat: 'print("cat");',
+    Dog: 'print("dog");'
+  }), ['dog', 'cat']);
+  assert.deepEqual(await executeAll({
+    Cat: 'print("cat");',
+    Dog: 'var quiet = 1;'
+  }), ['cat']);
 });
 
 test('propertyOf reads variables of sprites, in any compile order', async () => {

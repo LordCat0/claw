@@ -368,6 +368,7 @@ test('drops dead branches and unused constants', async () => {
   assert.deepEqual(printed(compiler), ['16']);
   assert.deepEqual(opcodes(compiler).sort(), [
     'data_addtolist',
+    'data_deletealloflist',
     'event_whenflagclicked'
   ]);
 });

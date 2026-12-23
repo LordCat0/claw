@@ -96,13 +96,7 @@ export default class Optimizer {
         break;
       }
 
-      const [name, id] = clear.fields.LIST.map(String);
-
-      if (name === 'console') {
-        previous = clear;
-        continue;
-      }
-
+      const id = String(clear.fields.LIST[1]);
       const items: (string | number)[] = [];
       let next = clear.next;
 
