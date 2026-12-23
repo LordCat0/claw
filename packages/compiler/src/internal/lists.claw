@@ -33,6 +33,14 @@ function* bound(inputIndex: number, count: number) -> number {
   return index;
 }
 
+// like bound, but an index before the start counts as past the end, so nothing gets removed
+function* within(index: number, count: number) -> number {
+  if (index < 0 || index > count) {
+    return count;
+  }
+  return index;
+}
+
 // The compiler binds source and target to specific Scratch lists.
 function* listHelpers(source: Item[], target: Item[]) -> void {
   // the compiler ignores the star on map, filter and forEach

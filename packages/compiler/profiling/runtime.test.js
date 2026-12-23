@@ -390,6 +390,105 @@ test('list edits handle empty ranges and computed indices', async () => {
   ]);
 });
 
+test('removing at a negative index does nothing', async () => {
+  const source = `
+    list a = ["sword", "bow", "key"];
+    var i = -1;
+    a.remove(a.indexOf("map"));
+    a.remove(-1);
+    a.remove(i);
+    a.remove(-1, 3);
+    a.remove(i - 2, 5);
+    a.remove(3);
+    print(a.join());
+    list gone = a.remove(a.indexOf("map"));
+    list none = a.remove(i, 3);
+    list never = a.remove(-1);
+    print(gone.length + none.length + never.length);
+    function drop(items: string[], at: number) { items.remove(at); }
+    drop(a, i);
+    [1, 2].forEach(function(v) { a.remove(i); a.remove(v - 5, 9); });
+    for (var j = -2; j < 1; j++) { a.remove(j); }
+    print(a.join());
+    print(a.at(-1));
+    a.insert(-1, "map");
+    print(a.join());
+    a.splice(-1, 1);
+    a.remove(a.length - 1);
+    print(a.join());
+    a.remove(a.length - 1);
+    a.remove(a.length - 1);
+    print(a.length);
+  `;
+  const expected = ['sword,bow,key', '0', 'bow,key', 'key', 'bow,map,key', 'bow', '0'];
+
+  for (const debug of [false, true]) {
+    assert.deepEqual(await execute(source, debug), expected);
+  }
+});
+
+test('odd remove indexes keep their old meaning', async () => {
+  const output = await execute(`
+    list odd = ["", "abc", "last"];
+    var zero = 0;
+    list a = [1, 2, 3, 4];
+    for (var text of odd) { a.remove(text); a.remove(text, 2); }
+    a.remove(zero / zero);
+    print(a.join());
+    a.remove(zero + 1.5);
+    print(a.join());
+  `);
+  assert.deepEqual(output, ['1,2,3,4', '1,3,4']);
+});
+
+test('struct loops keep their item when a remove finds nothing', async () => {
+  const source = `
+    struct P { x: number, y: number }
+    list ps: P[] = [{ x: 1, y: 2 }, { x: 3, y: 4 }];
+    list ids = [1, 3];
+    var none = -1;
+    for (var p of ps) {
+      ps.remove(ids.indexOf(9));
+      p.x += 10;
+      ps.remove(none, 2);
+      p.y += 10;
+      ps.remove(-1, 2);
+      p.y++;
+      list gone: P[] = ps.remove(none);
+      p.y++;
+      print(gone.length);
+    }
+    for (var p of ps) { print(p.x + "," + p.y); }
+  `;
+
+  for (const debug of [false, true]) {
+    assert.deepEqual(await execute(source, debug), ['0', '0', '11,14', '13,16']);
+  }
+});
+
+test('shared lists ignore a remove that finds nothing', async () => {
+  const modules = {
+    bag: `
+      list bag = ["sword", "bow"];
+      function drop(name: string) { bag.remove(bag.indexOf(name)); }
+      export { bag, drop };
+    `
+  };
+  const Cat = `
+    import { bag, drop } from "./bag.claw";
+    drop("map");
+    wait(0.05);
+    print(bag.join());
+  `;
+  const Dog = `
+    import { bag, drop } from "./bag.claw";
+    bag.remove(bag.indexOf("key"));
+    drop("bow");
+  `;
+
+  assert.deepEqual(await executeAll({ Cat, Dog }, modules), ['sword']);
+});
+
 test('keeps struct fields, captures and effectful conditions', async () => {
   const output = await execute(`
     struct Pair { x: number, y: number }

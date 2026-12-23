@@ -528,3 +528,14 @@ test('filter only saves items when its callback can change the list', async () =
     }
   }
 });
+
+test('remove leaves the range check to scratch when it can', async () => {
+  for (const index of ['0', '1', '-1', 'xs.length - 1', 'xs.indexOf(2)']) {
+    const compiler = await build(`list xs = [1, 2]; xs.remove(${index});`);
+    const extras = Object.values(sprite(compiler).blocks)
+      .map(block => block.opcode)
+      .filter(opcode => /^(procedures|operator|control)_/.test(opcode));
+
+    assert.deepEqual(extras, [], index);
+  }
+});

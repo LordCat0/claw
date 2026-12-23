@@ -733,24 +733,41 @@ class ListOperations {
 
       case 'insert':
       case 'unshift':
-      case 'splice':
-      case 'remove': {
+      case 'splice': {
         const position =
           name === 'unshift' || compiler.literalNumber(first) === 0
             ? zero
             : this.builtin('bound', [first, this.length(list)], scope);
-        const removes = name === 'splice' || name === 'remove';
+        const removes = name === 'splice';
         const values = name === 'unshift' ? rows : rows.slice(removes ? 2 : 1);
 
         if (removes) {
-          const count =
-            second || compiler.number(name === 'remove' ? 1 : LIST_LIMIT);
+          const count = second || compiler.number(LIST_LIMIT);
           this.remove(list, position, count, scope, result);
         }
 
         this.add(list, values, scope, position);
 
         return result || [asValue && !removes ? this.length(list) : scope.lastBlock];
+      }
+
+      case 'remove': {
+        const one = compiler.number(1);
+        const index = compiler.literalNumber(first);
+        const position = !second && !result && !list.struct && this.counted(first);
+
+        if (position) {
+          this.emit(list, 'delete', [position], scope);
+        } else if (index < 0) {
+          this.remove(list, end, one, scope, result);
+        } else if (index >= 0) {
+          this.remove(list, first, second || one, scope, result);
+        } else {
+          const start = this.builtin('within', [first, this.length(list)], scope);
+          this.remove(list, start, second || one, scope, result, !!list.struct);
+        }
+
+        return result || [scope.lastBlock];
       }
 
       case 'indexOf':
@@ -859,12 +876,34 @@ class ListOperations {
   }
 
   /**
+   * finds the one-based position behind an index like `length - 1` or `indexOf(x)`.
+   * scratch ignores position 0, so these need no range check.
+   * @param index - zero-based index.
+   * @returns the length or item number it was made from, or undefined for other indexes.
+   */
+  private counted (index: ScratchInput): ScratchInput | undefined {
+    const { blocks } = this.code.root;
+    const { opcode, inputs } = blocks[String(index[1])] ?? {};
+    const offset =
+      opcode === 'operator_add'
+        ? this.code.literalNumber(inputs.NUM2)
+        : opcode === 'operator_subtract' && -this.code.literalNumber(inputs.NUM2);
+    const source = blocks[String(inputs?.NUM1?.[1])]?.opcode;
+
+    if (offset === -1 && ['data_lengthoflist', 'data_itemnumoflist'].includes(source)) {
+      return inputs.NUM1;
+    }
+  }
+
+  /**
    * deletes a range and optionally copies the removed items into a result list.
    * @param list - list to remove items from.
    * @param start - zero-based start position.
    * @param count - number of items to remove.
    * @param scope - scope receiving the removal blocks.
    * @param [result] - list to fill with the removed items.
+   * @param [check=false] - whether to skip the delete call when nothing gets removed,
+   * so struct loops know their item stayed put.
    * @returns {void}
    */
   private remove (
@@ -872,7 +911,8 @@ class ListOperations {
     start: ScratchInput,
     count: ScratchInput,
     scope: Scope,
-    result?: ListBinding
+    result?: ListBinding,
+    check = false
   ) {
     if (result) {
       this.emit(result, 'clear', [], scope);
@@ -903,7 +943,16 @@ class ListOperations {
       this.callHelper('listTake', list, scope, [start, removed], false, result);
     }
 
-    this.callHelper('listDelete', list, scope, [start, removed], false);
+    const change = check ? scope.createChild() : scope;
+    this.callHelper('listDelete', list, change, [start, removed], false);
+
+    if (check) {
+      const some = this.code.reporter('operator_gt', {
+        OPERAND1: removed,
+        OPERAND2: zero
+      });
+      this.code.branch(scope, some, change);
+    }
   }
 
   /**
