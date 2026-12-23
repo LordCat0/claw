@@ -491,6 +491,129 @@ test('waiting for shared modules only costs blocks at the start', async () => {
   }
 });
 
+test('shared statements that act on their sprite cost no extra blocks', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'claw-acts-'));
+
+  try {
+    await writeFile(join(directory, 'spawn.claw'), `
+      var players = 0;
+      function join() { players += 1; sprite.x = players; }
+      join();
+      players += 1;
+      export { players };
+    `);
+
+    const sprites: Record<string, { script: string }> = {};
+
+    for (const name of ['Cat', 'Dog']) {
+      const script = join(directory, `${name}.claw`);
+      sprites[name] = {
+        script
+      };
+      await writeFile(script, 'import { players } from "./spawn.claw";');
+    }
+
+    const compiler = new Compiler();
+    await compiler.compile(sprites);
+    compiler.targets.forEach(checkGraph);
+
+    const [, cat, dog] = compiler.targets.map(({ blocks }) =>
+      Object.values(blocks).map(({ opcode }) => opcode).sort()
+    );
+    const joins = [
+      'data_changevariableby',
+      'event_whenflagclicked',
+      'motion_setx',
+      'procedures_call',
+      'procedures_definition',
+      'procedures_prototype'
+    ];
+    assert.deepEqual(cat, joins);
+    assert.deepEqual(dog, [...joins, 'data_changevariableby', 'data_setvariableto'].sort());
+  } finally {
+    await rm(directory, {
+      recursive: true,
+      force: true
+    });
+  }
+});
+
+test('only changes to the sprite itself make shared statements repeat', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'claw-repeats-'));
+
+  try {
+    const sprites: Record<string, { script: string }> = {};
+
+    for (const name of ['Cat', 'Dog']) {
+      const script = join(directory, `${name}.claw`);
+      sprites[name] = {
+        script
+      };
+      await writeFile(script, 'import { n } from "./state.claw";');
+    }
+
+    // how many sprites run the statement
+    const count = async (statement: string) => {
+      await writeFile(join(directory, 'state.claw'), `
+        import pen from "pen";
+        import music from "music";
+        list l = [];
+        var n = 0;
+        function act() { n += 1; ${statement} }
+        act();
+        export { n };
+      `);
+
+      const compiler = new Compiler();
+      await compiler.compile(sprites);
+      compiler.targets.forEach(checkGraph);
+
+      return compiler.targets.filter(({ blocks }) =>
+        Object.values(blocks).some(({ opcode }) => opcode === 'procedures_call')
+      ).length;
+    };
+    const own = [
+      'sprite.move(1);',
+      'sprite.direction = 5;',
+      'sprite.size = 50;',
+      'sprite.nextCostume();',
+      'sprite.clearGraphicEffects();',
+      'sprite.volume = 5;',
+      'sprite.disableDragging();',
+      'sprite.createClone();',
+      'sprite.stopOtherScripts();',
+      'pen.penDown();',
+      'music.setInstrument(2);',
+      'l = [1]; l.forEach(item -> sprite.move(item));'
+    ];
+    const global = [
+      'n += sprite.x + sprite.direction - 90 + sprite.size - 100 + sprite.volume - 100;',
+      'l.push(sprite.costumeName());',
+      'project.createClone("Dog");',
+      'project.broadcast("hi");',
+      'project.nextBackdrop();',
+      'project.stopAllSounds();',
+      'project.resetTimer();',
+      'pen.clear();',
+      'music.tempo = 90;',
+      'wait(0);'
+    ];
+
+    for (const statement of own) {
+      assert.equal(await count(statement), 2, statement);
+    }
+
+    for (const statement of global) {
+      assert.equal(await count(statement), 1, statement);
+    }
+  } finally {
+    await rm(directory, {
+      recursive: true,
+      force: true
+    });
+  }
+});
+
 test('game loops in shared modules still refresh the screen', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'claw-loops-'));
   const loops = {

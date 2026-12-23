@@ -21,7 +21,7 @@ interface Group {
   run?: VariableBinding;
 }
 
-// a module that several sprites import
+// a module that several sprites import, or the rest of one after a statement they all run
 interface Setup {
   group: Group;
   // the first of its sprites to hear the green flag
@@ -42,6 +42,8 @@ interface Setup {
 interface Step {
   // it is setup, so just one sprite runs it
   once: boolean;
+  // setup after it, which has to wait for this without holding up the other sprites
+  next?: Setup;
   // what it declared
   binding?: Binding;
   // it runs before any sprite can pause
@@ -51,7 +53,7 @@ interface Step {
 interface Part {
   scope: Scope;
   setup?: Setup;
-  // blank for the spot where a shared module starts
+  // blank for the spot where the setup starts
   step?: Step;
   quick?: boolean;
 }
@@ -80,6 +82,18 @@ const builtIn = ['direction', 'size', 'volume'];
 const quick =
   /^(argument|clawtest|control|data|event|looks|motion|operator|pen|procedures|sound)_(?!.*(wait|glide|forsecs|untildone))/;
 const senses = /^sensing_(?!askandwait)/;
+// blocks that do something to the sprite running them, instead of the whole project
+const acts = new RegExp(`^(${[
+  'motion_(?!([xy]position|direction)$)',
+  'looks_(?!size$|.*(numbername|backdrop))',
+  'sound_(?!volume$|stopallsounds)',
+  'sensing_setdragmode',
+  'control_delete_this_clone',
+  'pen_(?!clear$)',
+  'music_(?!.*Tempo|restForBeats)',
+  'text2speech_(?!setLanguage)',
+  'faceSensing_(goTo|point|set)'
+].join('|')})`);
 const loops = /^control_(repeat|while|forever|for_each)/;
 // scratch pauses custom blocks after half a second, which this many turns never take
 const FEW_TURNS = 1000;
@@ -114,6 +128,7 @@ export default class Sharing {
   private groups: Group[];
   // keyed by module file
   private shared: Record<string, Setup> = Object.create(null);
+  private setups: Setup[] = [];
   private names: Record<symbol, SharedNames> = Object.create(null);
   private steps: Record<symbol, Step> = Object.create(null);
   // custom blocks that can pause
@@ -146,14 +161,9 @@ export default class Sharing {
 
     for (const [file, sprites] of Object.entries(importers)) {
       if (sprites.length > 1) {
-        this.shared[file] = {
-          group: groups[JSON.stringify(sprites)] ??= {
-            sprites
-          },
-          first: this.targets.find(({ sprite }) => sprite.name === sprites[0]),
-          slow: false,
-          fragile: false
-        };
+        this.shared[file] = this.setup(groups[JSON.stringify(sprites)] ??= {
+          sprites
+        });
       }
     }
 
@@ -161,6 +171,18 @@ export default class Sharing {
     this.groups = Object.values(groups).sort(
       (a, b) => b.sprites.length - a.sprites.length
     );
+  }
+
+  private setup (group: Group) {
+    const setup: Setup = {
+      group,
+      first: this.targets.find(({ sprite }) => sprite.name === group.sprites[0]),
+      slow: false,
+      fragile: false
+    };
+    this.setups.push(setup);
+
+    return setup;
   }
 
   // a sprite's own script is never shared with others that import it
@@ -206,7 +228,7 @@ export default class Sharing {
 
     const { code, parts } = target;
     const { id } = sourceOf(node);
-    const setup = this.shared[module.file];
+    const { setup } = parts.at(-1);
     const known = this.steps[id];
 
     if (known?.once && this.runners(setup, known) === 1) {
@@ -221,14 +243,13 @@ export default class Sharing {
     code.statement(node, scope);
     scope.temporaries.next = 0;
 
-    const step = (this.steps[id] ??= {
-      // every sprite needs its own events
-      once:
-        code.calls.waiting.length === events &&
-        this.changesStage(code, scope.firstBlock),
-      binding:
-        node.type === NodeType.VarDeclaration ? scope.bindings[node.name] : undefined
-    });
+    const step = (this.steps[id] ??= this.classify(
+      target,
+      setup,
+      scope,
+      code.calls.waiting.length > events,
+      node.type === NodeType.VarDeclaration ? scope.bindings[node.name] : undefined
+    ));
     const part: Part = {
       scope: new Scope(),
       setup,
@@ -238,6 +259,35 @@ export default class Sharing {
     parts.push(part);
     scope.firstBlock = null;
     scope.lastBlock = null;
+
+    if (step.next) {
+      parts.push({
+        scope: new Scope(),
+        setup: step.next
+      });
+    }
+  }
+
+  // finds out who has to run a statement that was just built
+  private classify (
+    { code, parts }: Target,
+    { group }: Setup,
+    { firstBlock }: Scope,
+    events: boolean,
+    binding?: Binding
+  ): Step {
+    const writes = this.changesStage(code, firstBlock);
+    // every sprite needs its own events, and has to move or change its looks by itself
+    const once = writes && !events && !this.changesSprite(code, firstBlock);
+    // from here on, sprites can wait for each other or go separate ways
+    const splits =
+      !once && !!firstBlock && (writes || parts.some(({ step }) => step?.next));
+
+    return {
+      once,
+      next: splits ? this.setup(group) : undefined,
+      binding
+    };
   }
 
   // how many sprites carry the blocks of a setup statement
@@ -254,6 +304,7 @@ export default class Sharing {
     const { code, parts } = target;
     // a group means this sprite only paused for setup which all of them need anyway
     let late: boolean | Group = false;
+    let split = false;
     let slow = false;
     let stops = false;
 
@@ -273,6 +324,8 @@ export default class Sharing {
       if (step?.once && !mine) {
         continue;
       }
+
+      split ||= !!step?.next;
 
       const warp = !!step?.once && this.shouldHurry(code, scope.firstBlock);
       const blocks = [...chain(code.root, scope)];
@@ -299,6 +352,7 @@ export default class Sharing {
         const steady: boolean =
           setup &&
           (!late || late === setup.group) &&
+          !split &&
           !stops &&
           !this.canHalt(setup.group) &&
           !blocks.some(id => this.isEndless(code, id));
@@ -481,6 +535,14 @@ export default class Sharing {
 
       return list && list !== code.consoleList && !!lists[list];
     });
+  }
+
+  private changesSprite (code: Generator, first: string) {
+    return this.reach(code, first).some(({ opcode, fields, shadow }) =>
+      (acts.test(opcode) && !shadow) ||
+      fields.CLONE_OPTION?.[0] === '_myself_' ||
+      fields.STOP_OPTION?.[0] === 'other scripts in sprite'
+    );
   }
 
   finish () {
@@ -690,7 +752,7 @@ export default class Sharing {
    */
   private assemble (target: Target) {
     const { code, start, parts } = target;
-    const setups = Object.values(this.shared).filter(({ gate, group }) =>
+    const setups = this.setups.filter(({ gate, group }) =>
       gate && group.sprites.includes(target.sprite.name)
     );
     const claims = setups.filter(({ gate }) => gate === 'claim');

@@ -1616,6 +1616,48 @@ test('sprites never wait for shared setup that got stopped', async () => {
   }, ['dog3']);
 });
 
+test('every sprite runs shared statements that act on it', async () => {
+  const use = 'import { players, rounds } from "./spawn.claw"; wait(0.1); print(sprite.x + "," + players + "," + rounds);';
+  const run = async (state, expected, modules = {}, extra = '') => {
+    for (const moving of ['', 'sprite.goToFront();']) {
+      for (const order of [['Cat', 'Dog'], ['Dog', 'Cat']]) {
+        const sources = { Cat: extra + use + moving, Dog: use };
+        const output = await executeAll(
+          Object.fromEntries(order.map(name => [name, sources[name]])),
+          {
+            spawn: `var players = 0; var rounds = 0; ${state} export { players, rounds };`,
+            ...modules
+          }
+        );
+        assert.deepEqual(output.sort(), expected, state);
+      }
+    }
+  };
+  const nap = { nap: 'var naps = 0; wait(0.02); naps++; export { naps };' };
+  const late = 'import { naps } from "./nap.claw";';
+  const placed = ['100,2,1', '50,2,1'];
+  const join = 'function join() { players += 1; sprite.x = players * 50; } join();';
+  const round = 'function start() { rounds += 1; } start();';
+
+  await run(join + round, placed);
+  await run(join + round, placed, nap, late);
+  await run('if (players < 9) { players += 1; sprite.x = players * 50; } rounds++;', placed);
+  await run(`import { place } from "./place.claw"; players += place(players); ${round}`, placed, {
+    place: 'function place(n) { sprite.x = (n + 1) * 50; return 1; } export { place };'
+  });
+
+  // setup can wait for all sprites, or go on without the ones that are stuck
+  await run(`${join} waitUntil(players == 2); ${round}`, placed);
+  await run(`${join} function ready() { waitUntil(players == 2); rounds++; } ready();`, placed);
+  await run(`
+    function join() { players += 1; sprite.x = players * 50; waitUntil(players == 2); }
+    join();
+    ${round}
+  `, placed, nap, late);
+  await run(`${join} if (players == 1) { waitUntil(rounds == 1); } ${round}`, placed);
+  await run(`${join} if (players == 1) { thread.stop(); } ${round}`, ['100,2,1']);
+});
+
 test('propertyOf finds shared variables next to others with the same name', async () => {
   const modules = {
     one: 'var score = 1; var size = 50; export { score, size };',
