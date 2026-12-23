@@ -14,14 +14,19 @@ import Compiler from '../src/compiler.ts';
 /**
  * runs a few targets at once, clicking the green flag twice.
  * @param sources - claw sources keyed by target name.
+ * @param [modules] - claw sources that targets can import, keyed by file name.
  * @returns the console lines left at the end.
  */
-async function executeAll (sources) {
+async function executeAll (sources, modules = {}) {
   const directory = await realpath(await mkdtemp(join(tmpdir(), 'claw-test-')));
   const runner = new Runner();
 
   try {
     const sprites = {};
+
+    for (const [name, source] of Object.entries(modules)) {
+      await writeFile(join(directory, `${name}.claw`), source);
+    }
 
     for (const [name, source] of Object.entries(sources)) {
       const script = join(directory, `${name}.claw`);
@@ -1235,6 +1240,44 @@ test('propertyOf reads variables of sprites, in any compile order', async () => 
 
   assert.deepEqual(await executeAll({ Stage, Cat: cat, Dog }), expected);
   assert.deepEqual(await executeAll({ Dog, Cat: cat, Stage }), expected);
+});
+
+test('propertyOf finds constants and imported variables', async () => {
+  const state = `
+    struct Point { x: number, y: number }
+    var score = 3;
+    const var LIMIT = 9;
+    var spot: Point = { x: 4, y: 8 };
+    function addScore() { score++; }
+    export { score, LIMIT, spot, addScore };
+  `;
+  const middle = `
+    import { score } from "./state.claw";
+    export { score };
+  `;
+  const cat = `
+    import { score } from "./middle.claw";
+    import { LIMIT, spot, addScore } from "./state.claw";
+    const var MAX = 2 + 3;
+    const var READY = true;
+    addScore();
+  `;
+  const dog = `
+    wait(0.05);
+    var target = "Cat";
+    print(project.propertyOf("MAX", "Cat"));
+    print(project.propertyOf("MAX", target));
+    print(project.propertyOf("READY", "Cat"));
+    print(project.propertyOf("score", "Cat"));
+    print(project.propertyOf("LIMIT", "Cat"));
+    print(project.propertyOf("spot.y", "Cat"));
+    print(project.propertyOf("missing", "Cat"));
+  `;
+  const expected = ['5', '5', 'true', '4', '9', '8', '0'];
+  const modules = { middle, state };
+
+  assert.deepEqual(await executeAll({ Cat: cat, Dog: dog }, modules), expected);
+  assert.deepEqual(await executeAll({ Dog: dog, Cat: cat }, modules), expected);
 });
 
 test('arrows can run blocks that return nothing', async () => {

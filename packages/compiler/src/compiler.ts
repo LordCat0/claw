@@ -17,6 +17,7 @@ import {
   type Adapter,
   type Bindings,
   type ImportStatement,
+  type Literal,
   type Monitor,
   type Sprite,
   type ZipOutputs
@@ -212,6 +213,8 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
       this.emitTarget(modules, module, code, base);
     }
 
+    this.storeInlined(entries);
+
     const hasStage = entries.some(entry => entry.name === this.stage.name);
 
     if (hasStage || this.printsAnything()) {
@@ -236,6 +239,32 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
     this.zip.file('project.json', JSON.stringify(this.toJSON()), {
       compression: 'DEFLATE'
     });
+  }
+
+  /**
+   * gives constants that propertyOf asks for a variable with their value already in it.
+   * @param entries - sprites with their entry modules.
+   * @returns {void}
+   */
+  private storeInlined (entries: { name: string; module: Module }[]) {
+    const asked = this.targets
+      .flatMap(({ blocks }) => Object.values(blocks))
+      .filter(block => block.opcode === 'sensing_of')
+      .map(block => block.fields.PROPERTY[0]);
+
+    for (const { name, module } of entries) {
+      const { variables } = this.targets.find(target => target.name === name);
+
+      for (const { name, init } of module.program.inlined ?? []) {
+        if (asked.includes(name)) {
+          const { value } = init as Literal;
+          variables[this.id()] = [
+            name,
+            typeof value === 'number' ? String(value) : value
+          ];
+        }
+      }
+    }
   }
 
   private printsAnything () {
@@ -297,6 +326,7 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
     });
 
     const ordered = modules.order(entry);
+    const visible = modules.visible(ordered);
 
     for (const module of ordered) {
       code.procedures.scan(module.program);
@@ -304,7 +334,7 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
 
     for (const module of ordered) {
       const scope = global.createChild();
-      scope.named = module === entry;
+      scope.named = visible[module.file];
       scope.topLevel = true;
       scope.source = {
         path: module.file,

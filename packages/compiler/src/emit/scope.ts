@@ -34,8 +34,8 @@ export default class Scope {
   procedure?: Procedure;
   parameters: string[];
   internal: boolean;
-  // variables declared right here keep their plain name, so other sprites can find them
-  named = false;
+  // these variables declared right here keep their plain name, so other sprites can find them
+  named: string[] = [];
   source?: SourceFrame;
   inTry: boolean;
   // code here always runs exactly once, so events can be set up

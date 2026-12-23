@@ -212,6 +212,8 @@ export type Literal = NumberLiteral | StringLiteral | BooleanLiteral;
 export interface Program {
   type: typeof NodeType.Program;
   body: Statement[];
+  // constants that folding pasted in everywhere, so nothing declares them anymore
+  inlined?: VarDeclaration[];
 }
 
 export interface Block {

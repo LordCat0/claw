@@ -229,7 +229,12 @@ export default class Folder {
     }
 
     // module level code keeps going after a stop, so leave dead code alone here
-    program.body = this.sweep(this.walk(program.body, names, false), names);
+    const body = this.walk(program.body, names, false);
+    program.body = this.sweep(body, names);
+    program.inlined = body.filter(
+      (node): node is VarDeclaration =>
+        node.type === NodeType.VarDeclaration && !program.body.includes(node)
+    );
 
     return program;
   }
