@@ -1,0 +1,47 @@
+struct Task { done: boolean, name: string }
+
+list tasks: Task[] = [{ done: false, name: 'sweep' }, { done: true, name: '' }];
+list answers: any[] = ['', '0', 'false', 'yes', 1];
+var running = true;
+var lives = 3;
+var total = 0;
+
+function* count(flag, text: string) {
+  if (flag) {
+    total += 1;
+  }
+  if (!text) {
+    total += 1;
+  }
+  if (flag && text) {
+    total += 1;
+  }
+}
+
+function* play() {
+  for (var i = 0; i < 2000; i++) {
+    if (running) {
+      total += 1;
+    }
+    if (!running || lives) {
+      total += 1;
+    }
+    for (var task of tasks) {
+      if (!task.done) {
+        count(task.done, task.name);
+      }
+    }
+    for (var answer of answers) {
+      if (answer) {
+        count(answer, 'text');
+      }
+    }
+  }
+}
+
+play();
+while (lives) {
+  lives -= 1;
+}
+waitUntil(running);
+print(total);

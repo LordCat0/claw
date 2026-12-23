@@ -26,7 +26,7 @@ const predicates = ['==', '!=', '<', '>', '<=', '>=', '&&', '||'];
 /**
  * scratch's casting rules, copied from the vm so folded values act the same.
  */
-class Scratch {
+export class Scratch {
   static number (value: Value) {
     const number = Number(value);
 

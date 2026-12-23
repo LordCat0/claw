@@ -10,9 +10,63 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import Compiler from '../src/compiler.ts';
-import type { Sprite } from '../src/types.ts';
+import type { ScratchInput, Sprite } from '../src/types.ts';
 
 const directory = fileURLToPath(new URL('../profiling/fixtures/', import.meta.url));
+
+const extension = fileURLToPath(new URL('./fixtures/extension.js', import.meta.url));
+
+async function build (source: string, target: 'scratch' | 'turbowarp' = 'scratch') {
+  const folder = await mkdtemp(join(tmpdir(), 'claw-conditions-'));
+
+  try {
+    const script = join(folder, 'main.claw');
+    await writeFile(script, source);
+
+    const compiler = new Compiler();
+    await compiler.compile({
+      Cat: {
+        script
+      }
+    }, target);
+
+    return compiler;
+  } finally {
+    await rm(folder, {
+      recursive: true,
+      force: true
+    });
+  }
+}
+
+const predicates =
+  /^(operator_(lt|gt|equals|and|or|not|contains)|data_listcontainsitem|argument_reporter_boolean|sensing_(touching\w+|coloristouchingcolor|keypressed|mousedown|loud)|fixture_isEven)$/;
+
+// the scratch editor drops every later script once a round block turns up in one of these
+function checkConditions ({ blocks }: Sprite) {
+  for (const { opcode, inputs } of Object.values(blocks)) {
+    for (const [name, input] of Object.entries(inputs)) {
+      const boolean =
+        ['CONDITION', 'OPERAND'].includes(name) ||
+        /^operator_(and|or)$/.test(opcode) ||
+        opcode === 'fixture_accept';
+
+      if (!boolean) {
+        continue;
+      }
+
+      assert.equal(input.length, 2, `${opcode} has a shadow in ${name}`);
+      assert.equal(input[0], 2, `${opcode} has a shadow in ${name}`);
+
+      const child = blocks[String(input[1])]?.opcode;
+
+      // list items are the one round block without an output type, so they fit
+      if (child !== 'data_itemoflist') {
+        assert.match(String(child), predicates, `${opcode} has a round ${name}`);
+      }
+    }
+  }
+}
 
 function checkGraph ({ blocks }: Sprite) {
   const signatures = Object.fromEntries(
@@ -75,9 +129,107 @@ for (const target of ['scratch', 'turbowarp'] as const) {
         target
       );
       compiler.targets.forEach(checkGraph);
+      compiler.targets.forEach(checkConditions);
     }
   });
+
+  test(`${target} conditions only hold boolean blocks`, async () => {
+    const compiler = await build(`
+      import fixture from ${JSON.stringify(extension)};
+      struct Flag { on: boolean, name: string }
+      list flags: Flag[] = [{ on: true, name: "a" }];
+      list raw: any[] = ["", "0", 1];
+      var on = true;
+      var size = 2;
+      var name = "x";
+      var anything: any = 0;
+      function always(flag) { if (flag) { print("same argument every time"); } }
+      function check(flag, text) {
+        while (flag) { flag2 = flag; break; }
+        if (text && !flag) { fixture.accept(flag); }
+        return text;
+      }
+      function* again(depth) {
+        var keep = depth;
+        if (depth) { again(depth - 1); }
+        if (keep) { print(keep); }
+      }
+      var flag2 = false;
+      always("yes");
+      always("yes");
+      check(on, name);
+      check(size, raw[0]);
+      again(2);
+      if (on) { on = !on; } else if (size) { size -= 1; }
+      while (size) { size -= 1; }
+      while (anything) { anything = fixture.echo(0); }
+      waitUntil(name);
+      waitUntil(check(on, 1));
+      if (flags[0].on || !flags[0].name || raw[0] || raw.length || raw.contents) { print(1); }
+      if (project.answer && sprite.x) { print(2); }
+      if (fixture.echo(1)) { print(3); }
+      if (fixture.isEven(1) && !fixture.isEven(2)) { print(4); }
+      fixture.accept(on);
+      fixture.accept(size);
+      fixture.accept(raw[0]);
+      fixture.accept(fixture.echo(1));
+      var picked = name ? !name : !!size;
+      if (picked) { print(5); }
+    `, target);
+    compiler.targets.forEach(checkGraph);
+    compiler.targets.forEach(checkConditions);
+  });
 }
+
+test('conditions use the cheapest test for what a variable can hold', async () => {
+  const conditions = async (source: string) => {
+    const { root: { blocks } } = await build(`${source}
+      project.whenKeyPressed("a", function() { if (x) { print(1); } });
+      project.whenKeyPressed("b", function() { if (!x) { print(1); } });
+    `);
+    const opcodes = (input: ScratchInput): string[] => {
+      const block = blocks[String(input[1])];
+
+      return block ? [block.opcode, ...Object.values(block.inputs).flatMap(opcodes)] : [];
+    };
+
+    return Object.values(blocks)
+      .filter(block => block.opcode === 'control_if')
+      .slice(-2)
+      .map(block => opcodes(block.inputs.CONDITION).join(' '));
+  };
+
+  const flag = ['operator_equals', 'operator_lt'];
+  const size = ['operator_gt operator_mathop', 'operator_equals operator_mathop'];
+  const text = [
+    'operator_not operator_contains operator_join operator_join',
+    'operator_contains operator_join operator_join'
+  ];
+
+  assert.deepEqual(await conditions('var x = false; x = !x;'), flag);
+  assert.deepEqual(await conditions('var x = sprite.x > 5 && sprite.y < 5;'), flag);
+  assert.deepEqual(await conditions('var x = 5; x -= 1;'), size);
+  assert.deepEqual(await conditions('var x: any = sprite.x; x = true;'), size);
+  assert.deepEqual(await conditions('var x = project.answer;'), text);
+  // the type says boolean, but any can smuggle in whatever it likes
+  assert.deepEqual(await conditions(`
+    var x = false;
+    function set(value) { x = value; }
+    set(true);
+    set("#");
+  `), text);
+  // letters come after every digit, so one comparison still gets these right
+  assert.deepEqual(await conditions('var x: any = false; x = "yes";'), [
+    'operator_gt',
+    'operator_lt'
+  ]);
+  assert.deepEqual(await conditions(`
+    var x = false;
+    function set(value) { x = value; }
+    set(true);
+    set(false);
+  `), flag);
+});
 
 test('numeric functions update variables without storage lists', async () => {
   const compiler = new Compiler();

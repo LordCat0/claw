@@ -1759,3 +1759,94 @@ test('recursive struct loops never write to the wrong item', async () => {
   `);
   assert.deepEqual(output, ['103,4', '101,2', '5']);
 });
+
+test('any value works as a condition the way scratch would judge it', async () => {
+  const output = await execute(`
+    struct Box { value: any }
+    list values: any[] = [
+      "", "0", "false", "FALSE", 0, false, 0 / 0,
+      "0.0", "00", " ", "hello", "true", "-1", 5, -5, 0.5, 1 / 0, true
+    ];
+    list boxes: Box[] = [];
+    var shared: any = "";
+    var number = 0;
+    var flag = false;
+
+    function yes(value) -> string { if (value) { return "y"; } return "n"; }
+    function no(value: boolean) -> string { if (!value) { return "n"; } return "y"; }
+    function same(value) { return value; }
+    function* deep(value, depth) -> string {
+      var kept = value;
+      if (depth) { deep("", depth - 1); }
+      return kept ? "y" : "n";
+    }
+
+    for (var value of values) {
+      var line = "";
+      shared = value;
+      boxes.push({ value: value });
+      line = \`\${yes(value)}\${no(value)}\${deep(value, 1)}\`;
+      if (shared) { line = \`\${line}y\`; } else { line = \`\${line}n\`; }
+      if (!shared) { line = \`\${line}n\`; } else { line = \`\${line}y\`; }
+      if (shared && true) { line = \`\${line}y\`; } else { line = \`\${line}n\`; }
+      if (same(value)) { line = \`\${line}y\`; } else { line = \`\${line}n\`; }
+      if (values[boxes.length - 1]) { line = \`\${line}y\`; } else { line = \`\${line}n\`; }
+      if (boxes[boxes.length - 1].value) { line = \`\${line}y\`; } else { line = \`\${line}n\`; }
+      var turns = 0;
+      while (shared) { turns += 1; shared = "false"; }
+      print(\`\${line} \${turns} \${!(!value)}\`);
+    }
+
+    if (values[999]) { print("nothing"); }
+    number = -3;
+    while (number) { number += 1; }
+    print(number);
+    number = 0 / 0;
+    print(number ? "number" : "not a number");
+    flag = !flag;
+    if (flag) { flag = !flag; }
+    if (!flag) { print("flipped"); }
+    waitUntil(!flag);
+    waitUntil(same("go"));
+    print("done");
+  `);
+  assert.deepEqual(output, [
+    ...Array(7).fill('nnnnnnnnn 0 false'),
+    ...Array(11).fill('yyyyyyyyy 1 true'),
+    '0',
+    'not a number',
+    'flipped',
+    'done'
+  ]);
+});
+
+test('text spelling NaN counts as true when no number gets mixed in', async () => {
+  const output = await execute(`
+    var text = project.answer;
+    text = "NaN";
+    print(text ? "true" : "false");
+  `);
+  assert.deepEqual(output, ['true']);
+});
+
+test('variables shared by sprites are judged by what every sprite stores', async () => {
+  const modules = {
+    state: `
+      var state: any = false;
+      function set(value) { state = value; }
+      export { state, set };
+    `
+  };
+  const output = await executeAll({
+    Cat: `
+      import { state, set } from "./state.claw";
+      wait(0.1);
+      print(state ? "on" : "off");
+    `,
+    Dog: `
+      import { state, set } from "./state.claw";
+      set("hello");
+    `
+  }, modules);
+  assert.deepEqual(output, ['on']);
+});

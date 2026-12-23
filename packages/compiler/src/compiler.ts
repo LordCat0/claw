@@ -7,6 +7,7 @@ import meta from '../package.json' with { type: 'json' };
 import { sourceOf } from './ast.ts';
 import turbowarp from './adapters/turbowarp.ts';
 import { Modules, type Module } from './modules.ts';
+import Conditions from './emit/conditions.ts';
 import Generator from './emit/generator.ts';
 import Scope from './emit/scope.ts';
 import Sharing, { type Target } from './emit/sharing.ts';
@@ -235,6 +236,8 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
     for (const { code } of sharing.targets) {
       code.finish();
     }
+
+    new Conditions(sharing.targets.map(({ code }) => code)).run();
 
     this.storeInlined(entries);
 

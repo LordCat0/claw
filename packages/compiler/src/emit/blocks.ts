@@ -318,13 +318,11 @@ export default class Blocks {
    * @returns the reporter input.
    */
   report (block: BlockOptions, boolean = false): ScratchInput {
-    const id = this.insertBlock(block);
-
     if (boolean) {
-      this.predicates[id] = true;
+      this.predicates[block.opcode] = true;
     }
 
-    return [2, id];
+    return [2, this.insertBlock(block)];
   }
 
   /**
@@ -453,6 +451,29 @@ export default class Blocks {
   }
 
   /**
+   * checks whether an input comes from a block that scratch allows in a boolean slot.
+   * @param input - input to inspect.
+   * @returns whether its block is a boolean reporter.
+   */
+  isBoolean (input: ScratchInput) {
+    const opcode = this.root.blocks[String(input[1])]?.opcode;
+
+    return (
+      !!this.predicates[opcode] ||
+      [
+        'operator_lt',
+        'operator_gt',
+        'operator_equals',
+        'operator_and',
+        'operator_or',
+        'operator_not',
+        'operator_contains',
+        'data_listcontainsitem'
+      ].includes(opcode)
+    );
+  }
+
+  /**
    * converts an input to a boolean using scratch truth rules.
    * @param input - value to convert.
    * @returns a boolean reporter input using scratch truth rules.
@@ -464,28 +485,11 @@ export default class Blocks {
       return this.booleanLiteral(!['', '0', 'false'].includes(value));
     }
 
-    if (this.predicates[String(input[1])]) {
+    if (this.isBoolean(input)) {
       return input;
     }
 
-    const opcode = this.root.blocks[String(input[1])]?.opcode;
-
-    if (
-      [
-        'operator_lt',
-        'operator_gt',
-        'operator_equals',
-        'operator_and',
-        'operator_or',
-        'operator_not',
-        'operator_contains',
-        'data_listcontainsitem'
-      ].includes(opcode)
-    ) {
-      return input;
-    }
-
-    // scratch can handle numeric strings and mixed-case "false" for us.
+    // scratch can't load a round value in here, so a test replaces this pair later
     return this.not(this.not(input));
   }
 }
