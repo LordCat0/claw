@@ -10,7 +10,7 @@ import { Modules, type Module } from './modules.ts';
 import Generator from './emit/generator.ts';
 import Scope from './emit/scope.ts';
 import Sharing, { type Target } from './emit/sharing.ts';
-import { EMPTY_COSTUME_FILE, newBlock, newSprite } from './util/project-util.ts';
+import { EMPTY_COSTUME_FILE, newSprite } from './util/project-util.ts';
 import { assetImport, AssetType } from './util/asset-import.ts';
 import { extensions, globals } from './blocks/index.ts';
 import {
@@ -241,7 +241,7 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
     const hasStage = entries.some(entry => entry.name === this.stage.name);
 
     if (hasStage || this.printsAnything()) {
-      this.wipeConsole();
+      sharing.wipeConsole();
     }
 
     if (target === 'scratch' && Object.keys(this.extensionURLs).length) {
@@ -294,34 +294,6 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
     return this.targets.some(({ blocks }) =>
       Object.values(blocks).some(block => block.fields.LIST?.[1] === this.consoleList)
     );
-  }
-
-  /**
-   * empties the console at the start of the script that scratch runs first.
-   * @returns {void}
-   */
-  private wipeConsole () {
-    // scratch wakes up the front sprite first, and the stage last
-    const { blocks } = this.targets.at(-1);
-    const [flag, hat] = Object.entries(blocks).find(
-      ([, block]) => block.opcode === 'event_whenflagclicked'
-    );
-    const id = this.id();
-
-    blocks[id] = newBlock({
-      opcode: 'data_deletealloflist',
-      fields: {
-        LIST: ['console', this.consoleList]
-      },
-      parent: flag,
-      next: hat.next
-    });
-
-    if (hat.next) {
-      blocks[hat.next].parent = id;
-    }
-
-    hat.next = id;
   }
 
   /**

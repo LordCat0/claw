@@ -1432,6 +1432,33 @@ test('shared modules survive pauses and layer changes', async () => {
   assert.deepEqual(await executeAll({ Dog, Cat, Stage }, modules), ['116,1,1']);
 });
 
+test('the console is cleared before any sprite prints, whatever the layers are', async () => {
+  const modules = {
+    log: 'function log(text) { print("log " + text); } export { log };'
+  };
+  const Cat = 'import { log } from "./log.claw"; log("cat"); wait(0.05); sprite.goToFront();';
+  const Dog = 'print("dog");';
+  const Stage = 'print("stage");';
+
+  assert.deepEqual(await executeAll({ Cat, Dog }, modules), ['log cat', 'dog']);
+  assert.deepEqual(
+    await executeAll({ Cat, Dog, Stage }, modules),
+    ['log cat', 'dog', 'stage']
+  );
+  assert.deepEqual(
+    await executeAll({ Cat, Dog: 'sprite.x = 1;' }, modules),
+    ['log cat']
+  );
+  assert.deepEqual(
+    await executeAll({
+      Cat: 'print("cat"); sprite.goToFront();',
+      Dog,
+      Bird: 'project.stopAll();'
+    }),
+    ['cat', 'dog']
+  );
+});
+
 test('propertyOf finds shared variables next to others with the same name', async () => {
   const modules = {
     one: 'var score = 1; var size = 50; export { score, size };',

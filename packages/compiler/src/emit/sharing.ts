@@ -8,6 +8,7 @@ import {
   type Statement,
   type VariableBinding
 } from '../types.ts';
+import Blocks from './blocks.ts';
 import type Generator from './generator.ts';
 import { countWrites, listWrites, literalFill, walk } from './optimize.ts';
 import Scope, { type SharedNames } from './scope.ts';
@@ -72,6 +73,10 @@ export default class Sharing {
   // whether a statement is setup, and what it declared
   private setup: Record<symbol, { once: boolean; binding?: Binding }> =
     Object.create(null);
+  // sprites that could print during their first turn
+  private printers: Target[] = [];
+  // set to 1 once a sprite cleared the console during this green flag
+  private cleared?: VariableBinding;
 
   constructor (targets: Target[], stage: Sprite) {
     this.stage = stage;
@@ -247,6 +252,85 @@ export default class Sharing {
         target.code.extend(target.start, scope);
       }
     }
+
+    if (this.moving) {
+      this.findPrinters();
+    }
+  }
+
+  private findPrinters () {
+    this.printers = this.targets.filter(({ sprite, code, start }) =>
+      sprite !== this.stage &&
+      this.reach(code, start.firstBlock).some(
+        ({ fields }) => fields.LIST?.[1] === code.consoleList
+      )
+    );
+
+    if (this.printers.length > 1) {
+      this.cleared = this.marker(this.printers[0].code, '$cleared');
+    }
+  }
+
+  private marker (code: Generator, name: string) {
+    const marker = code.variable(name, undefined, false, this.stage);
+    this.stage.variables[marker.storage[1]][1] = 0;
+
+    return marker;
+  }
+
+  /**
+   * empties the console before any sprite can print to it.
+   * @returns {void}
+   */
+  wipeConsole () {
+    // scratch wakes up the front sprite first, and the stage last
+    const { targets, cleared } = this;
+    const wipers = cleared ? this.printers : [this.printers[0] ?? targets[0]];
+
+    for (const { code } of wipers) {
+      let scope = new Scope();
+      code.append(scope, {
+        opcode: 'data_deletealloflist',
+        fields: {
+          LIST: ['console', code.consoleList]
+        }
+      });
+
+      if (cleared) {
+        const body = scope;
+        code.write(cleared, code.number(1), body);
+        scope = new Scope();
+        code.branch(scope, code.equals(code.read(cleared), code.number(0)), body);
+      }
+
+      this.prepend(code, scope);
+    }
+
+    if (cleared) {
+      const { consoleList, adapter, id } = targets[0].code;
+      const code = new Blocks(this.stage, this.stage, consoleList, adapter, id);
+      const scope = new Scope();
+      code.write(cleared, code.number(0), scope);
+      this.prepend(code, scope);
+    }
+  }
+
+  private prepend (code: Blocks, scope: Scope) {
+    const { blocks } = code.root;
+    const start = new Scope();
+    const rest = new Scope();
+    const flag =
+      Object.keys(blocks).find(
+        id => blocks[id].opcode === 'event_whenflagclicked'
+      ) ??
+      code.append(start, {
+        opcode: 'event_whenflagclicked',
+        topLevel: true
+      });
+    start.lastBlock = flag;
+    rest.firstBlock = blocks[flag].next;
+    code.extend(start, scope);
+    code.extend(start, rest);
   }
 
   private join (target: Target, writes: Record<string, number>) {
@@ -346,8 +430,7 @@ export default class Sharing {
       }
 
       if (!group.marker) {
-        group.marker = code.variable('$shared', undefined, false, this.stage);
-        this.stage.variables[group.marker.storage[1]][1] = 0;
+        group.marker = this.marker(code, '$shared');
       }
 
       if (setup.length) {

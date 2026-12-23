@@ -223,6 +223,42 @@ test('shared modules only get set up by one sprite', async () => {
   }
 });
 
+test('only sprites that can swap places check who clears the console', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'claw-console-'));
+
+  try {
+    const count = async (sources: Record<string, string>) => {
+      const sprites: Record<string, { script: string }> = {};
+
+      for (const [name, source] of Object.entries(sources)) {
+        const script = join(directory, `${name}.claw`);
+        sprites[name] = {
+          script
+        };
+        await writeFile(script, source);
+      }
+
+      const compiler = new Compiler();
+      await compiler.compile(sprites);
+      compiler.targets.forEach(checkGraph);
+
+      return compiler.targets.map(({ blocks }) => Object.keys(blocks).length);
+    };
+    const print = 'print(1);';
+    const front = 'sprite.goToFront();';
+
+    assert.deepEqual(await count({ Cat: print, Dog: print }), [0, 2, 3]);
+    assert.deepEqual(await count({ Cat: print + front, Stage: print }), [2, 4]);
+    assert.deepEqual(await count({ Cat: print, Dog: front }), [0, 3, 2]);
+    assert.deepEqual(await count({ Cat: print + front, Dog: print }), [2, 7, 6]);
+  } finally {
+    await rm(directory, {
+      recursive: true,
+      force: true
+    });
+  }
+});
+
 test('game loops in shared modules still refresh the screen', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'claw-loops-'));
   const loops = {
