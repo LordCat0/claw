@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 
-export function openBrowser(url: string, onError: (error: Error) => void) {
+// Not every machine can open a browser, so callers must also print the URL.
+export function openBrowser(url: string) {
   let command = 'xdg-open';
   let args = [url];
 
@@ -13,11 +14,15 @@ export function openBrowser(url: string, onError: (error: Error) => void) {
     args = ['url.dll,FileProtocolHandler', url];
   }
 
-  const browser = spawn(command, args, {
-    detached: true,
-    stdio: 'ignore'
-  });
+  try {
+    const browser = spawn(command, args, {
+      detached: true,
+      stdio: 'ignore'
+    });
 
-  browser.once('error', onError);
-  browser.unref();
+    browser.on('error', () => {});
+    browser.unref();
+  } catch {
+    // Some spawn errors are thrown instead of emitted.
+  }
 }

@@ -76,10 +76,11 @@ export default async function login() {
   timeout = setTimeout(() => {
     rejectLogin(new Error('Login timed out.'));
   }, 10 * 60 * 1000);
-  openBrowser(url, rejectLogin);
+  openBrowser(url);
   console.log(
     chalk.yellow('Complete the login in your browser.') +
-    chalk.dim('\n\nIf your browser did not open automatically, open this link: ' + url)
+    chalk.dim('\n\nIf your browser did not open automatically, open this link: ') +
+    chalk.underline(url)
   );
 
   try {

@@ -155,9 +155,7 @@ export default async function dev(args: string[] = []) {
   await rebuild();
   console.log(`Development server started at: ${chalk.underline(url)}`);
   if (open) {
-    openBrowser(url, () => {
-      // We give them a URL anyway, don't do anything.
-    });
+    openBrowser(url);
   }
   return server;
 }

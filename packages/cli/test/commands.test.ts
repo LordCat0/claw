@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import {
   existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
-  rmSync, writeFileSync
+  rmSync, symlinkSync, writeFileSync
 } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -221,4 +224,86 @@ test('fields claw does not know are kept out of the loaded manifest', async t =>
   manifest.sprites.Stage.custom = 'mine';
   writeFileSync('claw.json', JSON.stringify(manifest));
   assert.throws(getClawFile, /Invalid claw\.json file/);
+});
+
+// Logs in with only the given PATH, against a local server instead of Clerk
+async function loginWithPath(t: TestContext, path: string) {
+  const server = createServer((_request, response) => {
+    response.end(JSON.stringify({
+      access_token: 'access', refresh_token: 'refresh', expires_in: 60
+    }));
+  });
+  t.after(() => server.close());
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+
+  const { port } = server.address() as AddressInfo;
+  const config = `export const getClerkOAuthConfig = () => (
+    { issuer: 'http://127.0.0.1:${port}', clientId: 'test' }
+  );`;
+  const url = new URL('../src/commands/login.ts', import.meta.url);
+  const home = mkdtempSync(join(tmpdir(), 'claw-home-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const child = spawn(process.execPath, [
+    '--input-type=module',
+    '--eval',
+    `import { registerHooks } from 'node:module';
+    registerHooks({
+      load: (url, context, nextLoad) => url.endsWith('/src/config.ts')
+        ? { format: 'module', source: ${JSON.stringify(config)}, shortCircuit: true }
+        : nextLoad(url, context)
+    });
+    const { default: login } = await import(${JSON.stringify(url)});
+    await login();`
+  ], { env: { PATH: path, HOME: home } });
+  t.after(() => child.kill());
+
+  let output = '';
+  let errors = '';
+  let opened = false;
+  child.stderr.on('data', data => errors += data);
+  child.stdout.on('data', async data => {
+    output += data;
+    const link = output.match(/open this link: (\S+)\n/)?.[1];
+    if (!link || opened) {
+      return;
+    }
+
+    // Give the opener time to fail before the login completes
+    opened = true;
+    await new Promise(resolve => setTimeout(resolve, 200));
+    const { searchParams } = new URL(stripVTControlCharacters(link));
+    const callback = new URL(searchParams.get('redirect_uri')!);
+    callback.searchParams.set('state', searchParams.get('state')!);
+    callback.searchParams.set('code', 'code');
+    await fetch(callback).catch(() => {});
+  });
+
+  const [status] = await once(child, 'close');
+  assert.equal(status, 0, errors);
+  assert.equal(errors, '');
+  assert.match(output, /Logged in\./);
+  assert.ok(existsSync(join(home, '.claw/credentials.json')));
+}
+
+// Windows always has its opener, which would open a real browser
+test('login keeps waiting when no browser can be opened', {
+  skip: process.platform === 'win32', timeout: 60_000
+}, async t => {
+  const path = mkdtempSync(join(tmpdir(), 'claw-path-'));
+  t.after(() => rmSync(path, { recursive: true, force: true }));
+  const opener = join(path, process.platform === 'darwin' ? 'open' : 'xdg-open');
+
+  await t.test('missing opener', t => loginWithPath(t, path));
+
+  await t.test('opener that exits with an error', t => {
+    writeFileSync(opener, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    return loginWithPath(t, path);
+  });
+
+  await t.test('opener that cannot be started', t => {
+    rmSync(opener);
+    symlinkSync(opener, opener);
+    return loginWithPath(t, path);
+  });
 });
