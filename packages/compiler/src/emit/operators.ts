@@ -1,7 +1,9 @@
 import {
   NodeType,
+  type BinaryExpression,
   type Expression,
   type ScratchInput,
+  type Statement,
   type TemplateLiteral
 } from '../types.ts';
 import { isNumber } from '../check/values.ts';
@@ -43,9 +45,9 @@ export default class Operators {
   }
 
   /**
-   * checks whether a string literal forces addition to join text.
+   * checks for a literal that could never pass the runtime number check.
    * @param node - operand to inspect.
-   * @returns whether it is a string literal that forces text joining.
+   * @returns whether it is a string literal that doesn't look like a number.
    */
   private text (node: Expression) {
     return (
@@ -56,7 +58,7 @@ export default class Operators {
 
   /**
    * evaluates operands in order and chooses the matching scratch operator.
-   * @param operator - binary operator symbol.
+   * @param node - binary expression or compound assignment being emitted.
    * @param lhs - left operand expression.
    * @param rhs - right operand expression.
    * @param scope - scope receiving evaluation blocks.
@@ -64,13 +66,14 @@ export default class Operators {
    * @returns the operator's result input.
    */
   binary (
-    operator: string,
+    node: BinaryExpression | Extract<Statement, { type: 'Assignment' }>,
     lhs: Expression,
     rhs: Expression,
     scope: Scope,
     left = this.code.value(lhs, scope)
   ) {
     const code = this.code;
+    const { operator } = node;
     const next = scope.createChild();
     const right = code.value(rhs, next);
 
@@ -84,7 +87,7 @@ export default class Operators {
     }
 
     if (operator === '+' && !scope.internal) {
-      if (this.text(lhs) || this.text(rhs)) {
+      if (code.types.facts(node).joins || this.text(lhs) || this.text(rhs)) {
         return this.join(left, right);
       }
 
@@ -239,7 +242,7 @@ export default class Operators {
     checkLeft: boolean,
     checkRight: boolean
   ) {
-    // numeric strings still add, so check before joining them as text.
+    // nobody knows the types here, so numeric text still adds
     const code = this.code;
     const result = code.temporary(scope);
     code.write(result, left, scope);

@@ -97,6 +97,8 @@ interface TypeFacts {
   procedure?: FunctionType;
   // reads a letter, length or method from a string
   text?: boolean;
+  // a + or += that glues text together instead of adding
+  joins?: boolean;
 }
 
 export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {

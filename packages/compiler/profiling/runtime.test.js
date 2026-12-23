@@ -252,7 +252,68 @@ test('evaluates arguments in order and short circuits side effects', async () =>
     print("10" + "20");
     print("abc" + "20");
   `);
-  assert.deepEqual(output, ['2', '5', 'false', 'true', '4', '30', 'abc20']);
+  assert.deepEqual(output, ['2', '5', 'false', 'true', '4', '1020', 'abc20']);
+});
+
+test('plus joins as soon as one side is text', async () => {
+  const output = await execute(`
+    type Size = "1" | "2";
+    struct Tag { text: string, count: number }
+    var x = 10;
+    var y = 20;
+    var a: string = "12";
+    var b: string = "34";
+    var size: Size = "2";
+    var tag: Tag = { text: "7", count: 7 };
+    var digits = "";
+    var built = "";
+    list words = ["1", "2"];
+    function full(first: string, last: string) -> string { return first + last; }
+    function later() -> string { a = "99"; return "1"; }
+
+    print(x + " " + y);
+    print(a + b);
+    print("" + 5 + 6);
+    print(x + y + "");
+    for (var i = 0; i < 3; i++) { digits += i; }
+    print(digits);
+    print(full("1", "2") + full("3", "4"));
+    print(size + 1);
+    print(\`\${x}\` + y);
+    print(digits[1] + digits[2]);
+    print((x > 5 ? "1" : "2") + 1);
+    print(tag.text + tag.count);
+    tag.text += 1;
+    print(tag.text);
+    words[1] += 5;
+    print(words[0] + words[1]);
+    for (const var word of words) { built = word + built; }
+    print(built);
+    print(a + later());
+    digits += digits.length;
+    print(digits + true);
+  `);
+  assert.deepEqual(output, [
+    '10 20', '1234', '56', '30', '012', '1234', '21', '1020', '12', '11', '77', '71',
+    '125', '251', '121', '0123true'
+  ]);
+});
+
+test('plus still looks at the values when no side is known to be text', async () => {
+  const output = await execute(`
+    function sum(a, b) { return a + b; }
+    var mixed: number | string = "5";
+    var loose: any = "5";
+    print(sum("5", "6"));
+    print(sum("a", 1));
+    print(mixed + 1);
+    print(loose + 1);
+    loose += 1;
+    print(loose);
+    loose += "1";
+    print(loose);
+  `);
+  assert.deepEqual(output, ['11', 'a1', '6', '6', '6', '61']);
 });
 
 test('loops, switch and list callbacks retain bindings', async () => {

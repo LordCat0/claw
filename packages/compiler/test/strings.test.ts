@@ -86,6 +86,70 @@ test('string lengths are plain numbers', async () => {
   ]);
 });
 
+test('text joins and number sums are always a single block', async () => {
+  const source = `
+    var a = "12";
+    var b: string = "34";
+    var n = 1;
+    list words = ["5", "6"];
+    print(a + b);
+    print(a + n);
+    print(a + " " + n);
+    print(words[0] + n);
+    print(a[0] + n);
+    print("hi" + a);
+    print("5" + n);
+    print(n + n);
+    print(n + 1);
+  `;
+  // the first two are the list getting its items
+  const output = (await printed(source)).slice(2);
+
+  assert.deepEqual(output.map(text => text.replace(/@\w+/g, '')), [
+    '(join a b)',
+    '(join a n)',
+    '(join (join a  ) n)',
+    '(join (data_itemoflist 1) n)',
+    '(join (letter_of 1 a) n)',
+    '(join hi a)',
+    '(join 5 n)',
+    '(add n n)',
+    '(add n 1)'
+  ]);
+
+  const opcodes = Object.values(await build(source)).map(block => block.opcode);
+  assert.ok(!opcodes.includes('control_if_else'));
+});
+
+test('appending text writes one join without checking anything', async () => {
+  const blocks = Object.values(await build(`
+    var s = "";
+    for (var i = 0; i < 3; i++) { s += i; }
+    print(s);
+  `));
+
+  assert.equal(blocks.filter(block => block.opcode === 'operator_join').length, 1);
+  assert.ok(!blocks.some(block => block.opcode === 'operator_add'));
+  assert.ok(!blocks.some(block => block.opcode === 'control_if_else'));
+});
+
+test('unknown types still pick between adding and joining at runtime', async () => {
+  const blocks = await build(`
+    function sum(a, b) { return a + b; }
+    print(sum(1, 2));
+  `);
+  const opcodes = Object.values(blocks).map(block => block.opcode);
+
+  assert.ok(opcodes.includes('control_if_else'));
+});
+
+test('joined text is a string and never a number', async () => {
+  await build('var n = 1; var s: string = "5" + n;');
+  await build('var loose: any = 1; var s: string = loose + "5";');
+  await assert.rejects(build('var n = 1; var m: number = n + "5";'), /number/);
+  await assert.rejects(build('var n = 1; n += "5";'), /number/);
+});
+
 test('choosing between number literals still counts as a number', async () => {
   const [sum] = await printed(`
     var big = 1;

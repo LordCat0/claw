@@ -132,7 +132,36 @@ test('folded casting matches the unfolded run', { skip: noVM }, async () => {
   `);
 
   assert.deepEqual(output, [
-    '8', '8', ' 1', '0', '16', '7', '2', 'truex', 'a12', '3a', '0', '-1'
+    '53', '53', ' 1', '0', '16', '7', '2', 'truex', 'a12', '3a', '0', '-1'
+  ]);
+});
+
+test('folding joins text exactly when the types say so', { skip: noVM }, async () => {
+  const output = await same(`
+    enum Code { One = "1", Two = "2" }
+    const var NUMBER = 5;
+    const var TEXT: string = "5";
+    const var LOOSE: any = "5";
+    const var MIXED: number | string = "5";
+    const var LONG = false;
+    var n = 6;
+    var any6: any = "6";
+    print("" + 5 + 6);
+    print(5 + 6 + "");
+    print(Code.One + Code.Two);
+    print(TEXT + 6);
+    print(TEXT + n);
+    print(NUMBER + TEXT);
+    print(LOOSE + 6);
+    print(LOOSE + any6);
+    print(MIXED + 6);
+    print((LONG ? 1 : "5") + any6);
+    any6 += TEXT;
+    print(any6);
+  `);
+
+  assert.deepEqual(output, [
+    '56', '11', '12', '56', '56', '55', '11', '11', '11', '11', '65'
   ]);
 });
 
@@ -293,7 +322,7 @@ test('folds scratch casting rules straight into literals', async () => {
   `);
 
   assert.deepEqual(printed(compiler), [
-    '8', '5x', ' 1', '32', '2', 'Infinity', 'operator_not', 'operator_and'
+    '53', '5x', ' 1', '32', '2', 'Infinity', 'operator_not', 'operator_and'
   ]);
 });
 
@@ -465,6 +494,6 @@ test('folded string reads match the unfolded run', { skip: noVM }, async () => {
   `);
 
   assert.deepEqual(output, [
-    'C', 'b', '', '', 'r', 'a', '4', '0', 'true', 'true', '3', 'b'
+    'C', 'b', '', '', 'r', 'a', '4', '0', 'true', 'true', '12', 'b'
   ]);
 });

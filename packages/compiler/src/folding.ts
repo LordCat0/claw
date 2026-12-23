@@ -1074,21 +1074,18 @@ export default class Folder {
   }
 
   /**
-   * adds or joins two literals, making the same choice the generated blocks would.
+   * adds or joins two literals, making the same choice the unfolded program would.
    * @param left - left literal.
    * @param right - right literal.
    * @param node - expression being replaced.
    * @returns the sum or the joined text.
    */
   private sum (left: Literal, right: Literal, node: Expression) {
-    const text = (literal: Literal) =>
-      literal.type === NodeType.StringLiteral &&
-      (literal.value.trim() === '' || Number.isNaN(Number(literal.value)));
     // number literals skip the runtime check, everything else has to pass it
     const passes = (literal: Literal) =>
       literal.type === NodeType.NumberLiteral || Scratch.numeric(literal.value);
 
-    if (text(left) || text(right) || !passes(left) || !passes(right)) {
+    if (this.types.facts(node).joins || !passes(left) || !passes(right)) {
       return this.make(String(left.value) + String(right.value), node);
     }
 

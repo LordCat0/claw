@@ -362,7 +362,7 @@ export default class Generator extends Blocks {
       }
 
       case NodeType.BinaryExpression:
-        return this.operators.binary(node.operator, node.left, node.right, scope);
+        return this.operators.binary(node, node.left, node.right, scope);
       case NodeType.TemplateLiteral:
         return this.operators.template(node, scope);
       case NodeType.ConditionalExpression:
@@ -704,7 +704,7 @@ export default class Generator extends Blocks {
       } else {
         const next = scope.createChild();
         const input = operator
-          ? this.operators.binary(operator, target, value, next, this.read(binding))
+          ? this.operators.binary(node, target, value, next, this.read(binding))
           : this.value(value, next);
 
         if (next.firstBlock) {
@@ -718,7 +718,7 @@ export default class Generator extends Blocks {
       const size = this.listSize(target, scope, true);
       size.write(
         operator
-          ? this.operators.binary(operator, target, value, scope, size.read())
+          ? this.operators.binary(node, target, value, scope, size.read())
           : this.value(value, scope)
       );
     } else {

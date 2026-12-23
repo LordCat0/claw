@@ -2,6 +2,7 @@ import { sourceOf } from './ast.ts';
 import {
   NodeType,
   type ArrayExpression,
+  type BinaryExpression,
   type CallExpression,
   type Expression,
   type FunctionDeclaration,
@@ -471,7 +472,7 @@ class TypeChecker extends TypeEnvironment {
                 node.operator ? undefined : structType(type)
               );
         const assigned = node.operator
-          ? this.rules.binary(node.operator, type, value)
+          ? this.operation(node, type, value)
           : value;
 
         if (
@@ -944,6 +945,24 @@ class TypeChecker extends TypeEnvironment {
   }
 
   /**
+   * finds an operator's result type and notes whether it joins text.
+   * @param node - binary expression or compound assignment.
+   * @param left - left operand type.
+   * @param right - right operand type.
+   * @returns the operator's result type.
+   */
+  private operation (
+    node: BinaryExpression | Extract<Statement, { type: 'Assignment' }>,
+    left: ValueType,
+    right: ValueType
+  ) {
+    const type = this.rules.binary(node.operator, left, right);
+    this.facts(node).joins = type === 'string';
+
+    return type;
+  }
+
+  /**
    * checks an expression and saves its type for block generation and editor hints.
    * @param node - expression to check.
    * @param scope - scope containing referenced bindings.
@@ -1161,8 +1180,8 @@ class TypeChecker extends TypeEnvironment {
 
         return 'string';
       case NodeType.BinaryExpression:
-        return this.rules.binary(
-          node.operator,
+        return this.operation(
+          node,
           this.checkExpression(node.left, scope, module),
           this.checkExpression(node.right, scope, module)
         );

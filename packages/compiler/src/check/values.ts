@@ -443,15 +443,8 @@ export class TypeSystem {
       return 'number';
     }
 
-    if (
-      [left, right].some(
-        type =>
-          typeof type === 'object' &&
-          type.kind === 'literal' &&
-          typeof type.value === 'string' &&
-          (type.value.trim() === '' || Number.isNaN(Number(type.value)))
-      )
-    ) {
+    // text on either side always joins, even when it looks like a number
+    if (isText(left) || isText(right)) {
       return 'string';
     }
 
