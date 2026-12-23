@@ -68,6 +68,10 @@ export default function App () {
     }
   };
 
+  useEffect(() => {
+    run();
+  }, [loaded]);
+
   const problems: Problem[] = result && 'problems' in result ? result.problems : [];
 
   return (

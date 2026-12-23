@@ -50,6 +50,7 @@ export class Stage {
   private scaffolding: ScaffoldingType;
   private loaded: Uint8Array | undefined;
   private ready: Promise<void>;
+  private starting: Promise<void> = Promise.resolve();
   private listener: (state: StageState) => void;
   private state: StageState = {
     running: false,
@@ -151,7 +152,14 @@ export class Stage {
    * @param project - sb3 bytes.
    * @returns {Promise<void>}
    */
-  async run (project: Uint8Array) {
+  run (project: Uint8Array) {
+    const start = this.starting.then(() => this.start(project));
+    this.starting = start.catch(() => {});
+
+    return start;
+  }
+
+  private async start (project: Uint8Array) {
     await this.ready;
 
     if (this.loaded !== project) {
@@ -173,6 +181,7 @@ export class Stage {
 
   async stop () {
     await this.ready;
+    await this.starting;
     this.scaffolding.stopAll();
   }
 
