@@ -638,9 +638,13 @@ export interface Monitor {
   opcode: string;
   params: Record<string, string>;
   spriteName: string | null;
+  value?: ScratchValue | ScratchValue[];
   visible: boolean;
   width: number;
   height: number;
   x: number;
   y: number;
+  sliderMin?: number;
+  sliderMax?: number;
+  isDiscrete?: boolean;
 }

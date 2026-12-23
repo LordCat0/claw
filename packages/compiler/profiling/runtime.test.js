@@ -1988,3 +1988,81 @@ test('variables shared by sprites are judged by what every sprite stores', async
   }, modules);
   assert.deepEqual(output, ['on']);
 });
+
+test('variables and lists can be shown, hidden and shown again', async () => {
+  const directory = await realpath(await mkdtemp(join(tmpdir(), 'claw-test-')));
+  const script = join(directory, 'main.claw');
+  const runner = new Runner();
+
+  try {
+    await writeFile(script, `
+      var score = 7;
+      list items = [4];
+      sprite.whenCloned(function() {
+        variables.show("score");
+        score = 50;
+        sprite.deleteClone();
+      });
+      sprite.createClone();
+      wait(0.1);
+      items.show();
+      wait(0.1);
+      score = 8;
+      items.push(5);
+      wait(0.1);
+      variables.hide("score");
+      items.hide();
+      wait(0.1);
+      score = 9;
+      items.push(6);
+      variables.show("score");
+      items.show();
+      wait(0.1);
+    `);
+
+    const compiler = new Compiler();
+    await compiler.compile({
+      Cat: {
+        script
+      }
+    });
+    await runner.load(
+      await compiler.generateZip('uint8array'),
+      compiler.consoleList
+    );
+
+    const seen = {
+      data_variable: [],
+      data_listcontents: []
+    };
+    runner.vm.on('MONITORS_UPDATE', monitors => {
+      for (const monitor of monitors.valueSeq()) {
+        if (monitor.id !== compiler.consoleList) {
+          const states = seen[monitor.opcode];
+          const state = monitor.visible ? String(monitor.value) : 'hidden';
+
+          if (states.at(-1) !== state) {
+            states.push(state);
+          }
+        }
+      }
+    });
+    await runner.run();
+
+    // scratch shows a variable's old value for one frame
+    assert.deepEqual(seen.data_variable, ['', '7', '8', 'hidden', '8', '9']);
+    assert.deepEqual(seen.data_listcontents.filter(Boolean), [
+      'hidden',
+      '4',
+      '4,5',
+      'hidden',
+      '4,5,6'
+    ]);
+  } finally {
+    runner.close();
+    await rm(directory, {
+      recursive: true,
+      force: true
+    });
+  }
+});

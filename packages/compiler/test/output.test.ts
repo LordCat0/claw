@@ -690,3 +690,105 @@ test('imported costumes replace the blank one', async () => {
     });
   }
 });
+
+test('only variables and lists that get shown or hidden have hidden monitors', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'claw-monitors-'));
+
+  try {
+    const shared = join(folder, 'shared.claw');
+    const cat = join(folder, 'cat.claw');
+    const dog = join(folder, 'dog.claw');
+    await writeFile(shared, `
+      var total = 3;
+      list seen = [1, 2];
+      export { total, seen };
+    `);
+    await writeFile(cat, `
+      import { total } from "./shared.claw";
+      struct Point { x: number, y: number }
+      var score = 7;
+      var unused = total;
+      list plain = [unused];
+      list points: Point[] = [];
+      points.push({ x: plain[0], y: 2 });
+      variables.show("score");
+      variables.show("total");
+      points.show();
+      score = 8;
+    `);
+    await writeFile(dog, `
+      import { total, seen } from "./shared.claw";
+      variables.hide("total");
+      seen.hide();
+      print(seen.length);
+    `);
+
+    const compiler = new Compiler();
+    await compiler.compile({
+      Cat: {
+        script: cat
+      },
+      Dog: {
+        script: dog
+      }
+    });
+
+    const [console, ...monitors] = compiler.toJSON().monitors;
+    assert.equal(console.id, compiler.consoleList);
+
+    const found = monitors.map(({ id, opcode, params, spriteName }) => {
+      const owner = compiler.targets.find(({ name }) => name === (spriteName ?? 'Stage'));
+      const list = opcode === 'data_listcontents';
+      const [name] = (list ? owner.lists : owner.variables)[id];
+      assert.deepEqual(params, list ? { LIST: name } : { VARIABLE: name });
+
+      return `${spriteName}: ${name.split('@')[0]}`;
+    });
+    assert.deepEqual(found.sort(), [
+      'Cat: points.x',
+      'Cat: points.y',
+      'Cat: score',
+      'null: seen',
+      'null: total'
+    ]);
+
+    for (const { mode, opcode, value, visible, sliderMin, sliderMax, isDiscrete } of monitors) {
+      assert.equal(visible, false);
+
+      if (opcode === 'data_variable') {
+        assert.deepEqual([mode, sliderMin, sliderMax, isDiscrete], ['default', 0, 100, true]);
+      } else {
+        assert.deepEqual([mode, sliderMin, Array.isArray(value)], ['list', undefined, true]);
+      }
+    }
+  } finally {
+    await rm(folder, {
+      recursive: true,
+      force: true
+    });
+  }
+});
+
+test('hidden monitors stay on the stage without covering each other', async () => {
+  const names = ['a', 'b', 'c', 'd', 'e'];
+  const compiler = await build(`
+    ${names.slice(0, 3).map(name => `list ${name}s = [1]; ${name}s.show();`).join('\n')}
+    ${names.map(name => `var ${name} = 1; variables.show("${name}");`).join('\n')}
+  `);
+  const boxes = compiler.monitors.map(({ mode, x, y, width, height }) => ({
+    x,
+    y,
+    right: x + (width || (mode === 'list' ? 100 : 120)),
+    bottom: y + (height || (mode === 'list' ? 200 : 25))
+  }));
+
+  assert.equal(boxes.length, 9);
+
+  for (const [index, box] of boxes.entries()) {
+    assert.ok(box.x >= 0 && box.y >= 0 && box.right <= 480 && box.bottom <= 360);
+    assert.ok(boxes.slice(0, index).every(other =>
+      box.x >= other.right || other.x >= box.right ||
+      box.y >= other.bottom || other.y >= box.bottom
+    ));
+  }
+});
