@@ -229,6 +229,7 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
         this.id
       );
       this.emitTarget(modules, item, sharing, base);
+      sharing.plan(item);
     }
 
     sharing.finish();
@@ -338,7 +339,7 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
       };
 
       if (shared) {
-        sharing.open(scope, module);
+        sharing.open(scope, module, target);
       }
 
       const published: Bindings = Object.create(null);

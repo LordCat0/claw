@@ -155,9 +155,10 @@ export default class Optimizer {
 
   /**
    * simplifies procedures and lists, then removes unreachable blocks.
+   * @param gates - blocks before which nothing used the lists set up after them.
    * @returns {void}
    */
-  run () {
+  run (gates: string[]) {
     for (const [name, prototype] of Object.entries(this.definitions)) {
       const definition = this.blocks[prototype.parent];
       this.trimReturn(definition);
@@ -171,34 +172,37 @@ export default class Optimizer {
       this.definitions[prototype.mutation.proccode] = prototype;
     }
 
-    this.preloadLists();
+    this.preloadLists(gates);
     this.prune();
   }
 
   /**
    * moves literal list setup into project data when nothing else writes the list.
+   * @param gates - blocks to look behind, besides the green flag.
    * @returns {void}
    */
-  private preloadLists () {
+  private preloadLists (gates: string[]) {
     const writes = countWrites(this.blocks);
     const hat = Object.values(this.blocks).find(
       block => block.opcode === 'event_whenflagclicked'
     );
 
-    while (hat?.next) {
-      const { parent } = this.blocks[hat.next];
-      const fill = literalFill(this.blocks, hat.next);
-      const list = fill && this.lists[fill.list];
+    for (const start of [hat, ...gates.map(id => this.blocks[id])]) {
+      while (start?.next) {
+        const { parent } = this.blocks[start.next];
+        const fill = literalFill(this.blocks, start.next);
+        const list = fill && this.lists[fill.list];
 
-      if (!list || writes[fill.list] !== fill.items.length + 1) {
-        break;
-      }
+        if (!list || writes[fill.list] !== fill.items.length + 1) {
+          break;
+        }
 
-      list[1] = fill.items;
-      hat.next = fill.next;
+        list[1] = fill.items;
+        start.next = fill.next;
 
-      if (fill.next) {
-        this.blocks[fill.next].parent = parent;
+        if (fill.next) {
+          this.blocks[fill.next].parent = parent;
+        }
       }
     }
   }

@@ -4,6 +4,7 @@ import {
   NodeType,
   type Binding,
   type ScratchBlock,
+  type ScratchInput,
   type Sprite,
   type Statement,
   type VariableBinding
@@ -16,14 +17,43 @@ import Scope, { type SharedNames } from './scope.ts';
 // modules imported by exactly the same sprites
 interface Group {
   sprites: string[];
-  // set to 1 once a sprite started the setup during this green flag
-  marker?: VariableBinding;
+  // counts green flags, so sprites can tell which of them woke up first
+  run?: VariableBinding;
+}
+
+// a module that several sprites import
+interface Setup {
+  group: Group;
+  // the first of its sprites to hear the green flag
+  first: Target;
+  // how sprites keep away from unfinished setup, blank when nothing can get in between.
+  // wait: the first sprite does it while the others wait
+  // claim: whoever gets here first does it
+  gate?: 'wait' | 'claim';
+  // others can get a turn while it runs
+  slow: boolean;
+  // a sprite can stop halfway, so the next one has to start over
+  fragile: boolean;
+  // 0 is untouched and 1 is done, anything above that is the sprite working on it
+  state?: VariableBinding;
+}
+
+// what is known about a top-level statement in a shared module
+interface Step {
+  // it is setup, so just one sprite runs it
+  once: boolean;
+  // what it declared
+  binding?: Binding;
+  // it runs before any sprite can pause
+  early?: boolean;
 }
 
 interface Part {
   scope: Scope;
-  // only the first sprite of the group runs this part
-  group?: Group;
+  setup?: Setup;
+  // blank for the spot where a shared module starts
+  step?: Step;
+  quick?: boolean;
 }
 
 export interface Target {
@@ -34,6 +64,7 @@ export interface Target {
   code?: Generator;
   start: Scope;
   parts: Part[];
+  early?: Part[];
 }
 
 const movesLayers = [
@@ -48,14 +79,28 @@ const movesLayers = [
 const builtIn = ['direction', 'size', 'volume'];
 const quick =
   /^(argument|clawtest|control|data|event|looks|motion|operator|pen|procedures|sound)_(?!.*(wait|glide|forsecs|untildone))/;
+const senses = /^sensing_(?!askandwait)/;
+const loops = /^control_(repeat|while|forever|for_each)/;
+// scratch pauses custom blocks after half a second, which this many turns never take
+const FEW_TURNS = 1000;
 
-function canMoveLayers (node: object): boolean {
+function mentions (node: object, properties: string[]): boolean {
   return (
-    ('property' in node && movesLayers.includes(String(node.property))) ||
+    ('property' in node && properties.includes(String(node.property))) ||
     Object.values(node).some(
-      child => child && typeof child === 'object' && canMoveLayers(child)
+      child => child && typeof child === 'object' && mentions(child, properties)
     )
   );
+}
+
+function *chain ({ blocks }: Sprite, { firstBlock, lastBlock }: Scope) {
+  for (let id = firstBlock; id; id = blocks[id].next) {
+    yield id;
+
+    if (id === lastBlock) {
+      return;
+    }
+  }
 }
 
 /**
@@ -67,12 +112,12 @@ export default class Sharing {
   private stage: Sprite;
   private moving: boolean;
   private groups: Group[];
-  // groups keyed by module file
-  private shared: Record<string, Group> = Object.create(null);
+  // keyed by module file
+  private shared: Record<string, Setup> = Object.create(null);
   private names: Record<symbol, SharedNames> = Object.create(null);
-  // whether a statement is setup, and what it declared
-  private setup: Record<symbol, { once: boolean; binding?: Binding }> =
-    Object.create(null);
+  private steps: Record<symbol, Step> = Object.create(null);
+  // custom blocks that can pause
+  private pausing: Record<string, boolean> = Object.create(null);
   // sprites that could print during their first turn
   private printers: Target[] = [];
   // set to 1 once a sprite cleared the console during this green flag
@@ -85,7 +130,7 @@ export default class Sharing {
       ...targets.filter(({ sprite }) => sprite === stage)
     ];
     this.moving = targets.some(({ ordered }) =>
-      ordered.some(({ program }) => canMoveLayers(program))
+      ordered.some(({ program }) => mentions(program, movesLayers))
     );
 
     const importers: Record<string, string[]> = Object.create(null);
@@ -101,28 +146,21 @@ export default class Sharing {
 
     for (const [file, sprites] of Object.entries(importers)) {
       if (sprites.length > 1) {
-        this.shared[file] = groups[JSON.stringify(sprites)] ??= {
-          sprites
+        this.shared[file] = {
+          group: groups[JSON.stringify(sprites)] ??= {
+            sprites
+          },
+          first: this.targets.find(({ sprite }) => sprite.name === sprites[0]),
+          slow: false,
+          fragile: false
         };
       }
     }
 
-    this.groups = Object.values(groups);
-
-    // the stage always runs last, so it has to reset the markers
-    if (
-      this.moving &&
-      this.groups.length &&
-      this.targets.at(-1).sprite !== stage
-    ) {
-      this.targets.push({
-        sprite: stage,
-        ordered: [],
-        visible: {},
-        start: new Scope(),
-        parts: []
-      });
-    }
+    // modules get imported by every sprite that imports their importers, so they go first
+    this.groups = Object.values(groups).sort(
+      (a, b) => b.sprites.length - a.sprites.length
+    );
   }
 
   // a sprite's own script is never shared with others that import it
@@ -135,7 +173,7 @@ export default class Sharing {
   }
 
   // declarations in this scope land on the stage
-  open (scope: Scope, module: Module) {
+  open (scope: Scope, module: Module, target: Target) {
     const stage = this.targets.find(({ sprite }) => sprite === this.stage);
     const taken = [
       ...Object.values(this.stage.variables).map(([label]) => label.split('.')[0]),
@@ -146,6 +184,10 @@ export default class Sharing {
     ];
     scope.shared = this.storage(module.program);
     scope.named = scope.named.filter(name => !taken.includes(name));
+    target.parts.push({
+      scope: new Scope(),
+      setup: this.shared[module.file]
+    });
   }
 
   // emits a top-level statement, unless it is setup that another sprite does
@@ -164,9 +206,10 @@ export default class Sharing {
 
     const { code, parts } = target;
     const { id } = sourceOf(node);
-    const known = this.setup[id];
+    const setup = this.shared[module.file];
+    const known = this.steps[id];
 
-    if (known?.once && !this.moving) {
+    if (known?.once && this.runners(setup, known) === 1) {
       if (node.type === NodeType.VarDeclaration) {
         scope.define(node.name, known.binding);
       }
@@ -178,7 +221,7 @@ export default class Sharing {
     code.statement(node, scope);
     scope.temporaries.next = 0;
 
-    const { once } = (this.setup[id] ??= {
+    const step = (this.steps[id] ??= {
       // every sprite needs its own events
       once:
         code.calls.waiting.length === events &&
@@ -188,7 +231,8 @@ export default class Sharing {
     });
     const part: Part = {
       scope: new Scope(),
-      group: once ? this.shared[module.file] : undefined
+      setup,
+      step
     };
     code.extend(part.scope, scope);
     parts.push(part);
@@ -196,18 +240,210 @@ export default class Sharing {
     scope.lastBlock = null;
   }
 
-  private reach (
+  // how many sprites carry the blocks of a setup statement
+  private runners ({ group, gate }: Setup, { early }: Step) {
+    return this.moving || (gate === 'claim' && !early) ? group.sprites.length : 1;
+  }
+
+  /**
+   * finds the setup that other sprites could walk in on before it is done.
+   * @param target - sprite whose blocks were just built.
+   * @returns {void}
+   */
+  plan (target: Target) {
+    const { code, parts } = target;
+    // a group means this sprite only paused for setup which all of them need anyway
+    let late: boolean | Group = false;
+    let slow = false;
+    let stops = false;
+
+    for (const { scope, setup, step } of parts) {
+      const mine = setup?.first === target;
+
+      if (setup && !step) {
+        slow = stops = false;
+
+        if (!mine && setup.gate && setup.slow) {
+          late = true;
+        }
+
+        continue;
+      }
+
+      if (step?.once && !mine) {
+        continue;
+      }
+
+      const warp = !!step?.once && this.shouldHurry(code, scope.firstBlock);
+      const blocks = [...chain(code.root, scope)];
+      const pauses = blocks.some(id => this.pauses(code, id, warp));
+      slow ||= pauses;
+      stops ||= this.stops(code, scope.firstBlock).length > 0;
+
+      if (step?.once && (this.moving || late || pauses)) {
+        step.early = !!step.binding && this.isConstant(code, scope.firstBlock);
+
+        if (!step.early) {
+          setup.slow ||= slow;
+          setup.fragile ||= stops || (slow && this.canHalt(setup.group));
+
+          if (this.moving || late === true || setup.fragile) {
+            setup.gate = 'claim';
+          }
+
+          setup.gate ??= 'wait';
+        }
+      }
+
+      if (pauses) {
+        const steady: boolean =
+          setup &&
+          (!late || late === setup.group) &&
+          !stops &&
+          !this.canHalt(setup.group) &&
+          !blocks.some(id => this.isEndless(code, id));
+        late = steady ? setup.group : true;
+      }
+    }
+
+    for (const { setup, step } of parts) {
+      if (step?.early && setup.gate && setup.fragile) {
+        step.early = false;
+      }
+    }
+  }
+
+  // stopping the other scripts of a sprite can also stop its setup
+  private canHalt ({ sprites }: Group) {
+    return this.targets.some(({ sprite, ordered }) =>
+      sprites.includes(sprite.name) &&
+      ordered.some(({ program }) => mentions(program, ['stopOtherScripts']))
+    );
+  }
+
+  /**
+   * checks whether other scripts can run before a block is done.
+   * @param code - generator that made the block.
+   * @param first - block to check, along with everything inside it.
+   * @param warp - whether it runs without screen refresh.
+   * @param [turns] - how often the loops around it repeat, blank outside custom blocks.
+   * @returns whether the block can pause or stop its script.
+   */
+  private pauses (code: Generator, first: string, warp: boolean, turns?: number) {
+    const { blocks } = code.root;
+    const inside = turns !== undefined;
+    turns ??= 1;
+
+    for (const id of walk(blocks, [first], {
+      [blocks[first].next]: true
+    })) {
+      const { opcode, fields, inputs, mutation } = blocks[id];
+
+      if (loops.test(opcode)) {
+        const [mode, count] = inputs.TIMES ?? [];
+        turns *=
+          warp && mode === 1 && Array.isArray(count)
+            ? Math.max(1, Number(count[1]))
+            : Infinity;
+
+        if (!(turns <= FEW_TURNS)) {
+          return true;
+        }
+      } else if (opcode === 'procedures_call') {
+        const name = mutation.proccode;
+        const inner = warp || mutation.warp;
+        const key = `${name} ${inner} ${turns}`;
+
+        // recursion ends up here again before the answer is known
+        if (this.pausing[key] === undefined) {
+          const body = this.body(code, name);
+          this.pausing[key] = true;
+          this.pausing[key] = body.some(id => this.pauses(code, id, inner, turns));
+        }
+
+        if (this.pausing[key]) {
+          return true;
+        }
+      } else if (
+        !(quick.test(opcode) || senses.test(opcode)) ||
+        (!inside && fields.STOP_OPTION?.[0] === 'this script')
+      ) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  private body (code: Generator, name: string) {
+    const scope = new Scope();
+    scope.firstBlock = code.root.blocks[code.procedures.definitions[name]].next;
+
+    return [...chain(code.root, scope)];
+  }
+
+  // nothing after a loop like while (true) ever runs
+  private isEndless (code: Generator, id: string, callers: string[] = []): boolean {
+    const { blocks } = code.root;
+    const { opcode, inputs, mutation } = blocks[id];
+
+    if (opcode === 'control_while') {
+      const test = blocks[String(inputs.CONDITION[1])];
+
+      return test?.opcode === 'operator_not' && !Object.keys(test.inputs).length;
+    }
+
+    if (opcode !== 'procedures_call' || callers.includes(mutation.proccode)) {
+      return false;
+    }
+
+    const name = mutation.proccode;
+    const body = this.body(code, name);
+    const pause = body.find(id => this.pauses(code, id, mutation.warp, 1));
+
+    return (
+      !!pause &&
+      this.isEndless(code, pause, [...callers, name]) &&
+      !this.stops(code, body[0]).length &&
+      !this.reach(code, body[0], () => false).some(
+        ({ opcode }) => opcode === code.adapter.procedureReturn?.opcode
+      )
+    );
+  }
+
+  // a value that does not depend on anything can be set at any time
+  private isConstant (code: Generator, first: string) {
+    const found = this.reach(code, first);
+    const written = found
+      .filter(({ opcode }) =>
+        listWrites.includes(opcode) || /^data_(set|change)variable/.test(opcode)
+      )
+      .map(({ fields }) => (fields.VARIABLE ?? fields.LIST)[1]);
+
+    return found.every(({ opcode, fields, inputs }) => {
+      const used = Object.values(inputs)
+        .flatMap(input => input.slice(1))
+        .flatMap(value => Array.isArray(value) && Number(value[0]) > 11 ? [value[2]] : []);
+      const field = fields.VARIABLE ?? fields.LIST;
+
+      return (
+        /^(data|operator)_/.test(opcode) &&
+        [...used, ...field ? [field[1]] : []].every(id => written.includes(id))
+      );
+    });
+  }
+
+  private find (
     code: Generator,
-    first: string,
+    roots: string[],
     enters: (call: ScratchBlock) => boolean = () => true
   ) {
     const { blocks } = code.root;
-    const roots = [first];
-    const found: ScratchBlock[] = [];
+    const found: string[] = [];
 
     for (const id of walk(blocks, roots)) {
       const block = blocks[id];
-      found.push(block);
+      found.push(id);
 
       if (block.opcode === 'procedures_call' && enters(block)) {
         roots.push(code.procedures.definitions[block.mutation.proccode]);
@@ -215,6 +451,21 @@ export default class Sharing {
     }
 
     return found;
+  }
+
+  private reach (
+    code: Generator,
+    first: string,
+    enters?: (call: ScratchBlock) => boolean
+  ) {
+    return this.find(code, [first], enters).map(id => code.root.blocks[id]);
+  }
+
+  // stopping inside a custom block only leaves that block
+  private stops (code: Generator, first: string) {
+    return this.find(code, [first], () => false).filter(
+      id => code.root.blocks[id].fields.STOP_OPTION?.[0] === 'this script'
+    );
   }
 
   // the stage never gets here first, so anything on it but the console is shared
@@ -246,11 +497,7 @@ export default class Sharing {
     }
 
     for (const target of targets) {
-      this.claim(target);
-
-      for (const { scope } of target.parts) {
-        target.code.extend(target.start, scope);
-      }
+      this.assemble(target);
     }
 
     if (this.moving) {
@@ -271,9 +518,9 @@ export default class Sharing {
     }
   }
 
-  private marker (code: Generator, name: string) {
-    const marker = code.variable(name, undefined, false, this.stage);
-    this.stage.variables[marker.storage[1]][1] = 0;
+  private marker (code: Generator, name: string, sprite = this.stage) {
+    const marker = code.variable(name, undefined, false, sprite);
+    sprite.variables[marker.storage[1]][1] = 0;
 
     return marker;
   }
@@ -336,26 +583,46 @@ export default class Sharing {
   private join (target: Target, writes: Record<string, number>) {
     const { code } = target;
     const parts: Part[] = [];
+    target.early = [];
 
-    for (const { scope, group } of target.parts) {
+    for (const part of target.parts) {
+      const { scope, setup, step } = part;
       const previous = parts.at(-1);
 
-      if (!scope.firstBlock || (group && this.preload(scope, group, code, writes))) {
+      if (setup && !step) {
+        if (setup.gate) {
+          parts.push(part);
+        }
+
         continue;
       }
 
-      if (group && previous?.group === group) {
+      if (!scope.firstBlock || (step?.once && this.preload(part, code, writes))) {
+        continue;
+      }
+
+      if (step?.early) {
+        target.early.push(part);
+        continue;
+      }
+
+      part.quick = step?.once && this.canHurry(code, scope.firstBlock);
+
+      if (
+        step?.once &&
+        previous?.step?.once &&
+        previous.quick === part.quick &&
+        (previous.setup === setup ||
+          (previous.setup.group === setup.group && !previous.setup.gate && !setup.gate))
+      ) {
         code.extend(previous.scope, scope);
       } else {
-        parts.push({
-          scope,
-          group
-        });
+        parts.push(part);
       }
     }
 
     for (const part of parts) {
-      if (part.group && this.shouldHurry(code, part.scope.firstBlock)) {
+      if (part.step?.once && this.shouldHurry(code, part.scope.firstBlock)) {
         const body = new Scope();
         const call = code.procedures.define(body, '$setup', [], true);
         code.extend(body, part.scope);
@@ -369,12 +636,11 @@ export default class Sharing {
 
   // lists that never change can sit in project data, ready to go
   private preload (
-    scope: Scope,
-    group: Group,
+    { scope, setup, step }: Part,
     code: Generator,
     writes: Record<string, number>
   ) {
-    const copies = this.moving ? group.sprites.length : 1;
+    const copies = this.runners(setup, step);
     const fills: ReturnType<typeof literalFill>[] = [];
     let id = scope.firstBlock;
 
@@ -398,56 +664,253 @@ export default class Sharing {
 
   // other sprites should not see a list that a loop is still filling
   private shouldHurry (code: Generator, first: string) {
-    const openLoops = code.openLoops.map(id => code.root.blocks[id]);
-
     return (
+      this.canHurry(code, first) &&
       this.reach(code, first, ({ mutation }) => !mutation.warp).some(({ opcode }) =>
         ['control_repeat', 'control_while'].includes(opcode)
-      ) &&
-      this.reach(code, first).every(block =>
-        quick.test(block.opcode) && !openLoops.includes(block)
-      ) &&
-      // stopping inside a custom block would only leave that block
-      !this.reach(code, first, () => false).some(
-        ({ fields }) => fields.STOP_OPTION?.[0] === 'this script'
       )
     );
   }
 
-  // when layers can change, whoever wakes up first does the setup
-  private claim ({ code, start, parts, sprite }: Target) {
-    if (!this.moving) {
-      return;
+  private canHurry (code: Generator, first: string) {
+    const openLoops = code.openLoops.map(id => code.root.blocks[id]);
+
+    return (
+      this.reach(code, first).every(block =>
+        quick.test(block.opcode) && !openLoops.includes(block)
+      ) &&
+      !this.stops(code, first).length
+    );
+  }
+
+  /**
+   * puts a sprite's modules together, with gates around setup that could overlap.
+   * @param target - sprite with its joined parts.
+   * @returns {void}
+   */
+  private assemble (target: Target) {
+    const { code, start, parts } = target;
+    const setups = Object.values(this.shared).filter(({ gate, group }) =>
+      gate && group.sprites.includes(target.sprite.name)
+    );
+    const claims = setups.filter(({ gate }) => gate === 'claim');
+    const stops: [Setup, string][] = [];
+
+    for (const setup of setups) {
+      // the first sprite to get here makes it for everyone
+      setup.state ??= this.marker(code, '$shared');
     }
 
-    const isStage = sprite === this.stage;
+    if (this.moving) {
+      this.openGroups(target, setups);
+    }
 
-    for (const group of this.groups) {
-      const setup = parts.filter(part => part.group === group);
+    for (const setup of claims) {
+      const own = parts.filter(part => part.setup === setup);
+      const last = own.map(({ step }) => !!step?.once).lastIndexOf(true);
 
-      if (!setup.length && !(isStage && group.marker)) {
-        continue;
+      for (const { scope } of setup.fragile ? own.slice(1, last + 1) : []) {
+        stops.push(
+          ...this.stops(code, scope.firstBlock).map((id): [Setup, string] => [setup, id])
+        );
       }
 
-      if (!group.marker) {
-        group.marker = this.marker(code, '$shared');
+      this.claim(target, setup, own);
+    }
+
+    for (const { gate, first, state } of setups) {
+      if (gate === 'wait' && first !== target) {
+        const [{ scope }] = parts.filter(({ setup }) => setup?.state === state);
+        this.wait(code, scope, code.equals(code.read(state), code.number(1)));
+        code.gates.push(scope.lastBlock);
+      }
+    }
+
+    for (const { scope } of parts) {
+      code.extend(start, scope);
+    }
+
+    if (!this.moving) {
+      const opening = this.opening(
+        target,
+        setups.filter(({ first }) => first === target),
+        target.early
+      );
+      const ids = [...chain(code.root, start)].slice(1);
+
+      if (opening.firstBlock) {
+        this.insert(code, ids.find(id => this.pauses(code, id, false)), opening);
       }
 
-      if (setup.length) {
-        // the marker is reset by the time a paused script gets back to it
-        const claimed = code.variable('$claimed');
-        code.write(claimed, code.read(group.marker), start);
+      for (const setup of setups) {
+        if (setup.gate === 'wait' && setup.first === target) {
+          const work = parts.filter(part => part.setup === setup && part.step?.once);
+          this.complete(target, setup, work.at(-1).scope, start);
+        }
+      }
+    }
 
-        for (const part of setup) {
-          const scope = new Scope();
-          const free = code.equals(code.read(claimed), code.number(0));
-          code.branch(scope, free, part.scope);
-          part.scope = scope;
+    for (const setup of claims.filter(({ fragile }) => fragile)) {
+      stops.push(
+        ...this.halts(code).map((id): [Setup, string] => [setup, id])
+      );
+    }
+
+    // let go of unfinished setup, so that another sprite can start it over
+    for (const [{ state }, id] of stops) {
+      const free = new Scope();
+      const scope = new Scope();
+      code.write(state, code.number(0), free);
+      code.branch(scope, this.claimed(target, state), free);
+      this.insert(code, id, scope);
+    }
+  }
+
+  // events that stop the other scripts of their sprite
+  private halts (code: Generator) {
+    const { blocks } = code.root;
+    const hats = Object.keys(blocks).filter(id =>
+      blocks[id].topLevel && blocks[id].opcode !== 'procedures_definition'
+    );
+    const main = hats.filter(id => blocks[id].opcode === 'event_whenflagclicked');
+    // setup that stops other scripts keeps going itself
+    const skip = this.find(code, main);
+
+    return this.find(code, hats).filter(id =>
+      blocks[id].fields.STOP_OPTION?.[0] === 'other scripts in sprite' &&
+      !skip.includes(id)
+    );
+  }
+
+  private wait (code: Generator, scope: Scope, condition: ScratchInput) {
+    code.append(scope, {
+      opcode: 'control_wait_until',
+      inputs: {
+        CONDITION: condition
+      }
+    });
+  }
+
+  private claimed ({ code, sprite }: Target, state: VariableBinding) {
+    return code.equals(code.read(state), code.number(this.worker(sprite)));
+  }
+
+  private worker (sprite: Sprite) {
+    return 2 + this.targets.findIndex(target => target.sprite === sprite);
+  }
+
+  // whoever gets here first does the setup, unless someone still has to finish it
+  private claim (target: Target, { state, slow }: Setup, own: Part[]) {
+    const { code } = target;
+    const work = own.filter(({ step }) => step?.once);
+    const below = (value: number) => code.reporter('operator_lt', {
+      OPERAND1: code.read(state),
+      OPERAND2: code.number(value)
+    });
+    // setup in one piece is done before anyone could look at it
+    const whole = !slow && work.length === 1;
+
+    for (const [i, part] of work.entries()) {
+      const body = new Scope();
+      const scope = new Scope();
+
+      if (i === 0) {
+        code.write(state, code.number(whole ? 1 : this.worker(target.sprite)), body);
+
+        if (slow) {
+          this.wait(code, scope, below(2));
         }
       }
 
-      code.write(group.marker, code.number(isStage ? 0 : 1), start);
+      code.extend(body, part.scope);
+      code.branch(scope, i ? this.claimed(target, state) : below(1), body);
+
+      if (i === work.length - 1 && !whole) {
+        this.complete(target, { state }, part.scope, body);
+      }
+
+      part.scope = scope;
+      code.gates.push(scope.lastBlock);
     }
+  }
+
+  // marks setup as done, right before any loop that never ends
+  private complete (
+    { code }: Target,
+    { state }: Pick<Setup, 'state'>,
+    scope: Scope,
+    outer: Scope
+  ) {
+    const { blocks } = code.root;
+    const done = new Scope();
+    const loop = [...chain(code.root, scope)].find(id => this.isEndless(code, id));
+    const next = loop ?? blocks[scope.lastBlock].next;
+    code.write(state, code.number(1), done);
+
+    if (next) {
+      this.insert(code, next, done);
+    } else {
+      code.extend(outer, done);
+    }
+  }
+
+  // what has to happen before any of the sprites can look at the variables
+  private opening ({ code }: Target, setups: Setup[], early: Part[]) {
+    const scope = new Scope();
+
+    for (const { state } of setups) {
+      code.write(state, code.number(0), scope);
+    }
+
+    for (const part of early) {
+      code.extend(scope, part.scope);
+    }
+
+    return scope;
+  }
+
+  // when layers can change, the sprites have to find out who woke up first
+  private openGroups (target: Target, setups: Setup[]) {
+    const { code, start, sprite, early } = target;
+
+    for (const group of this.groups) {
+      const opening = this.opening(
+        target,
+        setups.filter(setup => setup.group === group),
+        early.filter(({ setup }) => setup.group === group)
+      );
+
+      if (!group.sprites.includes(sprite.name) || !opening.firstBlock) {
+        continue;
+      }
+
+      // only a sprite that was there for the latest run can start another one
+      const seen = this.marker(code, '$seen', sprite);
+      const body = new Scope();
+      group.run ??= this.marker(code, '$run');
+      code.change(group.run, code.number(1), body);
+      code.extend(body, opening);
+      code.branch(start, code.equals(code.read(seen), code.read(group.run)), body);
+      code.write(seen, code.read(group.run), start);
+    }
+  }
+
+  // puts blocks right in front of another one
+  private insert (code: Generator, id: string, { firstBlock, lastBlock }: Scope) {
+    const { blocks } = code.root;
+    const block = blocks[id];
+    const parent = blocks[block.parent];
+
+    if (parent.next === id) {
+      parent.next = firstBlock;
+    } else {
+      const name = Object.keys(parent.inputs).find(name => parent.inputs[name][1] === id);
+      parent.inputs[name] = [2, firstBlock];
+    }
+
+    blocks[firstBlock].parent = block.parent;
+    blocks[lastBlock].next = id;
+    block.parent = lastBlock;
   }
 
   private redirect ({ blocks }: Sprite) {

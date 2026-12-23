@@ -1520,6 +1520,102 @@ test('the console is cleared before any sprite prints, whatever the layers are',
   );
 });
 
+test('no sprite gets to shared variables before their setup is done', async () => {
+  const intro = 'var shown = 0; wait(0.03); shown = 1; export { shown };';
+  const reader = name => `
+    import { n, l } from "./state.claw";
+    n += 100;
+    wait(0.15);
+    print("${name}" + n + "," + l.length);
+  `;
+  const late = 'import { shown } from "./intro.claw";';
+  const base = 'list base = []; while (base.length < 4) { base.push(1); } export { base };';
+  const states = {
+    constants: 'var n = 3; list l = [1, 2];',
+    calls: 'var n = 0; list l = [1]; function add(x) { n += x; l.push(x); } add(3);',
+    loops: 'var n = 3; list l = []; while (l.length < 2) { l.push(n); }',
+    warp: 'var n = 0; list l = [1, 2]; repeat (3000) { n += 0.001; } n = math.round(n);',
+    pauses: 'var n = 1; list l = []; wait(0.02); n++; sprite.x = n; wait(0.02); n++; l = [1, 2];',
+    nested: `
+      import { base } from "./base.claw";
+      import { half } from "./half.claw";
+      var n = base.length - 1;
+      list l = [];
+      repeat (half) { l.push(n); wait(0.01); }
+    `,
+    messages: `
+      var n = 2;
+      list l = [1, 2];
+      wait(0.01);
+      project.broadcastAndWait("setup");
+      n++;
+    `
+  };
+  const half = `
+    import { base } from "./base.claw";
+    var half = 0;
+    wait(0.01);
+    half = base.length / 2;
+    export { half };
+  `;
+  const orders = [['Cat', 'Dog', 'Stage'], ['Stage', 'Dog', 'Cat'], ['Dog', 'Stage', 'Cat']];
+
+  for (const [name, state] of Object.entries(states)) {
+    const modules = { intro, base, half, state: state + 'export { n, l };' };
+    const sources = {
+      Cat: late + reader('cat'),
+      Dog: reader('dog') + 'project.whenBroadcastReceived("setup", function() { sprite.y = 1; });',
+      Stage: 'import { half } from "./half.claw";' + reader('stage')
+    };
+
+    for (const [i, order] of orders.entries()) {
+      const moving = i === 2 ? 'sprite.goToFront();' : '';
+      const output = await executeAll(
+        Object.fromEntries(order.map(key => [
+          key,
+          sources[key] + (key === 'Dog' ? moving : '')
+        ])),
+        modules
+      );
+      assert.deepEqual(
+        output.sort(),
+        ['cat303,2', 'dog303,2', 'stage303,2'],
+        `${name} ${order}`
+      );
+    }
+  }
+});
+
+test('sprites never wait for shared setup that got stopped', async () => {
+  const use = name => `import { n } from "./state.claw"; print("${name}" + n);`;
+  const run = async (state, extra = {}, expected = []) => {
+    for (const moving of ['', 'sprite.goToFront();']) {
+      for (const order of [['Cat', 'Dog', 'Owl'], ['Owl', 'Dog', 'Cat']]) {
+        const sources = { Cat: use('cat'), Dog: use('dog'), Owl: '', ...extra };
+        const output = await executeAll(
+          Object.fromEntries(order.map(key => [key, sources[key] + moving])),
+          { state, quit: 'var quit = 1; if (sprite.size > 0) { thread.stop(); } export { quit };' }
+        );
+        // every sprite whose turn it still is can report the error
+        assert.deepEqual([...new Set(output)].sort(), expected, state);
+      }
+    }
+  };
+
+  await run('var n = 1; wait(0.01); if (n == 1) { thread.stop(); } n = 2; export { n };');
+  await run('var n = 1; wait(0.01); if (n == 1) { throw "oops"; } n = 2; export { n };', {}, ['oops']);
+  await run('var n = 0; function up() { n++; } up(); export { n };', {
+    Cat: 'import { quit } from "./quit.claw";' + use('cat')
+  }, ['dog1']);
+
+  // the next sprite starts over when the first one gets stopped by an event
+  await run('var n = 0; repeat (3) { n++; wait(0.03); } export { n };', {
+    Cat: use('cat') +
+      'project.whenBroadcastReceived("quit", function() { sprite.stopOtherScripts(); });',
+    Owl: 'wait(0.05); project.broadcast("quit");'
+  }, ['dog3']);
+});
+
 test('propertyOf finds shared variables next to others with the same name', async () => {
   const modules = {
     one: 'var score = 1; var size = 50; export { score, size };',

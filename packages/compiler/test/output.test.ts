@@ -366,7 +366,7 @@ test('shared modules only get set up by one sprite', async () => {
 
     // stage, cat and dog
     assert.deepEqual(await count(''), [2, 2, 11]);
-    assert.deepEqual(await count('sprite.goToFront();'), [14, 15, 15]);
+    assert.deepEqual(await count('sprite.goToFront();'), [18, 19, 19]);
   } finally {
     await rm(directory, {
       recursive: true,
@@ -403,6 +403,86 @@ test('only sprites that can swap places check who clears the console', async () 
     assert.deepEqual(await count({ Cat: print + front, Stage: print }), [2, 4]);
     assert.deepEqual(await count({ Cat: print, Dog: front }), [0, 3, 2]);
     assert.deepEqual(await count({ Cat: print + front, Dog: print }), [2, 7, 6]);
+  } finally {
+    await rm(directory, {
+      recursive: true,
+      force: true
+    });
+  }
+});
+
+test('waiting for shared modules only costs blocks at the start', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'claw-gates-'));
+  const setups = {
+    // constants just move in front of the loop
+    'var score = 3;': [0, 0],
+    // whoever gets here first makes the call
+    'var score = 0; function reset() { score = 3; } reset();': [4, 3],
+    // the first sprite says when it is done, and the other one waits for that
+    'var score = 0; while (score < 3) { score++; }': [2, 2]
+  };
+
+  try {
+    await writeFile(
+      join(directory, 'slow.claw'),
+      'var i = 0; while (i < 3) { i++; } export { i };'
+    );
+
+    for (const [setup, extra] of Object.entries(setups)) {
+      const late = !setup.includes('while');
+      const sprites: Record<string, { script: string }> = {};
+      await writeFile(join(directory, 'state.claw'), setup + 'export { score };');
+
+      for (const name of ['Cat', 'Dog']) {
+        const script = join(directory, `${name}.claw`);
+        sprites[name] = {
+          script
+        };
+        await writeFile(script, `
+          ${late && name === 'Dog' ? 'import { i } from "./slow.claw";' : ''}
+          import { score } from "./state.claw";
+          list big = [7, 8, 9];
+          project.whenBroadcastReceived("hit", function() { score += big[0]; });
+        `);
+      }
+
+      const compiler = new Compiler();
+      await compiler.compile(sprites);
+      compiler.targets.forEach(checkGraph);
+
+      const [, cat, dog] = compiler.targets;
+      const gates = [dog, cat].map(({ blocks }) =>
+        Object.values(blocks).filter(({ opcode, fields, inputs }) =>
+          String(fields.VARIABLE?.[0]).startsWith('$shared') ||
+          /^control_(if|wait_until)$/.test(opcode) ||
+          (/^operator_(lt|equals)$/.test(opcode) &&
+            JSON.stringify(inputs).includes('$shared'))
+        ).length
+      );
+      assert.deepEqual(gates, extra, setup);
+
+      // events go straight to work
+      for (const { blocks } of [cat, dog]) {
+        const hat = Object.values(blocks).find(
+          ({ opcode }) => opcode === 'event_whenbroadcastreceived'
+        );
+        const { mutation, next } = blocks[hat.next];
+        const { parent } = Object.values(blocks).find(({ opcode, mutation: other }) =>
+          opcode === 'procedures_prototype' && other.proccode === mutation.proccode
+        );
+        const change = blocks[blocks[parent].next];
+        assert.deepEqual(
+          [next, change.opcode, change.next],
+          [null, 'data_changevariableby', null]
+        );
+      }
+
+      // literal lists behind a gate still sit in project data
+      assert.deepEqual(
+        Object.values(cat.lists).map(([, items]) => items),
+        [['7', '8', '9']]
+      );
+    }
   } finally {
     await rm(directory, {
       recursive: true,

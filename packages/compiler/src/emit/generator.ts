@@ -46,6 +46,8 @@ export default class Generator extends Blocks {
   readonly strings = new Strings(this);
   // while and waitUntil loops, which can go on for as long as they like
   readonly openLoops: string[] = [];
+  // blocks that hold the script until shared modules are ready
+  readonly gates: string[] = [];
 
   constructor (
     project: Compiler,
@@ -925,6 +927,6 @@ export default class Generator extends Blocks {
   finish () {
     this.moves.run();
     this.procedures.saveLocals();
-    new Optimizer(this.root, name => this.broadcast(name)).run();
+    new Optimizer(this.root, name => this.broadcast(name)).run(this.gates);
   }
 }
