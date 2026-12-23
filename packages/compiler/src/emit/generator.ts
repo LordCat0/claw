@@ -3,6 +3,7 @@ import type Compiler from '../compiler.ts';
 import type TypeChecker from '../type-checker.ts';
 import {
   READ_ONLY_TEXT,
+  plainValueError,
   structType,
   type StructType
 } from '../check/values.ts';
@@ -333,11 +334,42 @@ export default class Generator extends Blocks {
    * turns a list into text when it shows up where a plain value goes.
    * @param list - list being used as a value.
    * @param scope - scope receiving the join helper call.
+   * @param node - expression the list came from.
    * @returns the joined text input.
+   * @throws {Error} when the list holds structs.
    */
-  listValue (list: ListBinding, scope: Scope) {
+  listValue (list: ListBinding, scope: Scope, node: Expression) {
+    if (list.struct) {
+      this.refuseStruct(node, list.struct.type, scope, true);
+    }
+
     // same as list.join(), just like javascript does it
     return (this.lists.call(list, 'join', [], scope, true) as ScratchInput[])[0];
+  }
+
+  /**
+   * fails on a struct used as a plain value, just like the type checker describes it.
+   * @param node - expression holding the struct or the list of structs.
+   * @param type - struct being used.
+   * @param scope - scope the expression is emitted in.
+   * @param [list=false] - whether it is a list of that struct.
+   * @returns {never}
+   * @throws {Error} always.
+   */
+  private refuseStruct (
+    node: Expression,
+    type: StructType,
+    scope: Scope,
+    list = false
+  ): never {
+    const misuse = this.types.facts(node).misuse ?? {
+      node,
+      message: plainValueError(type, list)
+    };
+
+    return this.debug.at(misuse.node, scope, () => {
+      throw new Error(misuse.message);
+    });
   }
 
   /**
@@ -351,8 +383,10 @@ export default class Generator extends Blocks {
   value (node: Expression, scope: Scope, asValue = true): ScratchInput {
     node = this.types.facts(node).enumMember ?? node;
 
-    if (asValue && this.types.facts(node).struct) {
-      throw new Error('Expected a scalar value.');
+    const { struct } = this.types.facts(node);
+
+    if (asValue && struct) {
+      this.refuseStruct(node, struct, scope);
     }
 
     switch (node.type) {
@@ -416,7 +450,7 @@ export default class Generator extends Blocks {
         }
 
         if (binding?.kind === 'list') {
-          return this.listValue(binding, scope);
+          return this.listValue(binding, scope, node);
         }
 
         if (node.type === NodeType.MemberExpression) {
@@ -503,7 +537,7 @@ export default class Generator extends Blocks {
       const item = this.lists.item(node, scope, true);
 
       if (item?.kind === 'object') {
-        throw new Error('Expected a scalar value.');
+        this.refuseStruct(node, item.struct.type, scope);
       }
 
       return item ? this.read(item) : this.strings.read(node, scope);

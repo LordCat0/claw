@@ -88,6 +88,8 @@ interface TypeProblem {
   message: string;
   // the name to underline in editors, when the token only starts its statement
   name?: Token;
+  // code that never gets built can still compile with this
+  builtOnly?: boolean;
 }
 
 const utilityArity: Record<string, number> = {
@@ -121,6 +123,13 @@ interface TypeFacts {
   missing?: boolean;
   // using this call's missing result was already reported
   noResult?: boolean;
+  // what is wrong with this expression, so whatever uses it can stay quiet
+  reported?: TypeProblem;
+  // a struct used as a plain value, for when it gets built
+  misuse?: {
+    node: Expression;
+    message: string;
+  };
 }
 
 export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
@@ -350,22 +359,28 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
    * @param message - error message to record.
    * @param [token] - token to mark instead of the node's starting token.
    * @param [name] - name for editors to underline instead of the token.
-   * @returns {void}
+   * @param [builtOnly] - whether only code that gets built has to fail.
+   * @returns the recorded problem, or undefined without a position.
    */
   report (
     module: CheckedModule,
     node: object,
     message: string,
     token = sourceOf(node).location,
-    name?: Token
+    name?: Token,
+    builtOnly?: boolean
   ) {
     if (token) {
-      this.problems.push({
+      const problem: TypeProblem = {
         file: module.source.file,
         token,
         message,
-        name
-      });
+        name,
+        builtOnly
+      };
+      this.problems.push(problem);
+
+      return problem;
     }
   }
 
@@ -405,6 +420,27 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
     context = ''
   ) {
     if (!this.rules.isAssignable(actual, expected)) {
+      const struct = structType(actual);
+      const { reported } = this.facts(node);
+
+      // the type is only wrong because of an earlier mistake, so one error is enough
+      if (reported) {
+        reported.builtOnly = false;
+
+        return;
+      }
+
+      if (struct && (expected === 'any' || expected === 'unknown')) {
+        this.report(
+          module,
+          node,
+          `${context}Struct '${struct.name}' needs the type '${struct.name}', ` +
+            `not '${expected}'. Use that type or its fields instead.`
+        );
+
+        return;
+      }
+
       this.report(
         module,
         node,

@@ -231,3 +231,119 @@ for (const [source, message] of [
     await assert.rejects(build(header + source), message);
   });
 }
+
+const plain = "Struct 'P' cannot be used as a plain value. Use its fields instead.";
+const compared = "Struct 'P' cannot be compared. Compare its fields instead.";
+const untyped =
+  "Struct 'P' needs the type 'P', not 'any'. Use that type or its fields instead.";
+const plainList =
+  "A list of 'P' cannot be used as a plain value. Use the fields of its items instead.";
+const comparedList =
+  "A list of 'P' cannot be compared. Compare the fields of its items instead.";
+
+const values = `struct P { x: number, y: number }
+var p: P = { x: 1, y: 2 }; var q: P = { x: 1, y: 2 };
+list ps: P[] = [p, q]; list nums = [1, 2]; var n = 1; var s = "abc";
+function untyped(a) { return 1; }
+`;
+
+// every error starts with its column, since these are all on the fifth line
+for (const [source, ...errors] of [
+  ['print(p);', `7: ${plain}`],
+  ['print(p == q);', `7: ${compared}`],
+  ['print(1 != p);', `12: ${compared}`],
+  ['print(n < p);', `11: ${compared}`],
+  ['print(p + 1);', `7: ${plain}`],
+  ['print(1 + p + q);', `11: ${plain}`],
+  ['print(n > 0 && p);', `16: ${plain}`],
+  ['print(p || q);', `7: ${plain}`],
+  ['print(!p);', `8: ${plain}`],
+  ['print(-p);', `8: ${plain}`],
+  ['print(p++);', `7: ${plain}`],
+  ['n -= p;', `6: ${plain}`],
+  ['n += p;', `6: ${plain}`],
+  ['p += 1;', `1: ${plain}`],
+  ['n = p + 1;', `5: ${plain}`],
+  ['if (p) { print(1); }', `5: ${plain}`],
+  ['while (p == q) { print(1); }', `8: ${compared}`],
+  ['for (var i = 0; i < p; i++) { print(1); }', `21: ${compared}`],
+  ['repeat (p) { print(1); }', `9: ${plain}`],
+  ['switch (p) { case q: print(1); }', `9: ${compared}`],
+  ['switch (n) { case p: print(1); }', `19: ${compared}`],
+  ['throw p;', `7: ${plain}`],
+  ['print(p ? 1 : 2);', `7: ${plain}`],
+  ['print((n > 0 ? p : q) == p);', `8: ${compared}`],
+  ['print((true ? p : q) == p);', `8: ${compared}`],
+  ['print(n > 0 ? p : 1);', "19: Type '1' is not assignable to type 'P'."],
+  ['print(nums[p]);', `12: ${plain}`],
+  ['print(s[p]);', `9: ${plain}`],
+  ['ps[p] = q;', `4: ${plain}`],
+  ['print(s.contains(p));', `18: ${plain}`],
+  ['sprite.goToXY(1, p);', `18: ${plain}`],
+  ['print(nums.indexOf(p));', `20: ${plain}`],
+  ['nums.insert(p, 1);', `13: ${plain}`],
+  ['ps.fill(p, q);', `12: ${plain}`],
+  ['print(nums.concat([1], p));', `24: ${plain}`],
+  ['print(ps.map(x -> x == p));', `19: ${compared}`],
+  ['untyped(p);', `9: Argument 'a'. ${untyped}`],
+  ['list any = []; any.push(p);', `25: ${untyped}`],
+  ['function f() -> any { return p; }', `30: Return value. ${untyped}`],
+  ['function f(a) { return a[0] == 1; } print(f(ps));', `24: ${plain}`],
+  ['print([p] == 1);', `7: ${comparedList}`],
+  ['print([p]);', `7: ${plainList}`],
+  ['print(ps);', `7: ${plainList}`],
+  ['print(`${ps}`);', `10: ${plainList}`],
+  ['function f(a) { print(a); } f(ps);', `23: ${plainList}`]
+]) {
+  test(`explains structs used as plain values: ${source}`, async () => {
+    for (const debug of [false, true]) {
+      await assert.rejects(build(values + source, debug), (error: Error) => {
+        const lines = error.message.split('\n').map(line => {
+          const [, row, rest] = /main\.claw:(\d+):(.*)$/.exec(line);
+          assert.equal(row, '5');
+
+          return rest;
+        });
+        assert.deepEqual(lines, errors);
+
+        return true;
+      });
+    }
+  });
+}
+
+test('structs used as plain values are fine in code that never gets built', async () => {
+  for (const source of [
+    'function f(a: P) { return a == a; }',
+    'function f(a: P) { if (a) { n -= a; } }',
+    'function f() { print(ps); }',
+    'function f() { thread.stop(); print(p == q); } f();',
+    'if (false) { print(p == q); }',
+    'print(true ? 1 : p + 1);'
+  ]) {
+    await build(values + source);
+  }
+
+  // these never compiled, no matter where they are
+  await assert.rejects(build(values + 'function f() { n += p + 1; }'));
+  await assert.rejects(build(values + 'function f() { print(p); }'));
+});
+
+test('whole structs still work where a struct fits', async () => {
+  for (const debug of [false, true]) {
+    await build(`${values}
+      function pass(a: P) -> P { return a; }
+      function lists(a) { return a.length; }
+      function first(a: P[]) { return a[0]; }
+      const var copy: P = pass(p);
+      p = n > 0 ? copy : first(ps);
+      ps.push(p, q);
+      ps[0] = ps.at(1);
+      ps.fill(q);
+      ps = ps.concat(p).filter(x -> x.x == p.x);
+      print(lists(ps));
+      print(nums == "1,2");
+      p;
+    `, debug);
+  }
+});

@@ -247,6 +247,42 @@ test('lets fields of struct list items be changed in place', async () => {
   ]);
 });
 
+test('explains structs used as plain values', async () => {
+  const source = `
+    struct P { x: number, y: number }
+    var p: P = { x: 1, y: 2 };
+    var q: P = { x: 1, y: 2 };
+    list ps: P[] = [p, q];
+    print(p);
+    print(p.x == q);
+    print(ps);
+    print(p.x == q.x);
+    print(ps.length);
+    function unused(a: P) { return -a; }
+    function count(items) { return items.length; }
+    print(count(ps));
+  `;
+  const analysis = await Analysis.create(source, false, testFile.replace('.test.claw', '.claw'));
+  assert.deepEqual(analysis.syntax.errors, []);
+  assert.deepEqual(analysis.errors, [
+    ['print(p)', 6, 1, "Struct 'P' cannot be used as a plain value. Use its fields instead."],
+    ['== q)', 3, 1, "Struct 'P' cannot be compared. Compare its fields instead."],
+    [
+      'print(ps)', 6, 2,
+      "A list of 'P' cannot be used as a plain value. Use the fields of its items instead."
+    ],
+    ['-a', 1, 1, "Struct 'P' cannot be used as a plain value. Use its fields instead."]
+  ].map(([text, offset, length, message]) => {
+    const start = source.indexOf(String(text)) + Number(offset);
+
+    return {
+      message,
+      start,
+      end: start + Number(length)
+    };
+  }));
+});
+
 test('lets for...of loops change struct list items unless they are const', async () => {
   const analysis = await Analysis.create(`
     struct V { x: number, y: number }

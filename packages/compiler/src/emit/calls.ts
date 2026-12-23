@@ -35,7 +35,7 @@ export default class Calls {
       return result;
     }
 
-    return [this.code.listValue(result, scope)];
+    return [this.code.listValue(result, scope, node)];
   }
 
   /**

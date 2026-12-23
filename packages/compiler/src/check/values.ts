@@ -103,7 +103,8 @@ export const textMembers: Record<string, ValueType> = {
         type: 'any'
       }
     ],
-    result: () => 'boolean'
+    result: () => 'boolean',
+    native: true
   }
 };
 
@@ -127,6 +128,22 @@ export function structType (type: ValueType) {
   }
 }
 
+/**
+ * explains why a struct, or a list of them, can't go where a plain value does.
+ * @param struct - struct being used.
+ * @param [list=false] - whether it is a list of that struct.
+ * @param [comparing=false] - whether it was compared to something.
+ * @returns the error message.
+ */
+export function plainValueError (struct: StructType, list = false, comparing = false) {
+  const owner = list ? `A list of '${struct.name}'` : `Struct '${struct.name}'`;
+  const fields = list ? 'the fields of its items' : 'its fields';
+
+  return comparing
+    ? `${owner} cannot be compared. Compare ${fields} instead.`
+    : `${owner} cannot be used as a plain value. Use ${fields} instead.`;
+}
+
 export interface FunctionType {
   kind: 'function';
   params: {
@@ -137,6 +154,8 @@ export interface FunctionType {
   // whatever calls it is sure to use the result
   needsResult?: boolean;
   throws?: ThrowCheck;
+  // turns into blocks, so it only takes plain values
+  native?: boolean;
 }
 
 export type ThrowCheck = (seen?: ThrowCheck[]) => boolean;
@@ -190,7 +209,8 @@ export class TypeSystem {
                 }),
                 result: () =>
                   binding.resultType ||
-                  (binding.blockType === 'reporter' ? 'any' : 'void')
+                  (binding.blockType === 'reporter' ? 'any' : 'void'),
+                native: true
               }
             ];
           case 'list':

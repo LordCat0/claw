@@ -145,7 +145,7 @@ export class Modules {
       checkName();
     }
 
-    if (this.types.problems.length) {
+    if (this.types.problems.some(problem => !problem.builtOnly)) {
       throw new Error(
         this.types.problems
           .map(

@@ -24,6 +24,7 @@ import {
   isEnum,
   isNumber,
   isText,
+  plainValueError,
   structType,
   textMembers,
   type FunctionType,
@@ -45,6 +46,14 @@ export type { TypeModule } from './check/environment.ts';
 
 // these need to compare or join whole items, which structs can't do
 const structListBlocked = ['sort', 'join', 'indexOf', 'lastIndexOf', 'includes'];
+
+// where the items start in the arguments of methods that add some
+const itemStart: Record<string, number> = {
+  push: 0,
+  unshift: 0,
+  insert: 1,
+  splice: 2
+};
 
 // different branches can leave the same statement in different ways.
 const Completion = {
@@ -311,6 +320,112 @@ class TypeChecker extends TypeEnvironment {
   }
 
   /**
+   * reports a struct, or a list of them, that is used as a plain value.
+   * functions that never get called may still do this, so building decides if it matters.
+   * @param node - expression being used.
+   * @param type - checked type of the expression.
+   * @param module - module used for the error.
+   * @param [comparing=false] - whether it is compared to something.
+   * @param [builtOnly=true] - whether only code that gets built has to fail.
+   * @returns whether the expression has an error now, or had one already.
+   */
+  private refuseStruct (
+    node: Expression,
+    type: ValueType,
+    module: CheckedModule,
+    comparing = false,
+    builtOnly = true
+  ) {
+    const facts = this.facts(node);
+
+    if (facts.reported) {
+      return true;
+    }
+
+    const struct = structType(type);
+    const item = structType(this.rules.element(type));
+
+    if (!struct && !item) {
+      return false;
+    }
+
+    const message = plainValueError(struct || item, !struct, comparing);
+    facts.reported = this.report(
+      module,
+      node,
+      message,
+      undefined,
+      undefined,
+      builtOnly
+    );
+
+    // folding can leave only a part of the expression, so every part knows about it
+    const mark = (part: Expression) => {
+      this.facts(part).misuse = {
+        node,
+        message
+      };
+
+      if (part.type === NodeType.ConditionalExpression) {
+        mark(part.consequent);
+        mark(part.alternate);
+      } else if (part.type === NodeType.ArrayExpression) {
+        part.elements.forEach(mark);
+      }
+    };
+    mark(node);
+
+    return true;
+  }
+
+  /**
+   * reports the first struct an operator is used on, once for a whole chain of them.
+   * @param node - binary expression or compound assignment.
+   * @param operands - both sides with their checked types.
+   * @param module - module used for the error.
+   * @param [builtOnly=true] - whether only code that gets built has to fail.
+   * @returns whether either side has an error.
+   */
+  private refuseOperands (
+    node: BinaryExpression | Extract<Statement, { type: 'Assignment' }>,
+    operands: [Expression, ValueType][],
+    module: CheckedModule,
+    builtOnly = true
+  ) {
+    const comparing = ['==', '!=', '<', '>', '<=', '>='].includes(node.operator);
+    const [bad] =
+      operands.find(([side]) => this.facts(side).reported) ??
+      operands.find(([side, type]) =>
+        this.refuseStruct(side, type, module, comparing, builtOnly)
+      ) ??
+      [];
+
+    if (!bad) {
+      return false;
+    }
+
+    const { reported } = this.facts(bad);
+    reported.builtOnly &&= builtOnly;
+    this.facts(node).reported = reported;
+
+    return true;
+  }
+
+  /**
+   * checks an expression that gets used as a plain value, like a condition.
+   * @param node - expression to check.
+   * @param scope - scope containing referenced bindings.
+   * @param module - module used for errors and editor hints.
+   * @returns the expression's type.
+   */
+  private checkPlain (node: Expression, scope: TypeScope, module: CheckedModule) {
+    const type = this.checkExpression(node, scope, module);
+    this.refuseStruct(node, type, module);
+
+    return type;
+  }
+
+  /**
    * checks a statement and returns the ways it can finish.
    * @param node - statement to check.
    * @param scope - scope containing its type bindings.
@@ -535,6 +650,18 @@ class TypeChecker extends TypeEnvironment {
           break;
         }
 
+        if (
+          node.operator &&
+          this.refuseOperands(
+            node,
+            [[node.target, type], [node.value, value]],
+            module,
+            this.rules.isAssignable(assigned, type)
+          )
+        ) {
+          break;
+        }
+
         this.requireAssignable(assigned, type, node.value, module);
         break;
       }
@@ -591,12 +718,12 @@ class TypeChecker extends TypeEnvironment {
       }
 
       case NodeType.ThrowStatement:
-        this.checkExpression(node.value, scope, module);
+        this.checkPlain(node.value, scope, module);
 
         return Completion.Throw;
 
       case NodeType.IfStatement: {
-        this.checkExpression(node.test, scope, module);
+        this.checkPlain(node.test, scope, module);
 
         const truth = this.literalTruth(node.test);
         const consequent = this.checkStatement(
@@ -622,12 +749,16 @@ class TypeChecker extends TypeEnvironment {
       }
 
       case NodeType.SwitchStatement: {
-        this.checkExpression(node.discriminant, scope, module);
-
+        const subject = this.checkExpression(node.discriminant, scope, module);
+        const refused = this.refuseStruct(node.discriminant, subject, module, true);
         const local = this.child(scope);
         const clauses = node.cases.map(({ test, body }) => {
           if (test) {
-            this.checkExpression(test, local, module);
+            const type = this.checkExpression(test, local, module);
+
+            if (!refused) {
+              this.refuseStruct(test, type, module, true);
+            }
           }
 
           return this.checkStatements(body, local, module, reachable);
@@ -661,7 +792,7 @@ class TypeChecker extends TypeEnvironment {
         }
 
         const test = node.type === NodeType.RepeatStatement ? node.count : node.test;
-        this.checkExpression(test, local, module);
+        this.checkPlain(test, local, module);
 
         const truth =
           node.type === NodeType.RepeatStatement
@@ -828,15 +959,12 @@ class TypeChecker extends TypeEnvironment {
       );
     }
 
-    const firstItem = {
-      push: 0,
-      unshift: 0,
-      insert: 1,
-      splice: 2
-    };
+    if (!structType(element) || !structListBlocked.includes(property)) {
+      this.plainArguments(element, node, property, args, module);
+    }
 
-    if (Object.hasOwn(firstItem, property)) {
-      const start = firstItem[property as keyof typeof firstItem];
+    if (Object.hasOwn(itemStart, property)) {
+      const start = itemStart[property];
 
       for (let index = start; index < args.length; index++) {
         if (args[index] !== 'any' && this.rules.element(args[index])) {
@@ -945,6 +1073,68 @@ class TypeChecker extends TypeEnvironment {
 
         return 'any';
     }
+  }
+
+  /**
+   * reports structs given to a list method as an index, a count or an item of a plain list.
+   * @param element - type of the items in the list.
+   * @param node - call holding the arguments.
+   * @param property - list method name.
+   * @param args - checked argument types.
+   * @param module - module used for errors.
+   * @returns {void}
+   */
+  private plainArguments (
+    element: ValueType,
+    node: CallExpression,
+    property: string,
+    args: ValueType[],
+    module: CheckedModule
+  ) {
+    const [minimum, maximum] = Object.hasOwn(listMethods, property)
+      ? listMethods[property]
+      : [Infinity, 0];
+
+    // the wrong number of arguments has its own error
+    if (args.length < minimum || args.length > maximum) {
+      return;
+    }
+
+    args.forEach((type, index) => {
+      const argument = node.arguments[index];
+
+      switch (property) {
+        case 'map':
+        case 'filter':
+        case 'forEach':
+          break;
+
+        case 'concat': {
+          const items =
+            argument.type === NodeType.ArrayExpression ? argument.elements : [argument];
+
+          // whole lists of structs are fine here, only single items get used as values
+          if (!structType(element)) {
+            items.some(item => {
+              const struct = structType(this.facts(item).expressionType);
+
+              return struct && this.refuseStruct(item, struct, module);
+            });
+          }
+
+          break;
+        }
+
+        default: {
+          const start = itemStart[property];
+
+          // items get compared to the type of the list instead
+          if (property === 'fill' ? index > 0 : !(index >= start)) {
+            this.refuseStruct(argument, type, module);
+          }
+        }
+      }
+    });
   }
 
   /**
@@ -1319,7 +1509,7 @@ class TypeChecker extends TypeEnvironment {
       }
 
       case NodeType.UnaryExpression: {
-        const value = this.checkExpression(node.value, scope, module);
+        const value = this.checkPlain(node.value, scope, module);
 
         if (node.operator === '!') {
           return 'boolean';
@@ -1345,11 +1535,13 @@ class TypeChecker extends TypeEnvironment {
 
           if (structType(value)) {
             this.report(module, expression, 'A struct cannot be put in a template string.');
+          } else {
+            this.refuseStruct(expression, value, module);
           }
         }
 
         return 'string';
-      case NodeType.BinaryExpression:
+      case NodeType.BinaryExpression: {
         // longer chains only need one error
         if (isChained(node) && ![node.left, node.right].some(isChained)) {
           this.report(
@@ -1359,20 +1551,22 @@ class TypeChecker extends TypeEnvironment {
           );
         }
 
-        return this.operation(
-          node,
-          this.checkExpression(node.left, scope, module),
-          this.checkExpression(
-            node.right,
-            scope,
-            module,
-            undefined,
-            // `ready && start();` only decides whether to call it
-            use === 'none' && ['&&', '||'].includes(node.operator) ? 'none' : 'value'
-          )
+        const left = this.checkExpression(node.left, scope, module);
+        const right = this.checkExpression(
+          node.right,
+          scope,
+          module,
+          undefined,
+          // `ready && start();` only decides whether to call it
+          use === 'none' && ['&&', '||'].includes(node.operator) ? 'none' : 'value'
         );
+        this.refuseOperands(node, [[node.left, left], [node.right, right]], module);
+
+        return this.operation(node, left, right);
+      }
+
       case NodeType.ConditionalExpression: {
-        this.checkExpression(node.test, scope, module);
+        this.checkPlain(node.test, scope, module);
 
         const truth = this.literalTruth(node.test);
         const consequent = this.checkExpression(
@@ -1409,6 +1603,13 @@ class TypeChecker extends TypeEnvironment {
           if (type) {
             this.requireAssignable(consequent, type, node.consequent, module);
             this.requireAssignable(alternate, type, node.alternate, module);
+
+            if (
+              !this.rules.isAssignable(consequent, type) ||
+              !this.rules.isAssignable(alternate, type)
+            ) {
+              this.facts(node).reported = this.problems.at(-1);
+            }
 
             return type;
           }
@@ -1497,8 +1698,7 @@ class TypeChecker extends TypeEnvironment {
 
       case NodeType.IndexExpression: {
         const object = this.checkExpression(node.object, scope, module);
-        this.checkExpression(node.index, scope, module);
-
+        const index = this.checkExpression(node.index, scope, module);
         const text = isText(object);
         const element = text ? 'string' : this.rules.element(object);
         this.facts(node).text = text;
@@ -1509,6 +1709,8 @@ class TypeChecker extends TypeEnvironment {
             node,
             `Type '${this.rules.describe(object)}' cannot be indexed.`
           );
+        } else {
+          this.refuseStruct(node.index, index, module);
         }
 
         return element || 'any';
@@ -1525,11 +1727,15 @@ class TypeChecker extends TypeEnvironment {
           this.report(module, node.argument, 'Enum members cannot be reassigned.');
         } else if (this.facts(node.argument).text) {
           this.report(module, node.argument, READ_ONLY_TEXT);
-        } else if (!this.refuseWrite(node, node.argument, scope, module)) {
+        } else if (
+          !this.refuseWrite(node, node.argument, scope, module) &&
+          !(structType(type) && this.refuseStruct(node.argument, type, module, false, false))
+        ) {
           this.requireAssignable('number', type, node.argument, module);
         }
 
-        return type;
+        // structs always got an error by now, so don't let them cause another
+        return structType(type) ? 'number' : type;
       }
 
       case NodeType.CallExpression:
@@ -1823,11 +2029,21 @@ class TypeChecker extends TypeEnvironment {
         }
 
         member.params.forEach((param, index) => {
-          if (index < args.length) {
+          if (index >= args.length) {
+            return;
+          }
+
+          const argument = node.arguments[index];
+
+          // blocks have no use for a whole struct, but functions can ask for one
+          if (member.native && param.type === 'any') {
+            const list = !structType(args[index]);
+            this.refuseStruct(argument, args[index], module, false, list);
+          } else {
             this.requireAssignable(
               args[index],
               param.type,
-              node.arguments[index],
+              argument,
               module,
               `Argument '${param.name}'. `
             );
