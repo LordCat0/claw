@@ -295,7 +295,7 @@ export default class Generator extends Blocks {
 
     // a spare for the wrong kind of item is no use, so swap it out
     if (!pool.lists[index] || pool.lists[index].struct?.type !== type) {
-      pool.lists[index] = this.lists.create('$list', false, type);
+      pool.lists[index] = this.lists.create('$list', false, type, scope);
     }
 
     return pool.lists[index];
@@ -740,7 +740,7 @@ export default class Generator extends Blocks {
       const binding: ListBinding = {
         ...(procedure?.local === node
           ? procedure.list
-          : this.lists.create(name, constant, facts.itemStruct)),
+          : this.lists.create(name, constant, facts.itemStruct, scope)),
         constant,
         frozen: constant
       };

@@ -12,6 +12,7 @@ export class Script {
   status?: VariableBinding;
   error?: VariableBinding;
   trace?: VariableBinding;
+  saved?: ListBinding;
 }
 
 export interface SourceFrame {

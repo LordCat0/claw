@@ -111,6 +111,73 @@ test('recursion keeps locals and earlier operands', async () => {
   assert.deepEqual(output, ['30', '34']);
 });
 
+test('recursion keeps local lists that are read later', async () => {
+  const source = `
+    struct P { x: number, y: number }
+    list data: number[] = [5, 3, 9, 1, 7, 2, 8, 4];
+    list path: number[] = [];
+
+    function* quick(lo: number, hi: number) {
+      if (lo >= hi) { return; }
+      const var pivot = data[lo];
+      const list rest: number[] = data.slice(lo + 1, hi + 1);
+      list small: number[] = rest.filter((v) -> v < pivot);
+      list big: number[] = rest.filter((v) -> v >= pivot);
+      for (const var v, i of small.concat(pivot, big)) { data[lo + i] = v; }
+      quick(lo, lo + small.length - 1);
+      quick(hi - big.length + 1, hi);
+    }
+    quick(0, data.length - 1);
+    print(data.join());
+
+    function perms(n: number) {
+      if (path.length == n) { print(path.join("")); return; }
+      list left: number[] = [];
+      for (var i = 1; i <= n; i++) { if (!path.includes(i)) { left.push(i); } }
+      left.forEach(function(v) { path.push(v); perms(n); path.pop(); });
+    }
+    perms(3);
+
+    function* even(n: number) {
+      list ps: P[] = [{ x: n, y: n * 2 }];
+      if (n > 0) { odd(n - 1); }
+      ps.push({ x: 0, y: 1 });
+      for (const var p of ps) { print(p.x + p.y); }
+    }
+    function* odd(n: number) { list o: number[] = [n]; even(n - 1); print(o.join()); }
+    even(2);
+
+    function* fill(n: number) -> number[] {
+      list out: number[] = [n];
+      if (n > 0) { use(n - 1); }
+      out.push(n * 10);
+      return out;
+    }
+    function* use(n: number) { list mine: number[] = fill(n); print(mine.join()); }
+    use(2);
+
+    function fails(n: number) {
+      list xs: number[] = [n];
+      try {
+        if (n == 0) { throw "deep"; }
+        fails(n - 1);
+      } catch (error) { print(xs.join() + error); }
+      if (n == 1) { throw "again"; }
+    }
+    fails(2);
+  `;
+  const expected = [
+    '1,2,3,4,5,7,8,9',
+    '123', '132', '213', '231', '312', '321',
+    '0', '1', '1', '6', '1',
+    '0,0', '1,10', '2,20',
+    '0deep', '2again'
+  ];
+
+  assert.deepEqual(await execute(source), expected);
+  assert.deepEqual(await execute(source, true), expected);
+});
+
 test('mutual recursion keeps locals in any call order', async () => {
   const output = await execute(`
     function visit(n) { if (n > 0) { step(n); twice(n); } }

@@ -153,16 +153,23 @@ class ListOperations {
    * @param name - base name for the scratch lists.
    * @param [constant=false] - whether the list binding is read-only.
    * @param [type] - struct held by each item, if any.
+   * @param [scope] - scope whose procedure owns the list.
    * @returns the new list binding.
    * @throws {Error} when the struct has no fields to store.
    */
-  create (name: string, constant = false, type?: StructType): ListBinding {
+  create (
+    name: string,
+    constant = false,
+    type?: StructType,
+    scope?: Scope
+  ): ListBinding {
     if (type) {
       if (!type.fields.length) {
         throw new Error(`A list of '${type.name}' needs a struct with fields.`);
       }
 
       const fields = type.fields.map(field => this.create(`${name}.${field}`));
+      scope?.procedure?.lists.push(fields);
 
       return {
         kind: 'list',
@@ -179,11 +186,14 @@ class ListOperations {
     const field: ListBinding['field'] = [`${name}@${id}`, id];
     this.code.root.lists[id] = [field[0], []];
 
-    return {
+    const list: ListBinding = {
       kind: 'list',
       field,
       constant
     };
+    scope?.procedure?.lists.push([list]);
+
+    return list;
   }
 
   // a list of structs keeps one scratch list per field, everything else has just one
@@ -290,7 +300,7 @@ class ListOperations {
       return list;
     }
 
-    const copy = this.create('$list');
+    const copy = this.create('$list', false, undefined, scope);
     this.assign(copy, expression, scope, true);
 
     return copy;
@@ -605,7 +615,13 @@ class ListOperations {
     const compiler = this.code;
     const result =
       asValue && createsList.includes(name)
-        ? target || this.create('$list', false, this.made(list, name, expressions[0]))
+        ? target ||
+          this.create(
+            '$list',
+            false,
+            this.made(list, name, expressions[0]),
+            scope
+          )
         : null;
 
     if (name === 'map' || name === 'filter' || name === 'forEach') {
@@ -1116,6 +1132,34 @@ class ListOperations {
     const failure = scope.createChild();
     this.builtin('fail', [[1, [10, message]]], failure, false);
     compiler.branch(scope, condition, failure);
+  }
+
+  /**
+   * moves items from the end of some lists onto the end of others, flipping their order.
+   * @param pairs - lists to take an item from and give it to, in order, every turn.
+   * @param count - number of turns.
+   * @param scope - scope receiving the loop.
+   * @returns {void}
+   */
+  move (pairs: [ListBinding, ListBinding][], count: ScratchInput, scope: Scope) {
+    const body = scope.createChild();
+
+    for (const [from, to] of pairs) {
+      this.emit(to, 'add', [], body, this.row(from, last));
+      this.emit(from, 'delete', [last], body);
+    }
+
+    const id = this.code.append(scope, {
+      opcode: 'control_repeat',
+      inputs: {
+        TIMES: count
+      }
+    });
+    this.code.attachSubstack(id, 'SUBSTACK', body);
+  }
+
+  clear (list: ListBinding, scope: Scope) {
+    return this.emit(list, 'clear', [], scope);
   }
 
   /**

@@ -20,6 +20,7 @@ import {
   type VarDeclaration,
   type VariableBinding
 } from '../types.ts';
+import Liveness from './liveness.ts';
 import Scope, { Script } from './scope.ts';
 import type Generator from './generator.ts';
 
@@ -37,9 +38,12 @@ const unbuilt: ListBinding = {
 export interface Procedure {
   node: FunctionDeclaration | FunctionExpression;
   call: (inputs: ScratchInput[]) => BlockOptions;
-  wrapper?: Procedure['call'];
+  wrappers: Record<string, Procedure['call']>;
+  script: Script;
   parameters: string[];
   locals: VariableBinding[];
+  // lists made in here, each split into its struct fields
+  lists: ListBinding[][];
   results: VariableBinding[];
   effects: number;
   reporter: boolean;
@@ -62,6 +66,10 @@ export default class Procedures {
   private calls: {
     id: string;
     caller: Procedure;
+    callee: Procedure;
+  }[] = [];
+  private entries: {
+    id: string;
     callee: Procedure;
   }[] = [];
 
@@ -613,6 +621,9 @@ export default class Procedures {
         length: reporter ? 0 : width
       }, () => code.variable('$result')),
       locals: [],
+      lists: [],
+      wrappers: Object.create(null),
+      script,
       effects: 0,
       reporter,
       callees: [],
@@ -890,6 +901,11 @@ export default class Procedures {
         caller: scope.procedure,
         callee: procedure
       });
+    } else {
+      this.entries.push({
+        id,
+        callee: procedure
+      });
     }
 
     if (procedure.effects) {
@@ -951,41 +967,164 @@ export default class Procedures {
 
   /**
    * saves locals in scratch arguments and restores them after recursive calls.
+   * lists that are read later get stacked up around the call.
    * @returns {void}
    */
   saveLocals () {
     const code = this.code;
+    const liveness = new Liveness(code.root.blocks);
+    const stacking: Procedure[] = [];
+    const saves = this.calls
+      .filter(({ caller, callee }) =>
+        (callee.locals.length || callee.lists.length) &&
+        this.reachable(callee).includes(caller)
+      )
+      .map(call => ({
+        ...call,
+        lists: call.callee.lists
+          .map(columns => columns.filter(({ field }) =>
+            liveness.needed(call.id, field[1])
+          ))
+          .filter(columns => columns.length)
+      }));
 
-    for (const { id, caller, callee } of this.calls) {
-      if (!callee.locals.length || !this.reachable(callee).includes(caller)) {
+    for (const { id, caller, callee, lists } of saves) {
+      if (!callee.locals.length && !lists.length) {
         continue;
       }
 
-      if (!callee.wrapper) {
-        const scope = new Scope();
-        const saved = callee.locals.map(variable => variable.storage[0]);
-        const parameters = [...callee.parameters, ...saved];
-        callee.wrapper = this.define(scope, '$recur', parameters, false);
-
-        const args = callee.parameters.map(name => code.argument(name));
-        code.append(scope, callee.call(args));
-        callee.locals.forEach(({ storage }, i) => {
-          code.write(
-            {
-              kind: 'variable',
-              storage
-            },
-            code.argument(saved[i]),
-            scope
-          );
-        });
+      if (lists.length) {
+        stacking.push(callee);
       }
+
+      const warp = lists.length > 0 && (caller.warp || callee.warp);
+      const key = [warp, ...lists.flat().map(({ field }) => field[1])].join();
+      callee.wrappers[key] ??= this.wrap(callee, lists, warp);
 
       const block = code.root.blocks[id];
       const args = Object.values(block.inputs);
       const locals = callee.locals.map(variable => code.read(variable));
-      Object.assign(block, callee.wrapper([...args, ...locals]));
+      const lengths = lists.map(([column]) => code.lists.length(column));
+      Object.assign(
+        block,
+        callee.wrappers[key]([...args, ...locals, ...lengths])
+      );
     }
+
+    for (const { id, callee } of this.entries) {
+      if (this.reachable(callee).some(procedure => stacking.includes(procedure))) {
+        this.clearSaved(id, callee.script);
+      }
+    }
+  }
+
+  /**
+   * builds the custom block that runs a function and puts its locals back afterwards.
+   * @param callee - function being called again.
+   * @param lists - lists to put back, with one column per saved struct field.
+   * @param warp - whether all of it runs without screen refresh.
+   * @returns a function that builds calls from arguments, locals and list lengths.
+   */
+  private wrap (callee: Procedure, lists: ListBinding[][], warp: boolean) {
+    const code = this.code;
+    const scope = new Scope();
+    const saved = callee.locals.map(variable => variable.storage[0]);
+    const lengths = lists.map(([{ field }]) => field[0]);
+    const call = this.define(
+      scope,
+      '$recur',
+      [...callee.parameters, ...saved, ...lengths],
+      warp
+    );
+    const stack = lists.length && this.saved(callee.script);
+
+    // a slow function can still move its lists around in one go
+    const quickly = (name: string, emit: (scope: Scope) => void) => {
+      if (warp) {
+        emit(scope);
+
+        return;
+      }
+
+      const body = new Scope();
+      const helper = this.define(body, name, lengths, true);
+      emit(body);
+      code.append(scope, helper(lengths.map(length => code.argument(length))));
+    };
+
+    if (stack) {
+      quickly('$save', body => {
+        lists.forEach((columns, i) => {
+          code.lists.move(
+            columns.map(column => [column, stack]),
+            code.argument(lengths[i]),
+            body
+          );
+        });
+      });
+    }
+
+    const args = callee.parameters.map(name => code.argument(name));
+    code.append(scope, callee.call(args));
+    callee.locals.forEach(({ storage }, i) => {
+      code.write(
+        {
+          kind: 'variable',
+          storage
+        },
+        code.argument(saved[i]),
+        scope
+      );
+    });
+
+    if (stack) {
+      quickly('$load', body => {
+        for (const [i, columns] of [...lists.entries()].reverse()) {
+          columns.forEach(column => code.lists.clear(column, body));
+          code.lists.move(
+            [...columns].reverse().map(column => [stack, column]),
+            code.argument(lengths[i]),
+            body
+          );
+        }
+      });
+    }
+
+    return call;
+  }
+
+  /**
+   * empties the saved lists before a call, in case an earlier run got cut short.
+   * @param id - call block outside of any function.
+   * @param script - script the call belongs to.
+   * @returns {void}
+   */
+  private clearSaved (id: string, script: Script) {
+    const { blocks } = this.code.root;
+    const parent = blocks[blocks[id].parent];
+
+    if (!parent) {
+      return;
+    }
+
+    const scope = new Scope();
+    const clear = this.code.lists.clear(this.saved(script), scope);
+
+    if (parent.next === id) {
+      parent.next = clear;
+    } else {
+      const [name] = Object.entries(parent.inputs)
+        .find(([, input]) => input[1] === id);
+      parent.inputs[name] = [2, clear];
+    }
+
+    blocks[clear].parent = blocks[id].parent;
+    blocks[clear].next = id;
+    blocks[id].parent = clear;
+  }
+
+  private saved (script: Script) {
+    return (script.saved ??= this.code.lists.create('$saved'));
   }
 
   private status (scope: Scope) {

@@ -229,6 +229,30 @@ test('recursion fills the same list all the way down', { skip: noVM }, async () 
   }
 });
 
+test('recursion only saves lists that are read later', async () => {
+  const saves = async (body: string) => {
+    const compiler = await build(`
+      list seen: number[] = [];
+      function* walk(n: number) {
+        if (n == 0) { return; }
+        list xs: number[] = [1, n];
+        ${body}
+      }
+      walk(3);
+    `);
+
+    return definitions(compiler, '$recur').length > 0;
+  };
+
+  assert.equal(await saves('print(xs[1]); walk(n - 1);'), false);
+  assert.equal(await saves('walk(n - 1); xs.push(n);'), false);
+  assert.equal(await saves('walk(n - 1); xs = [n]; print(xs[0]);'), false);
+  assert.equal(await saves('walk(n - 1); print(seen.length);'), false);
+  assert.equal(await saves('walk(xs.length - 2); [4, 5].forEach(print);'), false);
+  assert.equal(await saves('walk(n - 1); print(xs[1]);'), true);
+  assert.equal(await saves('repeat (2) { print(xs[1]); walk(n - 1); }'), true);
+});
+
 test('a list can be replaced by a call that reads it', { skip: noVM }, async () => {
   const output = await run(`
     list a = [1, 2, 3];
