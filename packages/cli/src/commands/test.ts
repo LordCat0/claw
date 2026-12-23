@@ -49,7 +49,7 @@ export default async function test(args: string[]) {
         testing: true,
         debug: true
       });
-      const before = passed;
+      const before = passed + failed;
       const project = await compiler.generateZip('uint8array');
       await runTest(project, (success, message, where) => {
         if (success) {
@@ -61,17 +61,13 @@ export default async function test(args: string[]) {
           console.error(chalk.red(`FAIL ${name}: ${message}`) + trace);
         }
       });
-      if (!failed && passed === before) {
+      if (passed + failed === before) {
         throw new Error('No checks ran.');
       }
     } catch (error) {
       failed++;
       const message = error instanceof Error ? error.message : String(error);
       console.error(chalk.red(`FAIL ${name}: ${message}`));
-    }
-
-    if (failed) {
-      break;
     }
   }
 

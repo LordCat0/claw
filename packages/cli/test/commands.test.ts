@@ -576,3 +576,37 @@ assert("tempo", music.tempo == 480);
   assert.equal(result.stderr, '');
   assert.match(result.stdout, /2 passed, 0 failed/);
 });
+
+test('test runs every file and reports all failures', t => {
+  initFolder(t);
+  writeApp({});
+  mkdirSync('tests');
+  const files = {
+    'a-fails': 'assert("wrong", false);\nassert("skipped", true);',
+    'b-broken': 'print(nope);',
+    'c-empty': 'print("nothing to check");',
+    'd-passes': 'assert("right", true);',
+    'e-fails': 'assert("first", true);\nassert("second", false);'
+  };
+  for (const [name, source] of Object.entries(files)) {
+    writeFileSync(
+      `tests/${name}.test.claw`,
+      `import { assert } from "claw:test";\n${source}\n`
+    );
+  }
+
+  const result = spawnCommand('test');
+  const failures = stripVTControlCharacters(result.stderr)
+    .split('\n')
+    .filter(line => line.startsWith('FAIL '))
+    .map(line => line.replaceAll('\\', '/'));
+  assert.equal(result.status, 1, result.stderr);
+  assert.equal(failures.length, 4, result.stderr);
+  assert.match(failures[0], /a-fails\.test\.claw: wrong$/);
+  assert.match(failures[1], /b-broken\.test\.claw: .*Unknown name "nope"/);
+  assert.match(failures[2], /c-empty\.test\.claw: No checks ran\.$/);
+  assert.match(failures[3], /e-fails\.test\.claw: second$/);
+  assert.match(result.stdout, /PASS .*d-passes\.test\.claw: right/);
+  assert.doesNotMatch(result.stdout, /skipped/);
+  assert.match(result.stdout, /\n2 passed, 4 failed\n$/);
+});
