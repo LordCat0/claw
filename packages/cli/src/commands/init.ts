@@ -1,5 +1,4 @@
-import { existsSync } from 'node:fs';
-import { copyFile, mkdir, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, writeFile } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
 import chalk from 'chalk';
 import { packageNameSchema } from '../schemas.ts';
@@ -26,9 +25,8 @@ export default async function init(args: string[]) {
     ? 'sprites/stage.claw' : 'index.claw';
   const costume = 'sprites/stage.svg';
 
-  if (['claw.json', 'claw_modules', 'claw-lock.json']
-    .some(file => existsSync(file))) {
-    throw new Error('A Claw project already exists here.');
+  if ((await readdir('.')).some(file => file !== '.git')) {
+    throw new Error('This folder is not empty. Run claw init in an empty folder.');
   }
 
   const manifest = type === 'project'
