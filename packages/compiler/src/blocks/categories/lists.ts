@@ -154,6 +154,7 @@ class ListOperations {
    * @param [constant=false] - whether the list binding is read-only.
    * @param [type] - struct held by each item, if any.
    * @param [scope] - scope whose procedure owns the list.
+   * @param [sprite] - sprite that owns the scratch lists.
    * @returns the new list binding.
    * @throws {Error} when the struct has no fields to store.
    */
@@ -161,14 +162,17 @@ class ListOperations {
     name: string,
     constant = false,
     type?: StructType,
-    scope?: Scope
+    scope?: Scope,
+    sprite = this.code.root
   ): ListBinding {
     if (type) {
       if (!type.fields.length) {
         throw new Error(`A list of '${type.name}' needs a struct with fields.`);
       }
 
-      const fields = type.fields.map(field => this.create(`${name}.${field}`));
+      const fields = type.fields.map(field =>
+        this.create(`${name}.${field}`, false, undefined, undefined, sprite)
+      );
       scope?.procedure?.lists.push(fields);
 
       return {
@@ -184,7 +188,7 @@ class ListOperations {
 
     const id = this.code.id();
     const field: ListBinding['field'] = [`${name}@${id}`, id];
-    this.code.root.lists[id] = [field[0], []];
+    sprite.lists[id] = [field[0], []];
 
     const list: ListBinding = {
       kind: 'list',

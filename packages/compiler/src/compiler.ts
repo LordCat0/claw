@@ -9,6 +9,7 @@ import turbowarp from './adapters/turbowarp.ts';
 import { Modules, type Module } from './modules.ts';
 import Generator from './emit/generator.ts';
 import Scope from './emit/scope.ts';
+import Sharing, { type Target } from './emit/sharing.ts';
 import { EMPTY_COSTUME_FILE, newBlock, newSprite } from './util/project-util.ts';
 import { assetImport, AssetType } from './util/asset-import.ts';
 import { extensions, globals } from './blocks/index.ts';
@@ -182,6 +183,8 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
 
     this.reset();
 
+    const targets: Target[] = [];
+
     for (const { name, costume, module } of entries) {
       this.root = this.stage;
 
@@ -202,7 +205,21 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
         this.asset(costume);
       }
 
-      const code = new Generator(
+      const ordered = modules.order(module);
+      targets.push({
+        sprite: this.root,
+        ordered,
+        visible: modules.visible(ordered),
+        start: new Scope(),
+        parts: []
+      });
+    }
+
+    const sharing = new Sharing(targets, this.stage);
+
+    for (const item of sharing.targets) {
+      this.root = item.sprite;
+      item.code = new Generator(
         this,
         modules.types,
         adapters[target],
@@ -210,7 +227,13 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
         debug,
         this.id
       );
-      this.emitTarget(modules, module, code, base);
+      this.emitTarget(modules, item, sharing, base);
+    }
+
+    sharing.finish();
+
+    for (const { code } of sharing.targets) {
+      code.finish();
     }
 
     this.storeInlined(entries);
@@ -304,35 +327,33 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
   /**
    * builds one sprite, running imports before the code that uses them.
    * @param modules - checked modules and their dependencies.
-   * @param entry - entry module for the current sprite.
-   * @param code - block generator for the current sprite.
+   * @param target - current sprite and its modules.
+   * @param sharing - modules that several sprites import.
    * @param root - folder that error locations are relative to.
    * @returns {void}
    */
   private emitTarget (
     modules: Modules,
-    entry: Module,
-    code: Generator,
+    target: Target,
+    sharing: Sharing,
     root: string
   ) {
+    const { code, ordered, visible, start, parts } = target;
     const exports: Record<string, Bindings> = Object.create(null);
     const global = new Scope();
     Object.assign(global.bindings, globals);
 
-    const start = global.createChild();
     code.append(start, {
       opcode: 'event_whenflagclicked',
       topLevel: true
     });
-
-    const ordered = modules.order(entry);
-    const visible = modules.visible(ordered);
 
     for (const module of ordered) {
       code.procedures.scan(module.program);
     }
 
     for (const module of ordered) {
+      const shared = sharing.shares(target, module);
       const scope = global.createChild();
       scope.named = visible[module.file];
       scope.topLevel = true;
@@ -340,6 +361,11 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
         path: module.file,
         file: path.relative(root, module.file).split(path.sep).join('/')
       };
+
+      if (shared) {
+        sharing.open(scope, module);
+      }
+
       const published: Bindings = Object.create(null);
       exports[module.file] = published;
 
@@ -366,6 +392,8 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
             scope,
             published
           );
+        } else if (shared) {
+          sharing.statement(node, scope, module, target);
         } else {
           code.statement(node, scope);
           scope.temporaries.next = 0;
@@ -373,10 +401,10 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
       }
 
       code.calls.finishEvents();
-      code.extend(start, scope);
+      parts.push({
+        scope
+      });
     }
-
-    code.finish();
   }
 
   /**

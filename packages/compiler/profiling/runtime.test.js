@@ -1347,6 +1347,122 @@ test('propertyOf finds constants and imported variables', async () => {
   assert.deepEqual(await executeAll({ Dog: dog, Cat: cat }, modules), expected);
 });
 
+test('sprites share the variables of a module they all import', async () => {
+  const state = `
+    import { deep } from "./deep.claw";
+    struct Point { x: number, y: number }
+    var score = 1;
+    var seed = math.random(1, 1000000);
+    var spot: Point = { x: 1, y: 2 };
+    list cards = [];
+    list spots: Point[] = [{ x: 1, y: 2 }];
+    const list NAMES = ["a", "b"];
+    for (var i = 0; i < 5; i++) { cards.push(i); }
+    sprite.x = 7;
+    cards = cards.filter(card -> card != 2);
+    { var hits = 0; project.whenBroadcastReceived("hit", function() { hits++; score += hits; }); }
+    function visit(steps: number) {
+      list mine = [steps];
+      spots.push({ x: steps, y: 0 });
+      if (steps > 1) { visit(steps - 1); }
+      score += mine[0];
+    }
+    visit(2);
+    export { score, seed, spot, cards, spots, NAMES, visit, deep };
+  `;
+  const deep = 'var deep = 0; deep++; export { deep };';
+  const names = '{ score, seed, spot, cards, spots, NAMES, visit, deep }';
+  const cat = `
+    import ${names} from "./state.claw";
+    var early = cards.join() + NAMES.join("");
+    visit(1);
+    spot.x += 10;
+    deep += 10;
+    wait(0.1);
+    project.broadcastAndWait("hit");
+    print(early);
+    print(score);
+    print(spot.x + "," + spots.length + "," + deep);
+    print(seed == project.propertyOf("mine", "Dog"));
+    print(project.propertyOf("x position", "Cat") + project.propertyOf("x position", "Dog"));
+  `;
+  const dog = `
+    import ${names} from "./state.claw";
+    var mine = seed;
+    visit(1);
+    spot.x += 10;
+    deep += 10;
+  `;
+  const expected = ['0,1,3,4ab', '9', '21,5,21', 'true', '14'];
+  const modules = { deep, state };
+  const moves = 'wait(0.02); sprite.goToFront();';
+
+  for (const [Cat, Dog] of [[cat, dog], [cat, dog + moves], [cat + moves, dog]]) {
+    assert.deepEqual(await executeAll({ Cat, Dog }, modules), expected);
+    assert.deepEqual(await executeAll({ Dog, Cat }, modules), expected);
+  }
+});
+
+test('shared modules survive pauses and layer changes', async () => {
+  const modules = {
+    pause: 'var naps = 0; wait(0.02); naps++; export { naps };',
+    state: `
+      var score = 5;
+      sprite.x = 1;
+      wait(0.02);
+      score++;
+      export { score };
+    `
+  };
+  const Stage = `
+    import { score } from "./state.claw";
+    import { naps } from "./pause.claw";
+    var level = 1;
+    wait(0.1);
+    print(score + "," + naps + "," + level);
+  `;
+  const Cat = `
+    import { score } from "./state.claw";
+    import { naps } from "./pause.claw";
+    score += 10;
+  `;
+  const Dog = 'import { score } from "./state.claw"; score += 100; sprite.goToFront();';
+
+  assert.deepEqual(await executeAll({ Stage, Cat, Dog }, modules), ['116,1,1']);
+  assert.deepEqual(await executeAll({ Dog, Cat, Stage }, modules), ['116,1,1']);
+});
+
+test('propertyOf finds shared variables next to others with the same name', async () => {
+  const modules = {
+    one: 'var score = 1; var size = 50; export { score, size };',
+    two: 'var score = 2; export { score };'
+  };
+  const one = 'import { score, size } from "./one.claw";';
+  const two = 'import { score } from "./two.claw";';
+  const Stage = `
+    var score = 3;
+    wait(0.05);
+    print(project.propertyOf("score", "A"));
+    print(project.propertyOf("score", "C"));
+    print(project.propertyOf("score", "_stage_"));
+    print(project.propertyOf("size", "A"));
+    for (const var name of ["A", "B"]) { print(project.propertyOf("spot", name)); }
+  `;
+  const spot = 'import { spot } from "./spot.claw";';
+  modules.spot = 'var spot = 8; export { spot };';
+
+  assert.deepEqual(
+    await executeAll({
+      A: one + spot,
+      B: one + spot,
+      C: two,
+      D: two,
+      Stage
+    }, modules),
+    ['1', '2', '3', '100', '8', '8']
+  );
+});
+
 test('arrows can run blocks that return nothing', async () => {
   const output = await execute(`
     list l = [1, 2];

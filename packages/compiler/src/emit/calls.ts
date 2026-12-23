@@ -13,7 +13,7 @@ import type Generator from './generator.ts';
 
 export default class Calls {
   private code: Generator;
-  private waiting: (() => void)[] = [];
+  readonly waiting: (() => void)[] = [];
 
   constructor (code: Generator) {
     this.code = code;
@@ -245,6 +245,7 @@ export default class Calls {
       }
     });
     code.attachSubstack(id, 'SUBSTACK', body);
+    code.openLoops.push(id);
 
     return id;
   }

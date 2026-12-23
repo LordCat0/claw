@@ -258,6 +258,11 @@ export default class Flow {
       }
     });
     code.attachSubstack(id, 'SUBSTACK', body);
+
+    if (node.type === NodeType.WhileStatement) {
+      code.openLoops.push(id);
+    }
+
     code.extend(outer, scope);
   }
 

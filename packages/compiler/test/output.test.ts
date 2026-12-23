@@ -175,6 +175,97 @@ test('sprites stack up in the order they were compiled', async () => {
   );
 });
 
+test('shared modules only get set up by one sprite', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'claw-shared-'));
+
+  try {
+    await writeFile(join(directory, 'state.claw'), `
+      var score = 0;
+      list cards = [];
+      list WORDS = ["a", "b"];
+      repeat (3) { cards.push(WORDS.length); }
+      export { score, cards };
+    `);
+
+    const count = async (extra: string) => {
+      const sprites: Record<string, { script: string }> = {};
+
+      for (const name of ['Cat', 'Dog', 'Stage']) {
+        const script = join(directory, `${name}.claw`);
+        sprites[name] = {
+          script
+        };
+        await writeFile(script, `
+          import { score, cards } from "./state.claw";
+          score++;
+          ${name === 'Cat' ? extra : ''}
+        `);
+      }
+
+      const compiler = new Compiler();
+      await compiler.compile(sprites);
+      compiler.targets.forEach(checkGraph);
+
+      const lists = Object.values(compiler.stage.lists).map(([, items]) => items);
+      assert.deepEqual(lists, [[], [], ['a', 'b']]);
+
+      return compiler.targets.map(({ blocks }) => Object.keys(blocks).length);
+    };
+
+    // stage, cat and dog
+    assert.deepEqual(await count(''), [2, 2, 11]);
+    assert.deepEqual(await count('sprite.goToFront();'), [14, 15, 15]);
+  } finally {
+    await rm(directory, {
+      recursive: true,
+      force: true
+    });
+  }
+});
+
+test('game loops in shared modules still refresh the screen', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'claw-loops-'));
+  const loops = {
+    'repeat (3) { ticks++; }': true,
+    'for (var i = 0; i < 3; i++) { ticks++; }': true,
+    'while (true) { ticks++; }': false,
+    'run();': false
+  };
+
+  try {
+    for (const [loop, hurries] of Object.entries(loops)) {
+      const sprites: Record<string, { script: string }> = {};
+      await writeFile(join(directory, 'game.claw'), `
+        var ticks = 0;
+        function run() { while (ticks < 9) { ticks++; } }
+        ${loop}
+        export { ticks };
+      `);
+
+      for (const name of ['Cat', 'Dog']) {
+        const script = join(directory, `${name}.claw`);
+        sprites[name] = {
+          script
+        };
+        await writeFile(script, 'import { ticks } from "./game.claw"; ticks++;');
+      }
+
+      const compiler = new Compiler();
+      await compiler.compile(sprites);
+      const setup = compiler.targets
+        .flatMap(({ blocks }) => Object.values(blocks))
+        .some(({ mutation }) => mutation?.proccode?.startsWith('$setup'));
+
+      assert.equal(setup, hurries, loop);
+    }
+  } finally {
+    await rm(directory, {
+      recursive: true,
+      force: true
+    });
+  }
+});
+
 test('imported costumes replace the blank one', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'claw-costumes-'));
 

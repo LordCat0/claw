@@ -6,6 +6,9 @@ import type {
 } from '../types.ts';
 import type { Procedure } from './procedures.ts';
 
+// storage on the stage, keyed by name with the field for structs
+export type SharedNames = Record<string, VariableBinding | ListBinding>;
+
 // keeps procedure storage separate for each event script.
 export class Script {
   procedures: Record<symbol, Procedure> = Object.create(null);
@@ -37,6 +40,8 @@ export default class Scope {
   internal: boolean;
   // these variables declared right here keep their plain name, so other sprites can find them
   named: string[] = [];
+  // variables declared right here live on the stage, where every importer finds them
+  shared?: SharedNames;
   source?: SourceFrame;
   inTry: boolean;
   // code here always runs exactly once, so events can be set up

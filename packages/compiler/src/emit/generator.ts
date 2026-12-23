@@ -17,6 +17,7 @@ import {
   type ListBinding,
   type ObjectBinding,
   type ScratchInput,
+  type Sprite,
   type Statement,
   type VarDeclaration,
   type VariableBinding
@@ -41,6 +42,8 @@ export default class Generator extends Blocks {
   private flow = new Flow(this);
   readonly operators = new Operators(this);
   readonly strings = new Strings(this);
+  // while and waitUntil loops, which can go on for as long as they like
+  readonly openLoops: string[] = [];
 
   constructor (
     project: Compiler,
@@ -721,6 +724,23 @@ export default class Generator extends Blocks {
     }
   }
 
+  // sprites sharing a module all use the storage that the first one makes
+  private allocate<T extends VariableBinding | ListBinding> (
+    name: string,
+    { shared }: Scope,
+    create: (sprite: Sprite) => T
+  ) {
+    if (!shared) {
+      return create(this.root);
+    }
+
+    shared[name] ??= create(this.stage);
+
+    return {
+      ...shared[name] as T
+    };
+  }
+
   /**
    * binds a declaration and allocates the storage its initial value needs.
    * @param node - variable, list, or struct declaration.
@@ -740,7 +760,9 @@ export default class Generator extends Blocks {
       const binding: ListBinding = {
         ...(procedure?.local === node
           ? procedure.list
-          : this.lists.create(name, constant, facts.itemStruct, scope)),
+          : this.allocate(name, scope, sprite =>
+              this.lists.create(name, constant, facts.itemStruct, scope, sprite)
+            )),
         constant,
         frozen: constant
       };
@@ -753,7 +775,10 @@ export default class Generator extends Blocks {
     if (type) {
       const values = this.values(init, scope);
       const fields = type.fields.map((field, i) => {
-        const variable = this.variable(name + '.' + field, scope, named);
+        const label = name + '.' + field;
+        const variable = this.allocate(label, scope, sprite =>
+          this.variable(label, scope, named, sprite)
+        );
         this.write(variable, values[i], scope);
         variable.constant = constant;
 
@@ -773,7 +798,9 @@ export default class Generator extends Blocks {
     }
 
     const value: ScratchInput = init ? this.value(init, scope) : [1, [10, '']];
-    const variable = this.variable(name, scope, named);
+    const variable = this.allocate(name, scope, sprite =>
+      this.variable(name, scope, named, sprite)
+    );
     this.write(variable, value, scope);
     variable.constant = constant;
     scope.define(name, variable);

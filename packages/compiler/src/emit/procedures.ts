@@ -59,6 +59,7 @@ export interface Procedure {
 
 export default class Procedures {
   private code: Generator;
+  readonly definitions: Record<string, string> = Object.create(null);
   private possibleExits = 0;
   private requiresCommands: Record<symbol, boolean> = Object.create(null);
   private active: Procedure[] = [];
@@ -446,7 +447,7 @@ export default class Procedures {
    * @param warp - whether the procedure runs without screen refresh.
    * @returns a function that builds calls from evaluated inputs.
    */
-  private define (scope: Scope, name: string, parameters: string[], warp: boolean) {
+  define (scope: Scope, name: string, parameters: string[], warp: boolean) {
     const code = this.code;
     const ids = parameters.map(() => code.id());
     const mutation: Mutation = {
@@ -478,7 +479,7 @@ export default class Procedures {
         argumentdefaults: JSON.stringify(ids.map(() => ''))
       }
     });
-    code.append(scope, {
+    this.definitions[mutation.proccode] = code.append(scope, {
       opcode: 'procedures_definition',
       topLevel: true,
       inputs: {

@@ -237,12 +237,18 @@ export default class Blocks {
    * @param name - base name for the scratch variable.
    * @param [scope] - scope whose procedure owns the local.
    * @param [named=false] - whether the scratch variable keeps its plain name.
+   * @param [sprite] - sprite that owns the variable.
    * @returns the variable binding with its storage field.
    */
-  variable (name: string, scope?: Scope, named = false): VariableBinding {
+  variable (
+    name: string,
+    scope?: Scope,
+    named = false,
+    sprite = this.root
+  ): VariableBinding {
     const id = this.id();
     const label = named ? name : `${name}@${id}`;
-    this.root.variables[id] = [label, ''];
+    sprite.variables[id] = [label, ''];
 
     const variable: VariableBinding = {
       kind: 'variable',
