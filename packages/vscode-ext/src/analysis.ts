@@ -1,6 +1,7 @@
 import { sourceOf } from '../../compiler/src/ast.ts';
 import { extensions, globals } from '../../compiler/src/blocks/index.ts';
 import { internals, listMethods } from '../../compiler/src/blocks/categories/list-bindings.ts';
+import Folder from '../../compiler/src/folding.ts';
 import TypeChecker, { type ValueType } from '../../compiler/src/type-checker.ts';
 import { isText } from '../../compiler/src/check/values.ts';
 import { assetImport } from '../../compiler/src/util/asset-import.ts';
@@ -9,8 +10,10 @@ import {
   TokenType,
   type Bindings,
   type Block,
+  type CallExpression,
   type Expression,
   type FunctionBinding,
+  type Literal,
   type Statement
 } from '../../compiler/src/types.ts';
 import type { Problem, Range, SourceToken } from './parser.ts';
@@ -134,6 +137,27 @@ const stringMembers: Symbols = {
   }
 };
 
+// copies share their source notes, and so their types, with the original nodes
+function copy<T> (node: T): T {
+  if (!node || typeof node !== 'object') {
+    return node;
+  }
+  if (Array.isArray(node)) {
+    return node.map(copy) as T;
+  }
+  sourceOf(node);
+  const result = Object.defineProperties({} as T, Object.getOwnPropertyDescriptors(node));
+  for (const key of Object.keys(node) as (keyof T)[]) {
+    result[key] = copy(node[key]);
+  }
+  return result;
+}
+
+function isLiteral (node: Expression): node is Literal {
+  return node.type === NodeType.StringLiteral || node.type === NodeType.NumberLiteral ||
+    node.type === NodeType.BooleanLiteral;
+}
+
 export class Analysis {
   syntax: Imports['entry'];
   types: TypeChecker;
@@ -148,17 +172,25 @@ export class Analysis {
   private dependencies: Record<string, Imports['entry']> = Object.create(null);
   private functions: Procedure[] = [];
   private reachable = true;
+  private foldedCalls: Record<symbol, CallExpression>;
 
-  static async create (source: string, internal = false, file = '', imports = new Imports(source, file)) {
+  static async create (
+    source: string,
+    internal = false,
+    file = '',
+    imports = new Imports(source, file),
+    onCrash?: (error: unknown) => void
+  ) {
     await imports.load();
-    return new Analysis(source, internal, file, imports);
+    return new Analysis(source, internal, file, imports, onCrash);
   }
 
   constructor (
     source: string,
     internal = false,
     file = '',
-    readonly imports = new Imports(source, file)
+    readonly imports = new Imports(source, file),
+    onCrash?: (error: unknown) => void
   ) {
     this.syntax = imports.entry;
     this.internal = internal;
@@ -178,12 +210,6 @@ export class Analysis {
         reject(error);
       }
     });
-    this.types.check(this.syntax);
-    for (const problem of this.types.problems) {
-      if (problem.file === file) {
-        this.report(problem.message, (problem.name ?? problem.token) as SourceToken);
-      }
-    }
     const root: Scope = {
       start: 0,
       end: source.length + 1,
@@ -191,6 +217,24 @@ export class Analysis {
       symbols: []
     };
     this.scopes = [root];
+    try {
+      this.check(file, root);
+    } catch (error) {
+      if (!onCrash) {
+        throw error;
+      }
+      // whatever was found before the crash is still worth showing
+      onCrash(error);
+    }
+  }
+
+  private check (file: string, root: Scope) {
+    this.types.check(this.syntax);
+    for (const problem of this.types.problems) {
+      if (problem.file === file) {
+        this.report(problem.message, (problem.name ?? problem.token) as SourceToken);
+      }
+    }
     this.visitBody(this.syntax.program.body, root);
     for (const procedure of this.functions) {
       this.visitProcedure(procedure);
@@ -257,16 +301,15 @@ export class Analysis {
     const { first } = this.syntax.spans.get(statement);
     const { end } = this.syntax.spans.get(last);
     this.unreachable.push({
-      start: this.syntax.tokens[first].start,
+      start: first.start,
       end
     });
   }
 
   addScope (node: Statement, parent: Scope, kind: Scope['kind'] = 'block'): Scope {
-    // code inside a template string has no span, so its scope covers nothing
-    const { first, end, open } = this.syntax.spans.get(node) || { first: 0, end: 0 };
+    const { first, end, open } = this.syntax.spans.get(node);
     const scope: Scope = {
-      start: this.syntax.tokens[first].start,
+      start: first.start,
       end: open ? end + 1 : end,
       parent,
       kind,
@@ -371,8 +414,7 @@ export class Analysis {
   visit (node: Statement, scope: Scope): boolean {
     switch (node.type) {
       case NodeType.VarDeclaration: {
-        const { first } = this.syntax.spans.get(node);
-        const token = this.syntax.tokens[first + (node.constant ? 2 : 1)];
+        const [token] = sourceOf<SourceToken>(node).names;
         const value = node.init && this.visitExpression(node.init, scope, 'binding');
         if (!node.list && (value?.kind === 'function' || value?.kind === 'object' || value?.kind === 'import')) {
           this.define(scope, token, value);
@@ -399,7 +441,7 @@ export class Analysis {
         }).flatMap(statement => sourceOf<SourceToken>(statement).names || []);
         const { first, end } = this.syntax.spans.get(node);
         const sourceToken = this.syntax.tokens.find(token => {
-          return token.start >= this.syntax.tokens[first].start && token.end <= end &&
+          return token.start >= first.start && token.end <= end &&
             token.type === TokenType.STRING && token.value === node.source;
         });
         if (importFile && sourceToken) {
@@ -488,8 +530,8 @@ export class Analysis {
         return false;
       }
       case NodeType.FunctionDeclaration: {
-        const { first } = this.syntax.spans.get(node);
-        this.define(scope, this.syntax.tokens[first + 1], {
+        const [token] = sourceOf<SourceToken>(node).names;
+        this.define(scope, token, {
           kind: 'function',
           parameters: node.params,
           procedure: this.addProcedure(node.body, scope)
@@ -584,7 +626,7 @@ export class Analysis {
       case NodeType.ReturnStatement: {
         if (!this.inside(scope, 'function')) {
           const { first } = this.syntax.spans.get(node);
-          this.report('Return statements can only be used inside functions.', this.syntax.tokens[first]);
+          this.report('Return statements can only be used inside functions.', first);
         }
         if (node.value) {
           // the compiler just runs a returned call that has no value
@@ -600,9 +642,8 @@ export class Analysis {
           ? this.inside(scope, 'loop', 'switch')
           : this.inside(scope, 'loop');
         if (!valid) {
-          const token = this.syntax.tokens[first];
           const target = node.type === NodeType.BreakStatement ? 'a loop or switch' : 'a loop';
-          this.report(`"${token.value}" can only be used inside ${target}.`, token);
+          this.report(`"${first.value}" can only be used inside ${target}.`, first);
         }
         return true;
       }
@@ -680,8 +721,8 @@ export class Analysis {
         if (callee?.kind === 'function') {
           this.checkCall(callee, node.arguments.length, scope, use, expressions.get(node.callee) || range);
         }
-        for (const [index, argument] of node.arguments.entries()) {
-          this.visitArgument(argument, scope, callee, index);
+        for (const index of node.arguments.keys()) {
+          this.visitArgument(node, scope, callee, index);
         }
         break;
       }
@@ -767,7 +808,27 @@ export class Analysis {
     }
   }
 
-  visitArgument (argument: Expression, scope: Scope, callee: Symbol | undefined, index: number) {
+  // runs the compiler's folding on a copy, where code that never runs is gone
+  private foldedCall (call: CallExpression) {
+    if (!this.foldedCalls) {
+      this.foldedCalls = Object.create(null);
+      const collect = (node: object) => {
+        if ('type' in node && node.type === NodeType.CallExpression) {
+          this.foldedCalls[sourceOf(node).id] = node as CallExpression;
+        }
+        for (const child of Object.values(node)) {
+          if (child && typeof child === 'object') {
+            collect(child);
+          }
+        }
+      };
+      collect(new Folder(this.types).fold(copy(this.syntax.program)).body);
+    }
+    return this.foldedCalls[sourceOf(call).id];
+  }
+
+  visitArgument (call: CallExpression, scope: Scope, callee: Symbol | undefined, index: number) {
+    const argument = call.arguments[index];
     const kind = callee?.args?.[index];
     const listCallback = index === 0 && callee?.arity &&
       ['map', 'filter', 'forEach'].includes(callee.name);
@@ -793,19 +854,23 @@ export class Analysis {
       return;
     }
 
-    const value = this.types.facts(argument).enumMember || argument;
-    const literal = value.type === NodeType.StringLiteral ||
-      value.type === NodeType.NumberLiteral || value.type === NodeType.BooleanLiteral;
+    let value = this.types.facts(argument).enumMember || argument;
     const listName = kind === 'list' && argument.type === NodeType.Identifier;
-    if (typeof kind === 'string' && (kind !== 'broadcast' || callee.blockType === 'hat') && !literal && !listName) {
+    const needsLiteral = typeof kind === 'string' && !listName &&
+      (kind !== 'broadcast' || callee.blockType === 'hat');
+    if (needsLiteral && !isLiteral(value)) {
+      value = this.foldedCall(call)?.arguments[index];
+    }
+    const literal = value && isLiteral(value) ? value : undefined;
+    if (needsLiteral && value && !literal) {
       this.report('Block dropdowns and data names require a literal value.', this.syntax.expressions.get(argument));
     } else if (kind === 'variable' && literal) {
-      const name = String(value.value);
+      const name = String(literal.value);
       const variable = this.lookup(name, scope);
       if (!variable || !['variable', 'constant', 'import'].includes(variable.kind)) {
         this.report(`"${name}" is not a variable.`, this.syntax.expressions.get(argument));
       }
-    } else if (kind === 'list' && literal && (!this.internal || !String(value.value).startsWith('$'))) {
+    } else if (kind === 'list' && literal && (!this.internal || !String(literal.value).startsWith('$'))) {
       this.report('Expected a list binding or an internal list name.', this.syntax.expressions.get(argument));
     } else {
       this.visitExpression(argument, scope, callee?.kind === 'function' ? 'value' : 'binding');

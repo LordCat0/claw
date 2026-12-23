@@ -37,6 +37,13 @@ const nesting: Partial<Record<TokenType, number>> = {
 class SourceTokenizer extends Tokenizer {
   ignored: Range[] = [];
   errors: Problem[] = [];
+  private inTemplate = false;
+
+  nested () {
+    const inner = new SourceTokenizer();
+    inner.inTemplate = true;
+    return inner;
+  }
 
   readString (quote: string) {
     const { pos, line, col } = this;
@@ -55,7 +62,8 @@ class SourceTokenizer extends Tokenizer {
         length: this.pos - pos
       });
     } catch (error) {
-      if (!(error instanceof Error) || !error.message.startsWith('Unterminated string')) {
+      // the template around an open string reports it instead
+      if (this.inTemplate || !(error instanceof Error) || !error.message.startsWith('Unterminated string')) {
         throw error;
       }
       const newline = this.source.indexOf('\n', pos);
@@ -107,10 +115,18 @@ class SourceTokenizer extends Tokenizer {
 class EditorParser extends ASTBuilder {
   declare tokens: SourceToken[];
   errors: Problem[] = [];
-  spans = new WeakMap<Statement, { first: number; end: number; open?: boolean }>();
+  spans = new WeakMap<Statement, { first: SourceToken; end: number; open?: boolean }>();
   expressions = new WeakMap<Expression, Range>();
   // whether the current statement holds a function whose scope is worth keeping
   private hasFunction = false;
+
+  nested () {
+    const parser = new EditorParser();
+    parser.errors = this.errors;
+    parser.spans = this.spans;
+    parser.expressions = this.expressions;
+    return parser;
+  }
 
   current () {
     return this.tokens[this.pos];
@@ -138,7 +154,7 @@ class EditorParser extends ASTBuilder {
   }
 
   parseBlock (): Block {
-    const first = this.pos;
+    const first = this.current();
     this.expect(TokenType.LBRACE);
 
     const block: Block = {
@@ -190,7 +206,7 @@ class EditorParser extends ASTBuilder {
     this.recordSpan(result, start);
     // An arrow has no closing brace, so its scope runs up to the next token.
     this.spans.set(arrow.body, {
-      first,
+      first: this.tokens[first],
       end: this.current().start,
       open: true
     });
@@ -297,7 +313,7 @@ class EditorParser extends ASTBuilder {
 
   recordSpan (statement: Statement, first: number) {
     this.spans.set(statement, {
-      first,
+      first: this.tokens[first],
       end: this.tokens[this.pos - 1].end
     });
   }
@@ -354,15 +370,22 @@ export function parse (source: string) {
     tokenizer.push(TokenType.EOF, null);
   }
 
-  const tokens: SourceToken[] = tokenizer.tokens.map((token: Token & { length?: number }) => {
+  const place = (token: Token & { length?: number }): SourceToken => {
     const start = lineStarts[token.line - 1] + token.col - 1;
     const length = token.value === null ? 0 : (token.length || String(token.value).length);
     return {
       ...token,
+      ...(token.template && {
+        template: {
+          ...token.template,
+          expressions: token.template.expressions.map(tokens => tokens.map(place))
+        }
+      }),
       start,
       end: start + length
     };
-  });
+  };
+  const tokens = tokenizer.tokens.map(place);
   const program = parser.build(tokens);
   const errors = parser.errors.filter(error => !lexicalError || error.start < lexicalError.start);
   if (lexicalError) {

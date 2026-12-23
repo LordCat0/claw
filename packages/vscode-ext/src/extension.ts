@@ -148,7 +148,7 @@ export function activate (context: vscode.ExtensionContext) {
     const file = document.uri.scheme === 'file' ? document.uri.fsPath : '';
     const source = document.getText();
     const imports = new Imports(source, file);
-    const analysis = Analysis.create(source, internal, file, imports);
+    const analysis = Analysis.create(source, internal, file, imports, console.error);
     cache.set(document, {
       version: document.version,
       imports,

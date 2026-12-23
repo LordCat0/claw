@@ -446,3 +446,124 @@ test('hovers list what a builtin object has, while errors just name it', () => {
   const { errors } = new Analysis('sprite.sayy("hi");');
   assert.equal(errors[0].message, "sprite has no property 'sayy'. Did you mean 'say'?");
 });
+
+const literalError = 'Block dropdowns and data names require a literal value.';
+
+test('accepts dropdown values that the compiler folds into literals', () => {
+  const setup = `
+    enum Keys { Up = "up arrow" }
+    const var SPACE = "space";
+    const var UP = Keys.Up;
+    const var DEBUG = false;
+    const var NAME = "score";
+    var score = 1;
+    var live = "space";
+  `;
+  const accepted = [
+    'project.whenBroadcastReceived(SPACE, () -> print("x"));',
+    'project.whenKeyPressed(SPACE, () -> print("x"));',
+    'project.whenKeyPressed(UP, () -> print("x"));',
+    'project.whenKeyPressed("spa" + "ce", () -> print("x"));',
+    'project.whenKeyPressed(`${SPACE}`, () -> print("x"));',
+    'project.whenKeyPressed(DEBUG ? "a" : SPACE, () -> print("x"));',
+    'print(`${project.propertyOf(SPACE, "Stage")}`);',
+    'variables.show(NAME);',
+    'if (DEBUG) { print(project.propertyOf(live, "Stage")); }'
+  ];
+  for (const call of accepted) {
+    assert.deepEqual(new Analysis(setup + call).errors, [], call);
+  }
+
+  const rejected = [
+    ['project.whenBroadcastReceived(live, () -> print("x"));', 'live'],
+    ['project.whenKeyPressed(live + SPACE, () -> print("x"));', 'live + SPACE'],
+    ['project.whenKeyPressed(late, () -> print("x")); const var late = "a";', 'late'],
+    ['const var x = sprite.x; project.whenKeyPressed(x, () -> print("x"));', 'x'],
+    ['{ const var SPACE = sprite.x; print(project.propertyOf(SPACE, "Stage")); }', 'SPACE'],
+    ['variables.show(score);', 'score']
+  ];
+  for (const [call, value] of rejected) {
+    const source = setup + call;
+    const { errors } = new Analysis(source);
+    assert.deepEqual(errors.map(error => [error.message, source.slice(error.start, error.end)]),
+      [[literalError, value]], call);
+  }
+
+  const missing = new Analysis('const var NAME = "nope"; variables.show(NAME);');
+  assert.deepEqual(missing.errors.map(error => error.message), ['"nope" is not a variable.']);
+});
+
+test('rejects imported constants in dropdowns like the compiler does', async () => {
+  const file = fileURLToPath(new URL('main.claw', import.meta.url));
+  const source = `
+    import { KEY, Keys } from "./keys";
+    project.whenKeyPressed(Keys.Up, () -> print("x"));
+    project.whenKeyPressed(KEY, () -> print("x"));
+  `;
+  const imports = new Imports(source, file);
+  const keys = new Imports('export const var KEY = "space"; export enum Keys { Up = "up arrow" }', 'keys.claw');
+  imports.resolve = () => keys.entry;
+  const { errors } = await Analysis.create(source, false, file, imports);
+  assert.deepEqual(errors.map(error => [error.message, source.slice(error.start, error.end)]),
+    [[literalError, 'KEY']]);
+});
+
+test('checks statements inside template strings', () => {
+  const wrap = (body: string) => `list a = [1];\nprint(\`\n\${a.map(function(x) { ${body} return x; })[0]}\`);`;
+  const bodies = [
+    'var y = x; y += 1; y++; print(y);',
+    'const var y = x; print(y);',
+    'list y = [x]; print(y[0]);',
+    'struct Q { a: number } const var q: Q = { a: x }; print(q.a);',
+    'enum E { A, B } print(E.A);',
+    'type T = number; var y: T = x; print(y);',
+    'if (x > 1) { print(1); } else if (x < 0) { print(2); } else { print(3); }',
+    'if (false) { print(1); } while (false) { print(2); }',
+    'for (var i = 0; i < 3; i++) { if (i == 1) { continue; } break; }',
+    'for (const var v, i of [1, 2]) { print(v + i); }',
+    'while (true) { break; } repeat (2) { continue; }',
+    'switch (x) { case 1: var z = 1; print(z); break; default: print(2); }',
+    'try { throw "a"; } catch (e) { print(e); }',
+    'function inner(b) { return b; } print(inner(x));',
+    '{ return 2; }',
+    'print(`${[2].map(function(w) { var u = w; return u; })[0]} ${"a"}`);'
+  ];
+  for (const body of bodies) {
+    const analysis = new Analysis(wrap(body));
+    assert.deepEqual([...analysis.syntax.errors, ...analysis.errors], [], body);
+  }
+
+  const broken = [
+    ['const var y = 1; y = 2;', 'y'],
+    ['break;', 'break'],
+    ['print(nope);', 'nope'],
+    ['print(`${"a"} ${[2].map(function(w) { return nope; })[0]}`);', 'nope']
+  ];
+  for (const [body, value] of broken) {
+    const source = wrap(body);
+    const { errors } = new Analysis(source);
+    assert.deepEqual(errors.map(error => source.slice(error.start, error.end)), [value], body);
+    assert.equal(errors[0].start, source.lastIndexOf(value), body);
+  }
+
+  const source = wrap('var y = "a\\n"; print(y); return y; print("dead");');
+  const analysis = new Analysis(source);
+  assert.ok(analysis.symbolsAt(source.indexOf('print(y)')).y);
+  assert.equal(analysis.symbolsAt(source.length).y, undefined);
+  assert.deepEqual(analysis.unreachable.map(({ start, end }) => source.slice(start, end)),
+    ['print("dead"); return x;']);
+});
+
+test('keeps the problems it found when the analysis crashes', () => {
+  const source = 'enum E { A } var x: number = "a"; { print(E.A); }';
+  const imports = new Imports(source, '');
+  imports.entry.spans = new WeakMap();
+  assert.throws(() => new Analysis(source, false, '', imports), TypeError);
+
+  const crashes: unknown[] = [];
+  const analysis = new Analysis(source, false, '', imports, error => crashes.push(error));
+  assert.equal(crashes.length, 1);
+  assert.equal(analysis.errors.length, 1);
+  assert.ok(analysis.syntax.tokens.some(token => analysis.types.facts(token).enumToken));
+  assert.ok(analysis.symbolsAt(source.length).E);
+});

@@ -1153,6 +1153,11 @@ export default class ASTBuilder {
     }, token);
   }
 
+  // the editor swaps in its own parser here
+  protected nested () {
+    return new ASTBuilder();
+  }
+
   /**
    * turns a template token into its text pieces and the expressions between them.
    * @param token - template token from the tokenizer.
@@ -1166,7 +1171,7 @@ export default class ASTBuilder {
       type: NodeType.TemplateLiteral,
       quasis,
       expressions: expressions.map(tokens => {
-        const parser = new ASTBuilder();
+        const parser = this.nested();
         parser.tokens = tokens;
         parser.typeTokens = this.typeTokens;
         parser.region = 'template part';
