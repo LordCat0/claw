@@ -19,8 +19,10 @@ const lockedDependencySchema = z.object({
   dependencies: z.optional(z.record(packageNameSchema, z.string())),
   integrity: z.optional(z.string().regex(/^sha512-[A-Za-z0-9+/]+={0,2}$/))
 }).refine(dependency => (
-  isLocalDependency(dependency.specifier) || 
+  isLocalDependency(dependency.specifier) || (
     typeof dependency.integrity !== 'undefined'
+      && !Object.values(dependency.dependencies || {}).some(isLocalDependency)
+  )
 ));
 
 export const lockFileSchema = z.object({
@@ -31,7 +33,11 @@ export const lockFileSchema = z.object({
 export const packageVersionSchema = z.object({
   version: semverSchema,
   license: z.string(),
-  dependencies: z.record(packageNameSchema, z.string()),
+  // Only local packages can point at local folders
+  dependencies: z.record(
+    packageNameSchema,
+    z.string().refine(value => !isLocalDependency(value))
+  ),
   dist: z.object({
     tarball: z.string().startsWith('/packages/'),
     integrity: z.string().regex(/^sha512-[A-Za-z0-9+/]+={0,2}$/)

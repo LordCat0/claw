@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { packageDirectory as installDirectory } from '../config.ts';
 import { packageSchema } from '../schemas.ts';
 import Compiler from '../compiler/src/compiler.ts';
 
@@ -7,16 +8,17 @@ export function createCompiler() {
   const compiler = new Compiler();
   compiler.on('resolveImport', ({ source, importer, resolve }) => {
     let directory = dirname(importer);
-    let packageDirectory = join(directory, 'claw_modules', source);
+    // Imports of local packages outside the project are installed here too
+    let packageDirectory = join(installDirectory, source);
 
     while (!existsSync(packageDirectory)) {
+      packageDirectory = join(directory, 'claw_modules', source);
       const parent = dirname(directory);
       if (parent === directory) {
         break;
       }
 
       directory = parent;
-      packageDirectory = join(directory, 'claw_modules', source);
     }
 
     const manifestPath = join(packageDirectory, 'claw.json');

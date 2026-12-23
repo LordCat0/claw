@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
-import { createWriteStream } from 'node:fs';
-import { mkdir, readFile, realpath, rm, symlink } from 'node:fs/promises';
-import { dirname, join, resolve, sep } from 'node:path';
+import { createWriteStream, readFileSync, realpathSync } from 'node:fs';
+import { mkdir, rm, symlink } from 'node:fs/promises';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { isDeepStrictEqual } from 'node:util';
 import { createGunzip } from 'node:zlib';
 import chalk from 'chalk';
 import { extract } from 'tar-stream';
@@ -27,6 +28,55 @@ import { getClawFile, writeDependencies } from '../util/claw-file.ts';
 const satisfiesAll = (version: string, constraints: string[]) =>
   constraints.every(specifier =>
     satisfies(version, specifier === 'latest' ? '*' : specifier));
+
+const localPath = (specifier: string) => specifier.replace(/^file:/, '');
+
+function findLocalPackage(name: string, specifier: string) {
+  const path = localPath(specifier);
+  try {
+    return realpathSync(path);
+  } catch {
+    throw new Error(`Local package ${name} was not found at ${resolve(path)}.`);
+  }
+}
+
+function readLocalPackage(name: string, specifier: string): LockedDependency {
+  const folder = findLocalPackage(name, specifier);
+
+  // Its paths start at its own folder, but the lock file's start at ours
+  const movePath = (value: string) => {
+    const path = localPath(value);
+    if (isAbsolute(path)) {
+      return value;
+    }
+
+    const target = resolve(folder, path);
+    return 'file:' + (isAbsolute(localPath(specifier))
+      ? target
+      : relative(process.cwd(), target).replaceAll(sep, '/') || '.');
+  };
+
+  try {
+    const { version, license = '', dependencies } = packageSchema.parse(
+      JSON.parse(readFileSync(join(folder, 'claw.json'), 'utf8'))
+    );
+    return {
+      specifier,
+      version,
+      license,
+      dependencies: dependencies && Object.fromEntries(
+        Object.entries(dependencies).map(([child, value]) => [
+          child,
+          isLocalDependency(value) ? movePath(value) : value
+        ])
+      )
+    };
+  } catch {
+    throw new Error(
+      `Local package ${name} has a missing or invalid claw.json file.`
+    );
+  }
+}
 
 async function resolveDependency(
   name: string,
@@ -98,18 +148,6 @@ async function resolveLock(
     const direct = Object.hasOwn(dependencies, name)
       ? dependencies[name]
       : undefined;
-    if (direct && isLocalDependency(direct)) {
-      const manifest = packageSchema.parse(JSON.parse(await readFile(
-        join(direct.replace(/^file:/, ''), 'claw.json'), 'utf8'
-      )));
-      resolved[name] = {
-        specifier: direct,
-        version: manifest.version,
-        license: manifest.license || ''
-      };
-      return;
-    }
-
     const constraints = [
       direct,
       ...Object.values(reachable.dependencies).map(dependency => {
@@ -123,23 +161,46 @@ async function resolveLock(
       return;
     }
 
-    const specifier = direct || constraints[0];
+    const folders = constraints.filter(isLocalDependency);
+    const specifier = direct || folders[0] || constraints[0];
+    const local = isLocalDependency(specifier);
+    // A folder in claw.json replaces whatever versions other packages want
+    const versions = local && direct
+      ? []
+      : constraints.filter(value => !isLocalDependency(value));
+    const conflict = `Conflicting versions requested for package ${name}.`;
+    if (folders.some(folder => !local || findLocalPackage(name, folder)
+      !== findLocalPackage(name, specifier))) {
+      throw new Error(conflict);
+    }
+
     const existing = resolved[name];
-    if (existing && satisfiesAll(existing.version, constraints)) {
-      existing.specifier = specifier;
+    if (existing && isLocalDependency(existing.specifier) === local
+      && satisfiesAll(existing.version, versions)) {
+      if (!local) {
+        existing.specifier = specifier;
+      }
       return;
     }
     if (resolving.includes(name)) {
-      throw new Error(`Conflicting versions requested for package ${name}.`);
+      throw new Error(conflict);
     }
 
     const locked = currentLock?.dependencies[name];
-    const dependency = locked?.specifier === specifier
-      && locked.dependencies !== undefined
-      && !refresh.includes(name)
-      && satisfiesAll(locked.version, constraints)
-      ? locked
-      : await resolveDependency(name, specifier, constraints);
+    let dependency: LockedDependency;
+    if (local) {
+      dependency = readLocalPackage(name, specifier);
+      if (!satisfiesAll(dependency.version, versions)) {
+        throw new Error(conflict);
+      }
+    } else {
+      dependency = locked?.specifier === specifier
+        && locked.dependencies !== undefined
+        && !refresh.includes(name)
+        && satisfiesAll(locked.version, versions)
+        ? locked
+        : await resolveDependency(name, specifier, versions);
+    }
 
     resolved[name] = dependency;
     resolving.push(name);
@@ -183,6 +244,14 @@ export function lockMatches(
       return false;
     }
 
+    // Local packages can change without a new version
+    if (isLocalDependency(locked.specifier) && !isDeepStrictEqual(
+      { ...locked.dependencies },
+      { ...readLocalPackage(name, locked.specifier).dependencies }
+    )) {
+      return false;
+    }
+
     checked[name] = true;
     pending.push(...Object.keys(locked.dependencies || {}));
   }
@@ -221,7 +290,7 @@ export function pruneLock(
 async function installPackage(name: string, dependency: LockedDependency) {
   const directory = join(packageDirectory, name);
   if (isLocalDependency(dependency.specifier)) {
-    const path = await realpath(dependency.specifier.replace(/^file:/, ''));
+    const path = findLocalPackage(name, dependency.specifier);
     if (path === directory || path.startsWith(directory + sep)) {
       throw new Error('A local package cannot link to its install directory.');
     }

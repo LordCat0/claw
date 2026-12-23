@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import {
   existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
@@ -9,8 +10,11 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { buffer } from 'node:stream/consumers';
 import { test, type TestContext } from 'node:test';
 import { stripVTControlCharacters } from 'node:util';
+import { gzipSync } from 'node:zlib';
+import { pack } from 'tar-stream';
 import init from '../src/commands/init.ts';
 import { lockFileSchema } from '../src/schemas.ts';
 import { getClawFile, writeDependencies } from '../src/util/claw-file.ts';
@@ -136,24 +140,112 @@ test('init refuses folders that are not empty', async t => {
 });
 
 // The install folder is fixed on import, so each command needs its own process
-function runCommand(name: string, args: string[] = []) {
+function spawnCommand(
+  name: string,
+  args: string[] = [],
+  registry: Record<string, string> = {}
+) {
   const url = new URL(`../src/commands/${name}.ts`, import.meta.url);
-  const result = spawnSync(process.execPath, [
+  const compiler = new URL('../../compiler/src/index.ts', import.meta.url);
+  return spawnSync(process.execPath, [
     '--input-type=module',
     '--eval',
-    `globalThis.fetch = () => { throw new Error('No network in tests.'); };
+    `import { registerHooks } from 'node:module';
+    registerHooks({
+      resolve: (source, context, next) => source === 'compiler'
+        ? { url: ${JSON.stringify(compiler)}, shortCircuit: true }
+        : next(source, context)
+    });
+    const registry = ${JSON.stringify(registry)};
+    globalThis.fetch = async url => {
+      const body = registry[decodeURIComponent(new URL(url).pathname)];
+      return body === undefined
+        ? new Response('', { status: 404 })
+        : new Response(Buffer.from(body, 'base64'));
+    };
     const { default: command } = await import(${JSON.stringify(url)});
     await command(${JSON.stringify(args)});`
   ], { encoding: 'utf8' });
+}
+
+function runCommand(...options: Parameters<typeof spawnCommand>) {
+  const result = spawnCommand(...options);
   assert.equal(result.status, 0, result.stderr);
 }
 
-function writeLocalPackage(name: string) {
-  mkdirSync(`../${name}`);
-  writeFileSync(`../${name}/claw.json`, JSON.stringify({
-    name, version: '1.0.0', type: 'package', main: 'index.claw'
+function failCommand(
+  error: RegExp,
+  ...options: Parameters<typeof spawnCommand>
+) {
+  const result = spawnCommand(...options);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, error);
+}
+
+type Dependencies = Record<string, string>;
+
+function writeLocalPackage(
+  name: string,
+  dependencies?: Dependencies,
+  source = '',
+  folder = `../${name}`
+) {
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(`${folder}/index.claw`, source);
+  writeFileSync(`${folder}/claw.json`, JSON.stringify({
+    name, version: '1.0.0', type: 'package', main: 'index.claw', dependencies
   }));
 }
+
+function writeApp(dependencies: Dependencies, source = '') {
+  writeFileSync('main.claw', source);
+  writeFileSync('claw.json', JSON.stringify({
+    name: 'app',
+    version: '1.0.0',
+    type: 'project',
+    sprites: { Stage: { script: 'main.claw' } },
+    dependencies
+  }));
+}
+
+// Answers for the paths that install asks the registry for
+async function registryPackage(
+  name: string,
+  dependencies: Dependencies = {},
+  source = '',
+  specifier = '1.0.0'
+) {
+  const archive = pack();
+  archive.entry({ name: 'index.claw' }, source);
+  archive.entry({ name: 'claw.json' }, JSON.stringify({
+    name, version: '1.0.0', type: 'package', main: 'index.claw', dependencies
+  }));
+  archive.finalize();
+  const content = gzipSync(await buffer(archive));
+  const encode = (value: object) =>
+    Buffer.from(JSON.stringify(value)).toString('base64');
+
+  return {
+    [`/packages/${name}`]: encode({ versions: ['1.0.0'] }),
+    [`/packages/${name}/${specifier}`]: encode({
+      version: '1.0.0',
+      license: '',
+      dependencies,
+      dist: {
+        tarball: `/packages/${name}/1.0.0/download`,
+        integrity: `sha512-${createHash('sha512')
+          .update(content)
+          .digest('base64')}`
+      }
+    }),
+    [`/packages/${name}/1.0.0/download`]: content.toString('base64')
+  };
+}
+
+const readLock = () => JSON.parse(readFileSync('claw-lock.json', 'utf8'));
+
+const exportNumber = (name: string, value: string) =>
+  `function ${name}() -> number { return ${value}; }\nexport ${name};\n`;
 
 test('install leaves an unchanged claw.json byte-identical', async t => {
   initFolder(t);
@@ -306,4 +398,157 @@ test('login keeps waiting when no browser can be opened', {
     symlinkSync(opener, opener);
     return loginWithPath(t, path);
   });
+});
+
+test('dependencies of local packages are installed and compile', async t => {
+  initFolder(t);
+  const registry = await registryPackage('remote', { deep: '1.0.0' },
+    'import { deep } from "deep";\n' + exportNumber('remote', 'deep()'));
+  Object.assign(registry, await registryPackage('deep', {},
+    exportNumber('deep', '1')));
+  writeLocalPackage('liba', { libb: 'file:./nested/libb', remote: '1.0.0' },
+    'import { libb } from "libb";\nimport { remote } from "remote";\n'
+      + exportNumber('liba', 'libb() + remote()'));
+  writeLocalPackage('libb', { libc: '../../../libc' },
+    'import { libc } from "libc";\n' + exportNumber('libb', 'libc()'),
+    '../liba/nested/libb');
+  writeLocalPackage('libc', undefined, exportNumber('libc', '3'));
+  writeApp({ liba: 'file:../liba' },
+    'import { liba } from "liba";\nprint(liba());');
+
+  // The app's packages win over copies installed in the package itself
+  mkdirSync('../liba/claw_modules/libb', { recursive: true });
+
+  runCommand('install', [], registry);
+  const installed = ['deep', 'liba', 'libb', 'libc', 'remote'];
+  const lock = readLock();
+  assert.deepEqual(readdirSync('claw_modules').sort(), installed);
+  assert.deepEqual(Object.keys(lock.dependencies).sort(), installed);
+  assert.equal(lock.dependencies.libb.specifier, 'file:../liba/nested/libb');
+  assert.equal(lock.dependencies.libc.specifier, 'file:../libc');
+  runCommand('build');
+  assert.ok(existsSync('project.sb3'));
+
+  runCommand('install', [], registry);
+  assert.deepEqual(readLock(), lock);
+  runCommand('ci', [], registry);
+  assert.deepEqual(readdirSync('claw_modules').sort(), installed);
+
+  runCommand('uninstall', ['liba']);
+  assert.deepEqual(readdirSync('claw_modules'), []);
+  assert.deepEqual(readLock().dependencies, {});
+  assert.deepEqual(
+    readdirSync('../liba').sort(),
+    ['claw.json', 'claw_modules', 'index.claw', 'nested']
+  );
+  assert.deepEqual(readdirSync('../liba/claw_modules/libb'), []);
+  assert.deepEqual(readdirSync('../libc').sort(), ['claw.json', 'index.claw']);
+});
+
+test('local packages can share dependencies and depend on each other', t => {
+  initFolder(t);
+  writeLocalPackage('liba', { shared: 'file:../shared', libb: 'file:../libb' });
+  writeLocalPackage('libb', { shared: '^1.0.0', liba: 'file:../liba' });
+  writeLocalPackage('shared');
+  writeApp({ liba: 'file:../liba', libb: '../libb' });
+  runCommand('install');
+  runCommand('ci');
+  assert.deepEqual(
+    readdirSync('claw_modules').sort(), ['liba', 'libb', 'shared']
+  );
+
+  runCommand('uninstall', ['liba']);
+  runCommand('ci');
+  assert.deepEqual(
+    readdirSync('claw_modules').sort(), ['liba', 'libb', 'shared']
+  );
+});
+
+test('install rejects conflicting dependencies of local packages', async t => {
+  initFolder(t);
+  const conflict = /Conflicting versions requested for package shared/;
+  const registry = await registryPackage('shared');
+  writeLocalPackage('shared');
+  writeLocalPackage('shared', undefined, '', '../other/shared');
+  writeLocalPackage('liba', { shared: 'file:../shared' });
+  writeApp({ liba: 'file:../liba', libb: 'file:../libb' });
+  for (const wanted of ['file:../other/shared', '^2.0.0']) {
+    writeLocalPackage('libb', { shared: wanted });
+    failCommand(conflict, 'install', [], registry);
+  }
+
+  writeApp({ liba: 'file:../liba', shared: '1.0.0' });
+  failCommand(conflict, 'install', [], registry);
+
+  writeLocalPackage('liba', { shared: '^2.0.0' });
+  failCommand(conflict, 'install', [], registry);
+  assert.equal(existsSync('claw_modules'), false);
+});
+
+test('install names local packages that are missing', t => {
+  initFolder(t);
+  writeLocalPackage('liba', { gone: 'file:../gone' });
+  writeApp({ liba: 'file:../liba' });
+  failCommand(/Local package gone was not found at .*gone/, 'install');
+
+  mkdirSync('../gone');
+  failCommand(/Local package gone has a missing or invalid claw\.json/,
+    'install');
+});
+
+test('changed dependencies of local packages update the lock file', t => {
+  initFolder(t);
+  const writeOldLock = () => writeFileSync('claw-lock.json', JSON.stringify({
+    lockfileVersion: 1,
+    dependencies: {
+      liba: { specifier: 'file:../liba', version: '1.0.0', license: '' }
+    }
+  }));
+  writeLocalPackage('liba');
+  writeLocalPackage('libb');
+  writeApp({ liba: 'file:../liba' });
+  writeOldLock();
+  runCommand('ci');
+
+  writeLocalPackage('liba', { libb: 'file:../libb' });
+  failCommand(/out of sync/, 'ci');
+  runCommand('install');
+  assert.ok(existsSync('claw_modules/libb/claw.json'));
+  runCommand('ci');
+
+  writeLocalPackage('liba');
+  failCommand(/out of sync/, 'ci');
+  runCommand('install');
+  assert.deepEqual(Object.keys(readLock().dependencies), ['liba']);
+});
+
+test('registry packages cannot link local folders', async t => {
+  initFolder(t);
+  writeLocalPackage('secret');
+  writeLocalPackage('liba', { remote: '1.0.0' });
+  for (const path of ['file:../secret', '../secret', join(process.cwd(), '..')]) {
+    const registry = await registryPackage('remote', { secret: path });
+    for (const dependencies of [
+      { remote: '1.0.0' }, { liba: 'file:../liba' }
+    ] as Dependencies[]) {
+      writeApp(dependencies);
+      failCommand(/Invalid metadata for package remote/,
+        'install', [], registry);
+    }
+    assert.equal(existsSync('claw_modules'), false);
+
+    assert.equal(lockFileSchema.safeParse({
+      lockfileVersion: 1,
+      dependencies: {
+        remote: {
+          specifier: '1.0.0',
+          version: '1.0.0',
+          license: '',
+          dependencies: { secret: path },
+          integrity: 'sha512-YQ=='
+        },
+        secret: { specifier: path, version: '1.0.0', license: '' }
+      }
+    }).success, false);
+  }
 });
