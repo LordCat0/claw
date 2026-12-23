@@ -2,7 +2,7 @@ import { rm } from 'node:fs/promises';
 import chalk from 'chalk';
 import { packageDirectory } from '../config.ts';
 import { pruneLock } from './install.ts';
-import { getClawFile, writeClawFile } from '../util/claw-file.ts';
+import { getClawFile, writeDependencies } from '../util/claw-file.ts';
 import { getClawLock, writeClawLock } from '../util/claw-lock.ts';
 
 export default async function uninstall (packages: string[]) {
@@ -42,7 +42,7 @@ export default async function uninstall (packages: string[]) {
   })));
 
   await Promise.all([
-    writeClawFile(clawFile),
+    writeDependencies(dependencies),
     nextLockFile && writeClawLock(nextLockFile)
   ]);
 

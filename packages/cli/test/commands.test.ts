@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import {
   existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
   rmSync, writeFileSync
@@ -9,6 +10,7 @@ import { test, type TestContext } from 'node:test';
 import { stripVTControlCharacters } from 'node:util';
 import init from '../src/commands/init.ts';
 import { lockFileSchema } from '../src/schemas.ts';
+import { getClawFile, writeDependencies } from '../src/util/claw-file.ts';
 import { formatTrace, parseError } from '../src/util/trace.ts';
 
 test('rejects lock entries that could delete files outside claw_modules', () => {
@@ -128,4 +130,95 @@ test('init refuses folders that are not empty', async t => {
     rmSync(file);
   }
   assert.deepEqual(output, []);
+});
+
+// The install folder is fixed on import, so each command needs its own process
+function runCommand(name: string, args: string[] = []) {
+  const url = new URL(`../src/commands/${name}.ts`, import.meta.url);
+  const result = spawnSync(process.execPath, [
+    '--input-type=module',
+    '--eval',
+    `globalThis.fetch = () => { throw new Error('No network in tests.'); };
+    const { default: command } = await import(${JSON.stringify(url)});
+    await command(${JSON.stringify(args)});`
+  ], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+}
+
+function writeLocalPackage(name: string) {
+  mkdirSync(`../${name}`);
+  writeFileSync(`../${name}/claw.json`, JSON.stringify({
+    name, version: '1.0.0', type: 'package', main: 'index.claw'
+  }));
+}
+
+test('install leaves an unchanged claw.json byte-identical', async t => {
+  initFolder(t);
+  await init([]);
+  const starter = readFileSync('claw.json', 'utf8');
+  runCommand('install');
+  assert.equal(readFileSync('claw.json', 'utf8'), starter);
+
+  writeLocalPackage('lib');
+  const source = `{
+    "custom": { "nested": [1, 2] },
+    "type": "package",
+    "dependencies": { "lib": "file:../lib" },
+    "name": "my-claw", "version": "1.0.0",
+    "main": "index.claw"
+}`;
+  writeFileSync('claw.json', source);
+  runCommand('install');
+  assert.ok(existsSync('claw_modules/lib/claw.json'));
+  assert.equal(readFileSync('claw.json', 'utf8'), source);
+});
+
+test('uninstall changes only the dependencies in claw.json', async t => {
+  initFolder(t);
+  await init([]);
+  writeLocalPackage('first');
+  writeLocalPackage('second');
+  const manifest = {
+    ...readManifest(),
+    description: 'mine',
+    dependencies: { first: 'file:../first', second: 'file:../second' },
+    custom: { nested: { deep: [true, null] } }
+  };
+  writeFileSync('claw.json', JSON.stringify(manifest, null, '\t'));
+  runCommand('install');
+  runCommand('uninstall', ['first']);
+
+  assert.equal(readFileSync('claw.json', 'utf8'), JSON.stringify({
+    ...manifest,
+    dependencies: { second: 'file:../second' }
+  }, null, '\t'));
+  assert.equal(existsSync('claw_modules/first'), false);
+});
+
+test('new dependencies keep the other fields and line endings', async t => {
+  initFolder(t);
+  await init(['--package']);
+  const manifest = { ...readManifest(), custom: 'line\nbreak' };
+  const format = (value: object) =>
+    `${JSON.stringify(value, null, 4)}\n`.replaceAll('\n', '\r\n');
+  writeFileSync('claw.json', format(manifest));
+  await writeDependencies({ lib: '1.0.0' });
+
+  assert.equal(
+    readFileSync('claw.json', 'utf8'),
+    format({ ...manifest, dependencies: { lib: '1.0.0' } })
+  );
+});
+
+test('fields claw does not know are kept out of the loaded manifest', async t => {
+  initFolder(t);
+  await init([]);
+  const manifest = { ...readManifest(), custom: 'mine' };
+  writeFileSync('claw.json', JSON.stringify(manifest));
+  assert.equal('$schema' in getClawFile(), false);
+  assert.equal('custom' in getClawFile(), false);
+
+  manifest.sprites.Stage.custom = 'mine';
+  writeFileSync('claw.json', JSON.stringify(manifest));
+  assert.throws(getClawFile, /Invalid claw\.json file/);
 });

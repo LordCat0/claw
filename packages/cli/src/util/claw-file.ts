@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { projectSchema, packageSchema } from '../schemas.ts';
 
 export function getClawFile() {
@@ -26,9 +26,21 @@ export function getClawFile() {
   return result.data;
 }
 
-export function writeClawFile(clawFile: ReturnType<typeof getClawFile>) {
-  return writeFile(
+// Edits the file itself, as getClawFile leaves out fields it does not know
+export async function writeDependencies(dependencies: Record<string, string>) {
+  const source = await readFile('claw.json', 'utf-8');
+  const clawFile = JSON.parse(source);
+  if (JSON.stringify(clawFile.dependencies || {})
+    === JSON.stringify(dependencies)) {
+    return;
+  }
+
+  clawFile.dependencies = dependencies;
+  const indent = source.match(/^\s*\{\s*?\n([ \t]+)/)?.[1] || 2;
+  const newline = source.includes('\r\n') ? '\r\n' : '\n';
+  const ending = source.match(/\s*$/)?.[0] || '';
+  await writeFile(
     'claw.json',
-    `${JSON.stringify(clawFile, null, 2)}\n`
+    JSON.stringify(clawFile, null, indent).replaceAll('\n', newline) + ending
   );
 }

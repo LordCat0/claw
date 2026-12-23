@@ -22,7 +22,7 @@ import {
   type ClawLock,
   type LockedDependency
 } from '../util/claw-lock.ts';
-import { getClawFile, writeClawFile } from '../util/claw-file.ts';
+import { getClawFile, writeDependencies } from '../util/claw-file.ts';
 
 const satisfiesAll = (version: string, constraints: string[]) =>
   constraints.every(specifier =>
@@ -320,9 +320,8 @@ export default async function install(packages: string[]) {
 
   await installLockedPackages(lockFile);
 
-  clawFile.dependencies = dependencies;
   await Promise.all([
-    writeClawFile(clawFile),
+    writeDependencies(dependencies),
     writeClawLock(lockFile)
   ]);
 
