@@ -403,3 +403,25 @@ test('places syntax errors in the editor', () => {
     assert.deepEqual(errors.map(error => [error.message, error.start]), [[message, start]], source);
   }
 });
+
+test('reports a repeated name once, at the name itself', () => {
+  const cases = [
+    ['const var a = 1;\nvar ', 'a = 2;'],
+    ['function f(a) {\n  const var ', 'a = 1;\n}'],
+    ['function f(a, ', 'a) {}'],
+    ['var a = 1;\nenum ', 'a { x = 1 }']
+  ];
+  for (const [before, after] of cases) {
+    const start = before.length;
+    assert.deepEqual(new Analysis(before + after).errors, [{
+      message: '"a" is already defined in this scope.',
+      start,
+      end: start + 1
+    }]);
+  }
+
+  const enums = new Analysis('enum A { x = 1 }\nenum A { x = 2 }');
+  assert.deepEqual(enums.errors.map(error => error.message), [
+    "Type 'A' is already defined."
+  ]);
+});

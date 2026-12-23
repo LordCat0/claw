@@ -181,7 +181,7 @@ export class Analysis {
     this.types.check(this.syntax);
     for (const problem of this.types.problems) {
       if (problem.file === file) {
-        this.report(problem.message, problem.token as SourceToken);
+        this.report(problem.message, (problem.name ?? problem.token) as SourceToken);
       }
     }
     const root: Scope = {
@@ -278,8 +278,8 @@ export class Analysis {
 
   define (scope: Scope, token: SourceToken, binding: Omit<Symbol, 'name' | 'declaration'>) {
     const name = String(token.value);
+    // the type checker already reports these
     if (scope.symbols.some(symbol => symbol.name === name)) {
-      this.report(`"${name}" is already defined in this scope.`, token);
       return;
     }
     const symbol: Symbol = {

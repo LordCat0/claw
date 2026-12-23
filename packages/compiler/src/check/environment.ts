@@ -72,6 +72,8 @@ interface TypeProblem {
   file: string;
   token: Token;
   message: string;
+  // the name to underline in editors, when the token only starts its statement
+  name?: Token;
 }
 
 const utilityArity: Record<string, number> = {
@@ -254,36 +256,42 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
   }
 
   /**
-   * adds a value binding and reports name clashes involving enums.
+   * adds a value binding and reports names already taken in the same scope.
    * @param scope - scope receiving the binding.
    * @param module - module used for error locations.
-   * @param node - declaration or import that introduces the name.
+   * @param node - declaration, import or function that introduces the name.
    * @param name - binding name.
    * @param type - type to assign to the binding.
-   * @param [token] - token to mark if the name clashes.
+   * @param [token] - token of the name itself, for editors to underline.
    * @returns {void}
    */
   protected defineValue (
     scope: TypeScope,
     module: CheckedModule,
-    node: Statement,
+    node: object,
     name: string,
     type: ValueType,
     token = this.nameToken(node)
   ) {
-    if (
-      Object.hasOwn(scope.values, name) &&
-      (isEnum(type) || isEnum(scope.values[name]))
-    ) {
+    if (Object.hasOwn(scope.values, name)) {
+      // two enums already clash as types
+      if (isEnum(type) && isEnum(scope.values[name])) {
+        return;
+      }
+
       this.report(
         module,
         node,
-        `'${name}' is already defined in this scope.`,
+        `"${name}" is already defined in this scope.`,
+        undefined,
         token
       );
-    } else {
-      scope.values[name] = type;
+
+      // either one could be meant, so don't complain about how it gets used
+      type = 'any';
     }
+
+    scope.values[name] = type;
   }
 
   /**
@@ -292,19 +300,22 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
    * @param node - syntax node used for the default location.
    * @param message - error message to record.
    * @param [token] - token to mark instead of the node's starting token.
+   * @param [name] - name for editors to underline instead of the token.
    * @returns {void}
    */
   report (
     module: CheckedModule,
     node: object,
     message: string,
-    token = sourceOf(node).location
+    token = sourceOf(node).location,
+    name?: Token
   ) {
     if (token) {
       this.problems.push({
         file: module.source.file,
         token,
-        message
+        message,
+        name
       });
     }
   }

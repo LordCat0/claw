@@ -84,8 +84,9 @@ class TypeChecker extends TypeEnvironment {
       const type = annotation
         ? this.resolveAnnotation(annotation, scope, module)
         : contextual[index]?.type || 'any';
-      this.hover(this.nameToken(node.body, index), type);
-      local.values[name] = type;
+      const token = this.nameToken(node.body, index);
+      this.hover(token, type);
+      this.defineValue(local, module, node, name, type, token);
 
       return {
         name,

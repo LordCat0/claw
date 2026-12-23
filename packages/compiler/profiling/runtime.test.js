@@ -1880,6 +1880,47 @@ test('events can use names from further down', async () => {
   assert.deepEqual(output, ['named', '30', '7', 'inner']);
 });
 
+test('inner scopes can reuse names from outside', async () => {
+  const output = await execute(`
+    type a = number;
+    const var a: a = 1;
+    const var round = "mine";
+    { const var a = 2; print(a); }
+    { var a = 3; print(a); }
+    function body() { const var a = 4; print(a); }
+    function param(a) { print(a); }
+    function body2() { const var body2 = 6; print(body2); }
+    body();
+    param(5);
+    body2();
+    for (var a = 7; a < 8; a++) { print(a); const var a = 8; print(a); }
+    for (var a of [9]) { print(a); const var a = 10; print(a); }
+    try { const var b = 11; print(b); throw 12; } catch (a) { const var b = 13; print(a); print(b); }
+    switch (a) { case 1: { const var a = 14; print(a); } case 2: { var a = 15; print(a); } }
+    print(a);
+    print(round);
+  `);
+
+  assert.deepEqual(output, [
+    '2',
+    '3',
+    '4',
+    '5',
+    '6',
+    '7',
+    '8',
+    '9',
+    '10',
+    '11',
+    '12',
+    '13',
+    '14',
+    '15',
+    '1',
+    'mine'
+  ]);
+});
+
 test('waitUntil checks conditions with helpers every tick', async () => {
   const output = await execute(`
     var n = 0;

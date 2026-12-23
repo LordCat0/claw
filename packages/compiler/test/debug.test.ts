@@ -225,6 +225,52 @@ test('build errors point at the line that broke', async () => {
   }
 });
 
+test('a name can only be declared once per scope', async () => {
+  const cases: [string, string, string][] = [
+    ['const var a = 5;\nvar a = 10;\nprint(a);', '2:1', 'a'],
+    ['const var a = 5;\nconst var a = 10;\nprint(a);', '2:1', 'a'],
+    ['const var a = 5;\nfunction a() {}', '2:1', 'a'],
+    ['function a() {}\nconst var a = 5;', '2:1', 'a'],
+    ['list a = [1, 2];\nconst var a = 5;\nprint(a);', '2:1', 'a'],
+    ['var a = 1;\nfunction f() { a++; }\nvar a = "x";\nf();', '3:1', 'a'],
+    ['export const var a = 1;\nexport const var a = 2;', '2:8', 'a'],
+    ['enum A { x = 1 }\nconst var A = 1;\nprint(A);', '2:1', 'A'],
+    ['const var A = 1;\nenum A { x = 1 }\nprint(A.x);', '2:1', 'A'],
+    ['import { K } from "./lib";\nconst var K = 7;\nprint(K);', '2:1', 'K'],
+    ['const var K = 7;\nimport { K } from "./lib";\nprint(K);', '2:1', 'K'],
+    ['function unused() {\n  const var a = 1;\n  var a = 2;\n}', '3:3', 'a'],
+    ['function unused(a) {\n  const var a = 1;\n}', '2:3', 'a'],
+    ['function unused(a, a) {}', '1:1', 'a'],
+    ['var f = function(a) {\n  const var a = 1;\n};', '2:3', 'a'],
+    ['try {\n} catch (e) {\n  const var e = 1;\n}', '3:3', 'e'],
+    ['if (false) {\n  const var a = 1;\n  var a = 2;\n}', '3:3', 'a'],
+    [
+      'switch (sprite.x) {\n  case 0: const var a = 1;\n  case 1: var a = 2;\n}',
+      '3:11',
+      'a'
+    ]
+  ];
+
+  for (const [source, position, name] of cases) {
+    await assert.rejects(build({
+      'main.claw': source,
+      'lib.claw': 'const var K = 3;\nexport { K };'
+    }), error => {
+      assert.equal(
+        basename((error as Error).message),
+        `main.claw:${position}: "${name}" is already defined in this scope.`,
+        source
+      );
+
+      return true;
+    });
+  }
+
+  await assert.rejects(build({
+    'main.claw': 'enum A { x = 1 }\nenum A { x = 2 }'
+  }), /main\.claw:2:6: Type 'A' is already defined\.$/);
+});
+
 test('build errors inside an imported function name its own file', async () => {
   await assert.rejects(build({
     'main.claw': `
