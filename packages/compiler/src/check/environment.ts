@@ -136,8 +136,13 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
     return this.annotations[id];
   }
 
+  /**
+   * formats a type for hover text, which has room for all of it.
+   * @param type - type to format.
+   * @returns readable type text for editor hints.
+   */
   describe (type: ValueType) {
-    return this.rules.describe(type);
+    return this.rules.describe(type, true);
   }
 
   /**
@@ -789,6 +794,7 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
         values = {
           [names[0]]: {
             kind: 'object',
+            name: names[0],
             members: values
           }
         };

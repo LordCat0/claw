@@ -30,6 +30,8 @@ export type ValueType =
   | EnumValue
   | {
       kind: 'object';
+      // what claw calls it, unless it was put together with Pick or Omit
+      name?: string;
       members: Record<string, ValueType>;
     };
 
@@ -145,6 +147,9 @@ export const primitives: Primitive[] = [
   'sound'
 ];
 
+// error messages cut off types that list more names than this
+const SHOWN_NAMES = 10;
+
 export class TypeSystem {
   /**
    * turns compiler bindings into the types visible to claw programs.
@@ -160,6 +165,7 @@ export class TypeSystem {
               name,
               binding.struct?.type || {
                 kind: 'object',
+                name,
                 members: this.bindingTypes(binding.members)
               }
             ];
@@ -201,11 +207,17 @@ export class TypeSystem {
   }
 
   /**
-   * formats a type for error messages and hover text.
+   * formats a type for error messages, or in full for hover text.
    * @param type - type to format.
+   * @param [full=false] - whether to spell out namespaces and long types.
    * @returns readable type text for errors and editor hints.
    */
-  describe (type: ValueType): string {
+  describe (type: ValueType, full = false): string {
+    const shorten = (names: string[]) =>
+      full || names.length <= SHOWN_NAMES
+        ? names
+        : [...names.slice(0, SHOWN_NAMES), '...'];
+
     if (typeof type === 'string') {
       return type;
     }
@@ -218,7 +230,7 @@ export class TypeSystem {
       case 'literal':
         return JSON.stringify(type.value);
       case 'array': {
-        const element = this.describe(type.element);
+        const element = this.describe(type.element, full);
         const group =
           typeof type.element === 'object' &&
           (type.element.kind === 'union' || type.element.kind === 'function');
@@ -227,25 +239,27 @@ export class TypeSystem {
       }
 
       case 'union':
-        return type.members
-          .map(member => {
-            const text = this.describe(member);
+        return shorten(
+          type.members.map(member => {
+            const text = this.describe(member, full);
 
             return typeof member === 'object' && member.kind === 'function'
               ? `(${text})`
               : text;
           })
-          .join(' | ');
+        ).join(' | ');
       case 'function': {
         const params = type.params.map(
-          param => `${param.name}: ${this.describe(param.type)}`
+          param => `${param.name}: ${this.describe(param.type, full)}`
         );
 
-        return `(${params.join(', ')}) -> ${this.describe(type.result())}`;
+        return `(${params.join(', ')}) -> ${this.describe(type.result(), full)}`;
       }
 
       case 'object':
-        return `{ ${Object.keys(type.members).join(', ')} }`;
+        return !full && type.name
+          ? type.name
+          : `{ ${shorten(Object.keys(type.members)).join(', ')} }`;
     }
   }
 
@@ -502,6 +516,36 @@ export class TypeSystem {
       if (members.every(Boolean)) {
         return this.union(members);
       }
+    }
+  }
+
+  /**
+   * lists the properties a type has, to suggest one for a misspelled name.
+   * @param type - type being accessed.
+   * @returns every name that member would find.
+   */
+  memberNames (type: ValueType): string[] {
+    if (isText(type)) {
+      return Object.keys(textMembers);
+    }
+
+    if (typeof type !== 'object') {
+      return [];
+    }
+
+    switch (type.kind) {
+      case 'object':
+        return Object.keys(type.members);
+      case 'struct':
+        return Object.keys(type.properties);
+      case 'array':
+        return ['length', 'contents'];
+      case 'union':
+        return type.members
+          .flatMap(member => this.memberNames(member))
+          .filter(name => this.member(type, name));
+      default:
+        return [];
     }
   }
 

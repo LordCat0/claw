@@ -425,3 +425,61 @@ test('ordering comparisons cannot be chained', async () => {
     });
   }
 });
+
+test('misspelled properties get a short error that says what was meant', async () => {
+  const point = 'struct Point { x: number, color: string }\n';
+
+  for (const [source, reason] of [
+    ['sprite.sayy("hi");', "sprite has no property 'sayy'. Did you mean 'say'?"],
+    ['print(project.anser);', "project has no property 'anser'. Did you mean 'answer'?"],
+    ['print(math.sqr(2));', "math has no property 'sqr'. Did you mean 'sqrt'?"],
+    ['thread.sotp();', "thread has no property 'sotp'. Did you mean 'stop'?"],
+    ['variables.Show();', "variables has no property 'Show'. Did you mean 'show'?"],
+    ["import p from 'pen'; p.stmap();", "p has no property 'stmap'. Did you mean 'stamp'?"],
+    ['function f(who: sprite) { who.hdie(); }', "who has no property 'hdie'. Did you mean 'hide'?"],
+    ['function f() { return sprite; } f().shwo();', "sprite has no property 'shwo'. Did you mean 'show'?"],
+    ['enum Color { Red, Green } print(Color.Gren);', "Enum 'Color' has no member 'Gren'. Did you mean 'Green'?"],
+    [`${point}var p: Point = { x: 1, color: "" }; print(p.colour);`,
+      "Type 'Point' has no property 'colour'. Did you mean 'color'?"],
+    [`${point}var p: Point = { x: 1, color: "", colr: "" };`,
+      "Struct 'Point' has no property 'colr'. Did you mean 'color'?"],
+    ['print("crab".lenght);', "Type 'string' has no property 'lenght'. Did you mean 'length'?"],
+    ['list a = [1]; print(a.lenght);', "Type 'number[]' has no property 'lenght'. Did you mean 'length'?"],
+    ['list a = [1]; a.pussh(2);', "List has no method 'pussh'. Did you mean 'push'?"],
+    // a bad guess is worse than none
+    ['print(math.min(1, 2));', "math has no property 'min'."],
+    ['print(math.sign(2));', "math has no property 'sign'."],
+    ['print(sprite.z);', "sprite has no property 'z'."],
+    ['sprite.toString();', "sprite has no property 'toString'."]
+  ]) {
+    await assert.rejects(build({
+      'main.claw': source
+    }), error => {
+      assert.equal((error as Error).message.replace(/^.*?:\d+:\d+: /, ''), reason);
+
+      return true;
+    });
+  }
+});
+
+test('errors name builtin objects instead of listing everything in them', async () => {
+  for (const [source, reason] of [
+    ['sprite();', "Type 'sprite' is not callable."],
+    ['print(sprite[0]);', "Type 'sprite' cannot be indexed."],
+    ['var x: number = sprite;', "Type 'sprite' is not assignable to type 'number'."],
+    ['for (var x of sprite) { print(x); }', "Type 'sprite' is not a list, so it cannot be looped over."],
+    ['var f: (who: sprite) -> number = 3;', "Type '3' is not assignable to type '(who: sprite) -> number'."],
+    ['var a: Pick<sprite, "x" | "y"> = 3;', "Type '3' is not assignable to type '{ x, y }'."],
+    ['var a: Omit<math, "random"> = 3;',
+      "Type '3' is not assignable to type " +
+        "'{ round, abs, floor, ceil, sqrt, sin, cos, tan, asin, acos, ... }'."]
+  ]) {
+    await assert.rejects(build({
+      'main.claw': source
+    }), error => {
+      assert.equal((error as Error).message.replace(/^.*?:\d+:\d+: /, ''), reason);
+
+      return true;
+    });
+  }
+});

@@ -8,6 +8,7 @@ import {
   type FunctionDeclaration,
   type FunctionExpression,
   type Literal,
+  type MemberExpression,
   type Statement,
   type StructLiteral,
   type VarDeclaration
@@ -30,6 +31,8 @@ import {
   type ThrowCheck,
   type ValueType
 } from './check/values.ts';
+import { listMethods } from './blocks/categories/list-bindings.ts';
+import { suggest } from './util/suggest.ts';
 
 export {
   primitives,
@@ -671,7 +674,7 @@ class TypeChecker extends TypeEnvironment {
           this.report(
             module,
             node.list,
-            `Type '${this.describe(list)}' is not a list, so it cannot be looped over.`
+            `Type '${this.rules.describe(list)}' is not a list, so it cannot be looped over.`
           );
         }
 
@@ -896,7 +899,12 @@ class TypeChecker extends TypeEnvironment {
       }
 
       default:
-        this.report(module, node.callee, `List has no method '${property}'.`);
+        this.report(
+          module,
+          node.callee,
+          `List has no method '${property}'.` +
+            suggest(property, Object.keys(listMethods))
+        );
 
         return 'any';
     }
@@ -1096,7 +1104,8 @@ class TypeChecker extends TypeEnvironment {
         this.report(
           module,
           property,
-          `Struct '${type.name}' has no property '${name}'.`
+          `Struct '${type.name}' has no property '${name}'.` +
+            suggest(name, this.rules.memberNames(type))
         );
       } else if (!Object.hasOwn(missing, name)) {
         this.report(module, property, `Duplicate property '${name}'.`);
@@ -1288,7 +1297,8 @@ class TypeChecker extends TypeEnvironment {
               this.report(
                 module,
                 node,
-                `Enum '${enumeration.name}' has no member '${node.property}'.`
+                `Enum '${enumeration.name}' has no member '${node.property}'.` +
+                  suggest(node.property, Object.keys(enumeration.members))
               );
 
               return 'any';
@@ -1340,12 +1350,7 @@ class TypeChecker extends TypeEnvironment {
         }
 
         if (!member) {
-          const description = this.rules.describe(object);
-          this.report(
-            module,
-            node,
-            `Type '${description}' has no property '${node.property}'.`
-          );
+          this.missingProperty(node, object, module);
         }
 
         return member || 'any';
@@ -1387,6 +1392,33 @@ class TypeChecker extends TypeEnvironment {
       case NodeType.CallExpression:
         return this.checkCall(node, scope, module);
     }
+  }
+
+  /**
+   * reports a property that doesn't exist, calling namespaces what the code calls them.
+   * @param node - property access to report.
+   * @param type - type of the object being accessed.
+   * @param module - module used for the error.
+   * @returns {void}
+   */
+  private missingProperty (
+    node: MemberExpression,
+    type: ValueType,
+    module: CheckedModule
+  ) {
+    const { object, property } = node;
+    let owner = `Type '${this.rules.describe(this.rules.widen(type))}'`;
+
+    if (typeof type === 'object' && type.kind === 'object') {
+      owner = object.type === NodeType.Identifier ? object.name : type.name || owner;
+    }
+
+    this.report(
+      module,
+      node,
+      `${owner} has no property '${property}'.` +
+        suggest(property, this.rules.memberNames(type))
+    );
   }
 
   /**
@@ -1523,12 +1555,7 @@ class TypeChecker extends TypeEnvironment {
         (receiver === 'any' && Object.hasOwn(textMembers, callee.property));
 
       if (!type) {
-        const description = this.rules.describe(receiver);
-        this.report(
-          module,
-          callee,
-          `Type '${description}' has no property '${callee.property}'.`
-        );
+        this.missingProperty(callee, receiver, module);
 
         return 'any';
       }

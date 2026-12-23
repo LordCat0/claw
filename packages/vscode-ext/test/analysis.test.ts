@@ -437,3 +437,12 @@ test('reports chained comparisons once', () => {
   }
   assert.deepEqual(new Analysis('var a = 1; print(a < 2 == a > 0);').errors, []);
 });
+
+test('hovers list what a builtin object has, while errors just name it', () => {
+  const { hover } = atCursor('print(|thread);');
+  assert.equal(hover, '{ stop }');
+  assert.match(atCursor('print(|math);').hover, /^\{ random, .*, pow10 \}$/);
+
+  const { errors } = new Analysis('sprite.sayy("hi");');
+  assert.equal(errors[0].message, "sprite has no property 'sayy'. Did you mean 'say'?");
+});
