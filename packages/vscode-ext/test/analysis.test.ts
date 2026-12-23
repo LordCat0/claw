@@ -3,7 +3,11 @@ import { test } from 'node:test';
 import { Analysis } from '../src/analysis.ts';
 import { Imports } from '../src/imports.ts';
 import { parse } from '../src/parser.ts';
-import { readFileSync } from 'node:fs';
+import {
+  mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const testFile = fileURLToPath(new URL('example.test.claw', import.meta.url));
@@ -602,4 +606,64 @@ test('reports writes to parameters and constants once', () => {
       end: start + 1
     }], source);
   }
+});
+
+test('resolves bare imports to installed packages before local files', t => {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'claw-imports-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const main = path.join(root, 'main.claw');
+  const nested = path.join(root, 'folder', 'nested.claw');
+  const local = path.join(root, 'numbers.claw');
+  const modules = path.join(root, 'claw_modules');
+  const installed = path.join(modules, 'numbers');
+  const manifest = path.join(installed, 'claw.json');
+  const index = path.join(installed, 'index.claw');
+  mkdirSync(path.dirname(nested));
+  for (const file of [local, path.join(root, 'pen.claw'), path.join(root, 'folder', 'numbers.claw')]) {
+    writeFileSync(file, '');
+  }
+  const resolve = (source: string, importer = main) => new Imports('', importer).resolve(source, importer)?.file;
+
+  // the package is tracked while the file is used, so installing it refreshes
+  const before = new Imports('', main);
+  assert.equal(before.resolve('numbers', main)?.file, local);
+  assert.ok(before.files[local]);
+  assert.ok(before.files[manifest]);
+  assert.throws(() => resolve('gone'), /Cannot find package 'gone'/);
+
+  mkdirSync(installed, { recursive: true });
+  assert.throws(() => resolve('numbers'), /Package 'numbers' has no claw\.json file/);
+  writeFileSync(manifest, '{}');
+  assert.throws(() => resolve('numbers'), /Package 'numbers' has no main file/);
+  writeFileSync(manifest, '{ "main": "index.claw" }');
+  assert.throws(() => resolve('numbers'), /ENOENT/);
+  writeFileSync(index, '');
+
+  const after = new Imports('', main);
+  assert.equal(after.resolve('numbers', main)?.file, index);
+  assert.ok(after.files[local]);
+  assert.ok(after.files[manifest]);
+  assert.ok(after.files[index]);
+  assert.equal(resolve('numbers', nested), index);
+  assert.equal(resolve('./numbers'), local);
+  assert.equal(resolve('../numbers', nested), local);
+  assert.equal(resolve('numbers.claw'), local);
+  assert.equal(resolve('folder/numbers'), path.join(root, 'folder', 'numbers.claw'));
+  assert.equal(resolve('pen'), path.join(root, 'pen.claw'));
+
+  // the package's own files mean their sibling
+  const sibling = path.join(installed, 'numbers.claw');
+  writeFileSync(sibling, '');
+  assert.equal(resolve('numbers', index), sibling);
+
+  const sources = Imports.sources(main);
+  assert.ok(sources.includes('numbers'));
+  assert.ok(sources.includes('./numbers'));
+
+  // a link to a local package that is gone
+  rmSync(installed, { recursive: true });
+  symlinkSync(path.join(root, 'gone'), installed, 'junction');
+  assert.throws(() => resolve('numbers'), /Package 'numbers' has no claw\.json file/);
+  rmSync(installed);
+  assert.equal(resolve('numbers'), local);
 });

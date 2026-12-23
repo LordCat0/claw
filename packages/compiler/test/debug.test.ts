@@ -136,6 +136,61 @@ export half;
   assert.ok(json.includes('at src/main.claw:6:7"'));
 });
 
+test('bare names ask for a package before using a local file', async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'claw-imports-')));
+  const files = {
+    'main.claw': `
+import { a } from 'both';
+import type { B } from 'types';
+import { b } from './both';
+import { c } from 'both.claw';
+import { d } from 'folder/both';
+import { down } from 'pen';
+`,
+    'both.claw': 'export var a = 1;\nexport var b = 2;\nexport var c = 3;\n',
+    'types.claw': 'export type B = number;\n',
+    'pen.claw': 'export var down = 1;\n',
+    'folder/both.claw': 'export var d = 4;\n'
+  };
+
+  try {
+    await mkdir(join(root, 'folder'));
+    for (const [name, source] of Object.entries(files)) {
+      await writeFile(join(root, name), source);
+    }
+
+    const sprites = {
+      Stage: {
+        script: join(root, 'main.claw')
+      }
+    };
+    const asked: Record<string, string | undefined> = {};
+    const compiler = new Compiler();
+    compiler.on('resolveImport', ({ source, local, resolve }) => {
+      asked[source] = local;
+      resolve(local);
+    });
+    await compiler.compile(sprites);
+    assert.deepEqual(asked, {
+      both: join(root, 'both.claw'),
+      types: join(root, 'types.claw')
+    });
+
+    // local files keep working when nothing can look up packages
+    await new Compiler().compile(sprites);
+    await writeFile(join(root, 'main.claw'), "import { x } from 'gone';\n");
+    await assert.rejects(
+      new Compiler().compile(sprites),
+      /main\.claw:1:1: Cannot import 'gone'\. No import resolver is registered\./
+    );
+  } finally {
+    await rm(root, {
+      recursive: true,
+      force: true
+    });
+  }
+});
+
 test('failed assertions know which line they came from', async () => {
   const { compiler } = await build({
     'tests/math.test.claw': `

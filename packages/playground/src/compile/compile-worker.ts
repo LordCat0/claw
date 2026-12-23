@@ -28,7 +28,12 @@ async function compile ({ id, code }: CompileRequest): Promise<CompileResult> {
 
   try {
     const compiler = new Compiler();
-    compiler.on('resolveImport', ({ source, reject }) => {
+    compiler.on('resolveImport', ({ source, local, resolve, reject }) => {
+      if (local) {
+        resolve(local);
+        return;
+      }
+
       reject(new Error(`Packages like '${source}' aren't available in the playground yet.`));
     });
 

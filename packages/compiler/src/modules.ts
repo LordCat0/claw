@@ -12,6 +12,7 @@ import loadExtension, {
   resolveExtensionImport,
   type LoadedExtension
 } from './util/load-extension.ts';
+import { isPackageImport } from './util/package-import.ts';
 import ClawSyntaxError from './util/syntax-error.ts';
 import {
   NodeType,
@@ -29,12 +30,16 @@ export class Modules {
   private files: Record<string, Module> = Object.create(null);
   private pending: Module[] = [];
   private extensions: Record<string, LoadedExtension> = Object.create(null);
-  private resolve: (source: string, importer: string) => Promise<string>;
+  private resolve: (
+    source: string,
+    importer: string,
+    local?: string
+  ) => Promise<string>;
   private testing: boolean;
 
   /**
    * connects type checking to the modules loaded by this resolver.
-   * @param resolve - resolver for imports that are not local files or extensions.
+   * @param resolve - resolver for packages, given the local file to use when none is installed.
    * @param testing - whether test files can use testing blocks.
    */
   constructor (resolve: Modules['resolve'], testing: boolean) {
@@ -165,7 +170,7 @@ export class Modules {
   }
 
   /**
-   * loads a local module, asset, or extension for an import.
+   * loads a local module, package, asset, or extension for an import.
    * @param module - module containing the import.
    * @param node - import statement to load.
    * @param node.source - import specifier.
@@ -198,14 +203,15 @@ export class Modules {
     const explicit = source.endsWith('.claw');
     const file = path.resolve(directory, explicit ? source : source + '.claw');
     const local =
-      explicit ||
-      fs
-        .statSync(file, {
-          throwIfNoEntry: false
-        })
-        ?.isFile();
+      !source.startsWith('tw:') &&
+      (explicit ||
+        fs
+          .statSync(file, {
+            throwIfNoEntry: false
+          })
+          ?.isFile());
 
-    if (!source.startsWith('tw:') && local) {
+    if (local && !isPackageImport(source)) {
       module.dependencies[source] = this.read(file);
     } else if (assetImport(source) || Object.hasOwn(extensions, source)) {
       return;
@@ -221,7 +227,11 @@ export class Modules {
       this.extensions[location] ??= await loadExtension(location);
       module.extensionImports[source] = this.extensions[location];
     } else {
-      const resolved = await this.resolve(source, module.file);
+      const resolved = await this.resolve(
+        source,
+        module.file,
+        local ? file : undefined
+      );
       module.dependencies[source] = this.read(path.resolve(directory, resolved));
     }
   }

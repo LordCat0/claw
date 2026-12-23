@@ -10,9 +10,37 @@ import loadExtension, {
   resolveExtensionImport,
   type LoadedExtension
 } from '../../compiler/src/util/load-extension.ts';
+import { isPackageImport } from '../../compiler/src/util/package-import.ts';
 import { parse } from './parser.ts';
 
 type Module = ReturnType<typeof parse> & TypeModule;
+
+/**
+ * checks for an installed package the same way as the cli.
+ * links to missing local packages count, so they are not skipped quietly.
+ * @param directory - package folder inside claw_modules.
+ * @returns whether the package is installed.
+ */
+function isInstalled (directory: string) {
+  try {
+    fs.lstatSync(directory);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * checks if a file is part of a package, where the package's name means a sibling file.
+ * @param file - file with the import.
+ * @param directory - package folder inside claw_modules.
+ * @returns whether the file is inside the package.
+ */
+function isInside (file: string, directory: string) {
+  // the file may not be saved yet, so only the folder is looked up
+  return fs.existsSync(directory) &&
+    [directory, fs.realpathSync(directory)].some(folder => file.startsWith(folder + path.sep));
+}
 
 export class Imports {
   private static cache: Record<string, Promise<LoadedExtension>> = Object.create(null);
@@ -124,11 +152,14 @@ export class Imports {
 
     const importPath = path.resolve(path.dirname(importer), source);
     const clawPath = importPath.endsWith('.claw') ? importPath : importPath + '.claw';
+    let local = false;
     if (!source.startsWith('tw:')) {
       this.files[clawPath] = true;
-      if (source.endsWith('.claw') || fs.statSync(clawPath, { throwIfNoEntry: false })?.isFile()) {
-        return fs.realpathSync(clawPath);
-      }
+      local = source.endsWith('.claw') ||
+        !!fs.statSync(clawPath, { throwIfNoEntry: false })?.isFile();
+    }
+    if (local && !isPackageImport(source)) {
+      return fs.realpathSync(clawPath);
     }
     if (assetImport(source) || Object.hasOwn(extensions, source) || isExtensionImport(source)) {
       return;
@@ -139,7 +170,13 @@ export class Imports {
       const manifestPath = path.join(packageDirectory, 'claw.json');
       this.files[manifestPath] = true;
       this.files[path.join(directory, 'claw-lock.json')] = true;
-      if (fs.statSync(manifestPath, { throwIfNoEntry: false })?.isFile()) {
+      if (isInstalled(packageDirectory)) {
+        if (local && isInside(importer, packageDirectory)) {
+          return fs.realpathSync(clawPath);
+        }
+        if (!fs.existsSync(manifestPath)) {
+          throw new Error(`Package '${source}' has no claw.json file.`);
+        }
         const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
         if (typeof manifest?.main !== 'string') {
           throw new Error(`Package '${source}' has no main file.`);
@@ -151,6 +188,9 @@ export class Imports {
 
       const parent = path.dirname(directory);
       if (parent === directory) {
+        if (local) {
+          return fs.realpathSync(clawPath);
+        }
         throw new Error(`Cannot find package '${source}'.`);
       }
       directory = parent;

@@ -30,6 +30,8 @@ import {
 interface ImportRequest {
   source: string;
   importer: string;
+  // file with the same name, to use when the package is not installed
+  local?: string;
   resolve: (file: string | PromiseLike<string>) => void;
   reject: (error: unknown) => void;
 }
@@ -131,18 +133,26 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
    * asks the registered import resolver to find a module.
    * @param source - import specifier to resolve.
    * @param importer - file containing the import.
+   * @param [local] - file to use when the package is not installed.
    * @returns a promise for the resolved module path.
    */
-  private resolve = (source: string, importer: string) =>
+  private resolve = (source: string, importer: string, local?: string) =>
     new Promise<string>((resolve, reject) => {
       const handled = this.emit('resolveImport', {
         source,
         importer,
+        local,
         resolve,
         reject
       });
 
-      if (!handled) {
+      if (handled) {
+        return;
+      }
+
+      if (local) {
+        resolve(local);
+      } else {
         reject(new Error('No import resolver is registered.'));
       }
     });

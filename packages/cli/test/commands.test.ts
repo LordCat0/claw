@@ -610,3 +610,113 @@ test('test runs every file and reports all failures', t => {
   assert.doesNotMatch(result.stdout, /skipped/);
   assert.match(result.stdout, /\n2 passed, 4 failed\n$/);
 });
+
+// Only builds when the import gives the wanted string literal
+const importCheck = (source: string, wanted: string) =>
+  `import { from } from "${source}";\nconst var check: "${wanted}" = from;\nexport check;\n`;
+
+const exportFrom = (from: string) => `export const var from: "${from}" = "${from}";\n`;
+
+test('installed packages win over local files with the same name', t => {
+  initFolder(t);
+  writeLocalPackage('numbers', undefined, exportFrom('package'));
+  writeApp({ numbers: 'file:../numbers' });
+  writeFileSync('numbers.claw', exportFrom('file'));
+  mkdirSync('folder');
+  writeFileSync('folder/numbers.claw', exportFrom('folder'));
+
+  // Without the package, the bare name is the file
+  writeFileSync('main.claw', importCheck('numbers', 'file'));
+  runCommand('build');
+
+  runCommand('install');
+  for (const [source, wanted] of [
+    ['numbers', 'package'],
+    ['./numbers', 'file'],
+    ['numbers.claw', 'file'],
+    ['folder/numbers', 'folder']
+  ]) {
+    writeFileSync('main.claw', importCheck(source, wanted));
+    runCommand('build');
+  }
+
+  writeFileSync('main.claw', 'import { check } from "./folder/nested";\nprint(check);');
+  for (const [source, wanted] of [
+    ['numbers', 'package'],
+    ['./numbers', 'folder'],
+    ['../numbers', 'file']
+  ]) {
+    writeFileSync('folder/nested.claw', importCheck(source, wanted));
+    runCommand('build');
+  }
+
+  runCommand('uninstall', ['numbers']);
+  writeFileSync('main.claw', importCheck('numbers', 'file'));
+  runCommand('build');
+});
+
+test('type imports use the installed package too', t => {
+  initFolder(t);
+  writeLocalPackage('shapes', undefined, 'export type Side = "package";');
+  writeApp({ shapes: 'file:../shapes' },
+    'import type { Side } from "shapes";\nconst var side: Side = "package";\nprint(side);');
+  writeFileSync('shapes.claw', 'export type Side = "file";');
+  runCommand('install');
+  runCommand('build');
+});
+
+test('files in packages use installed packages before their siblings', t => {
+  initFolder(t);
+  writeLocalPackage('liba', undefined, importCheck('helper', 'file'));
+  writeFileSync('../liba/helper.claw', exportFrom('file'));
+  writeLocalPackage('helper', undefined, exportFrom('package'));
+  writeApp({ liba: 'file:../liba' }, 'import { check } from "liba";\nprint(check);');
+  runCommand('install');
+  runCommand('build');
+
+  writeFileSync('../liba/index.claw', importCheck('helper', 'package'));
+  writeApp({ liba: 'file:../liba', helper: 'file:../helper' }, 'import { check } from "liba";\nprint(check);');
+  runCommand('install');
+  runCommand('build');
+});
+
+test('files in a package that use its name get their sibling, not the package', t => {
+  initFolder(t);
+  const source = 'import { from } from "numbers";\nexport { from };\n';
+  writeLocalPackage('numbers', undefined, source);
+  writeFileSync('../numbers/numbers.claw', exportFrom('file'));
+  writeApp({ numbers: 'file:../numbers' }, importCheck('numbers', 'file'));
+  runCommand('install');
+  runCommand('build');
+
+  // Downloaded packages are folders instead of links
+  rmSync('claw_modules/numbers', { recursive: true });
+  writeLocalPackage('numbers', undefined, source, 'claw_modules/numbers');
+  writeFileSync('claw_modules/numbers/numbers.claw', exportFrom('file'));
+  runCommand('build');
+});
+
+test('broken packages are errors even with a local file of the same name', t => {
+  initFolder(t);
+  writeApp({}, 'import { from } from "numbers";');
+  const fail = (reason: string) => failCommand(
+    new RegExp(`main\\.claw:1:1: Cannot import 'numbers'\\. ${reason}`), 'build'
+  );
+  fail('Package is not installed\\. Run claw install numbers\\.');
+
+  writeFileSync('numbers.claw', '');
+  mkdirSync('claw_modules/numbers', { recursive: true });
+  fail('Its claw\\.json file is missing\\.');
+
+  writeFileSync('claw_modules/numbers/claw.json', '{');
+  fail('Its claw\\.json file is invalid\\.');
+
+  writeLocalPackage('numbers', undefined, '', 'claw_modules/numbers');
+  rmSync('claw_modules/numbers/index.claw');
+  fail("Its main file 'index\\.claw' does not exist\\.");
+
+  // A local package that was moved after installing it
+  rmSync('claw_modules/numbers', { recursive: true });
+  symlinkSync('../../numbers', 'claw_modules/numbers', 'junction');
+  fail('Its claw\\.json file is missing\\.');
+});
