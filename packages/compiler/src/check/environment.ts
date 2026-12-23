@@ -33,6 +33,12 @@ import {
 type TypeAlias = (() => ValueType) & { isEnum?: boolean };
 type EnumToken = 'enum' | 'enumMember';
 
+/**
+ * what happens to an expression's result.
+ * a returned one may be missing, since `return print(1)` is just a way to leave early.
+ */
+export type ResultUse = 'value' | 'return' | 'none';
+
 export interface TypeScope {
   parent?: TypeScope;
   values: Record<string, ValueType>;
@@ -45,6 +51,7 @@ export interface TypeScope {
   returns?: {
     expected?: ValueType;
     values: ValueType[];
+    use: ResultUse;
   };
 }
 
@@ -70,6 +77,8 @@ export interface CheckedModule {
   values: Record<string, ValueType>;
   aliases: Record<string, TypeAlias>;
   functions: (() => ValueType)[];
+  // run these once every function in the module knows what it returns
+  resultChecks: (() => void)[];
   checking: boolean;
 }
 
@@ -110,6 +119,8 @@ interface TypeFacts {
   readOnly?: boolean;
   // a property that was already reported because it doesn't exist
   missing?: boolean;
+  // using this call's missing result was already reported
+  noResult?: boolean;
 }
 
 export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
@@ -181,6 +192,7 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
       values: Object.create(null),
       aliases: Object.create(null),
       functions: [],
+      resultChecks: [],
       checking: true
     };
     this.modules[source.file] = module;
@@ -193,6 +205,10 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
 
     for (const resolve of module.functions) {
       resolve();
+    }
+
+    for (const checkResult of module.resultChecks) {
+      checkResult();
     }
 
     module.checking = false;

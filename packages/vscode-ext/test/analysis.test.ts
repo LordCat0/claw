@@ -667,3 +667,24 @@ test('resolves bare imports to installed packages before local files', t => {
   rmSync(installed);
   assert.equal(resolve('numbers'), local);
 });
+
+test('reports results that do not exist once, at the function name', () => {
+  for (const [source, name] of [
+    ['function f() { print("hi"); }\nprint(f() + 1);', 'f'],
+    ['function f() { print("hi"); }\nvar x = f();', 'f'],
+    ['function f() { print("hi"); }\nlist a = [1];\nlist b = a.map(f);', 'f'],
+    ['var x = sprite.move(1);', 'move'],
+    ['list a = [1];\nlist b = a.map(print);', 'print'],
+    ['list a = [1];\nprint(a.show());', 'show']
+  ]) {
+    const start = source.lastIndexOf(name);
+    assert.deepEqual(new Analysis(source).errors, [{
+      message: `"${name}" does not return a value.`,
+      start,
+      end: start + name.length
+    }], source);
+  }
+
+  const kept = 'function f(x) { print(x); }\nlist a = [1];\na.forEach(x -> x && f(x));\na[0] && f(1);\na[0] ? f(1) : f(2);';
+  assert.deepEqual(new Analysis(kept).errors, []);
+});

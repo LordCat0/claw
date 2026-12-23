@@ -134,6 +134,8 @@ export interface FunctionType {
     type: ValueType;
   }[];
   result: () => ValueType;
+  // whatever calls it is sure to use the result
+  needsResult?: boolean;
   throws?: ThrowCheck;
 }
 

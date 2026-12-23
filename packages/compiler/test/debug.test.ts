@@ -738,3 +738,147 @@ function unused(x: number, l: number[], ps: P[]) {
 `
   });
 });
+
+test('using the result of a function that returns nothing is one error at the call', async () => {
+  const setup = `
+import { shared } from './lib';
+struct P { a: number }
+function f(x) { print(x); }
+function mixed(x) { if (x) { return 1; } }
+var x = 1;
+list xs = [1];
+var p: P = { a: 1 };
+`;
+  const line = setup.split('\n').length;
+  const cases = [
+    'print(|f(1) + 1);',
+    'print(1 - |f(1));',
+    'print(-|f(1));',
+    'print(!|f(1));',
+    'print(x && |f(1));',
+    'x && (|f(1) || x);',
+    '|f(1) + 1;',
+    'print(|f(1));',
+    'mixed(|f(1));',
+    'sprite.move(|f(1));',
+    'xs.push(|f(1));',
+    'print("a".contains(|f(1)));',
+    'var y = |f(1);',
+    'const var y = |f(1);',
+    'var y: number = |f(1);',
+    'var y: P = |f(1);',
+    'var y: P = { a: |f(1) };',
+    'list y = [1, |f(1)];',
+    'list y: P[] = [|f(1)];',
+    'list y: P[] = |f(1);',
+    'x = |f(1);',
+    'x += |f(1);',
+    'p = |f(1);',
+    'p.a = |f(1);',
+    'xs[0] = |f(1);',
+    'print(xs[|f(1)]);',
+    'print(|f(1)[0]);',
+    'print(|f(1).length);',
+    '|f(1)();',
+    'if (|f(1)) { print(1); }',
+    'while (|f(1)) { print(1); }',
+    'repeat (|f(1)) { print(1); }',
+    'for (var i = 0; |f(1); i++) { print(i); }',
+    'for (var i of |f(1)) { print(i); }',
+    'switch (|f(1)) { case 1: print(1); }',
+    'switch (x) { case |f(1): print(1); }',
+    'try { throw |f(1); } catch (e) { print(e); }',
+    'print(|f(1) ? 1 : 2);',
+    'var y = x ? |f(1) : 2;',
+    'var y: P = x ? p : |f(1);',
+    'print(true ? |f(1) : 2);',
+    'print(`a${|f(1)}`);',
+    'function g() -> number { return |f(1); }',
+    'function g() -> P { return |f(1); }',
+    'function g(y) { return y && |f(1); }',
+    'function g(y) { if (y) { return; } print(|g(1)); }',
+    'function g(y) { if (y) { return; } list ys = xs.map(|g); }',
+    'list ys = xs.map(|f);',
+    'list ys = xs.map(y -> |f(y));',
+    'list ys: P[] = xs.map(y -> |f(y));',
+    'list ys = xs.map(y -> y > 1 && |f(y));',
+    'list ys = xs.filter(|f);',
+    'list ys = xs.filter(y -> |f(y));',
+    'print(|shared());'
+  ].map(source => [source, '"f" does not return a value.']);
+  cases.push(
+    ['print(|print(1));', '"print" does not return a value.'],
+    ['var y = |sprite.move(1);', '"move" does not return a value.'],
+    ['function unused() { return 1 + |sprite.move(1); }', '"move" does not return a value.'],
+    ['print(|xs.show());', '"show" does not return a value.'],
+    ['var y = |xs.forEach(y -> print(y));', '"forEach" does not return a value.'],
+    ['list ys = xs.map(|print);', '"print" does not return a value.'],
+    ['list ys = xs.map(|function(y) { print(y); });', 'This function does not return a value.'],
+    ['var log = y -> print(y); print(|log(1));', '"log" does not return a value.']
+  );
+
+  for (const [marked, message] of cases) {
+    const name = marked.match(/\|(g|shared)\b/)?.[1] ?? 'f';
+
+    await assert.rejects(build({
+      'main.claw': setup + marked.replace('|', ''),
+      'lib.claw': 'function shared() { print(1); } export shared;'
+    }), error => {
+      assert.equal(
+        basename((error as Error).message),
+        `main.claw:${line}:${marked.indexOf('|') + 1}: ${message.replace('"f"', `"${name}"`)}`,
+        marked
+      );
+
+      return true;
+    });
+  }
+});
+
+test('functions that return nothing can still be called where the result is not needed', async () => {
+  for (const source of [
+    'f(1);',
+    'x ? f(1) : f(2);',
+    'x ? f(1) : 2;',
+    'x && f(1);',
+    'x || f(1);',
+    'x && x && f(1);',
+    'for (var i = 0; i < 3; f(i)) { i++; }',
+    'print(true ? 1 : f(1));',
+    'xs.forEach(f);',
+    'xs.forEach(print);',
+    'xs.forEach(y -> print(y));',
+    'xs.forEach(y -> f(y));',
+    'xs.forEach(y -> y ? f(y) : 1);',
+    'xs.forEach(y -> y && f(y));',
+    'xs.forEach(function(y) { f(y); });',
+    // without a use for the new list these only run the callback
+    'xs.map(f);',
+    'xs.map(y -> f(y));',
+    'xs.filter(y -> f(y));',
+    'project.whenKeyPressed("a", () -> print("x"));',
+    'project.whenKeyPressed("a", function() { f(1); });',
+    'var log = y -> print(y); log(1);',
+    'function g(callback: (y: number) -> void) { callback(1); } g(f); g(y -> print(y));',
+    'function g(callback) { callback(1); } g(f); g(y -> y && f(y));',
+    // leaves early
+    'function g(y) { if (y) { return f(1); } print(2); } g(1);',
+    'function g(y) { return y ? f(1) : print(2); } g(1);',
+    'function g() -> void { return f(1); } g();',
+    'function g() -> any { return f(1); } print(g());',
+    // only some paths return a value
+    'function g(y) { if (y) { return 1; } } print(g(0) + 1); list ys = xs.map(g);',
+    'function g(y) { if (y) { return 1; } return f(1); } var y = g(0); list ys = xs.filter(g);',
+    'function g(y) { if (y < 2) { return 1; } return y * g(y - 1); } print(g(5));',
+    'function g(y) { if (y == 0) { return; } return g(y - 1); } print(g(2));',
+    'function g(y) { if (y > 0) { g(y - 1); } } g(2);',
+    'function g() { throw "x"; } try { var y = g(); } catch (e) { print(e); }',
+    'function g() -> never { project.stopAll(); } print(g());',
+    'function g(callback) { return callback(1); } print(g(f));',
+    'function g(y: any) { return y; } print(g(1) + 1);'
+  ]) {
+    await assert.doesNotReject(build({
+      'main.claw': `function f(x) { print(x); }\nvar x = 1;\nlist xs = [1];\n${source}`
+    }), source);
+  }
+});

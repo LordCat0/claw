@@ -15,6 +15,7 @@ import {
 } from './types.ts';
 import {
   TypeEnvironment,
+  type ResultUse,
   type TypeScope,
   type CheckedModule
 } from './check/environment.ts';
@@ -122,9 +123,12 @@ class TypeChecker extends TypeEnvironment {
     const expected = node.returnType
       ? this.resolveAnnotation(node.returnType, scope, module)
       : structType(signature?.result());
+    const arrow = node.type === NodeType.FunctionExpression && node.arrow;
     local.returns = {
       expected,
-      values: []
+      values: [],
+      // arrows always return something, even when nobody asked for it
+      use: !arrow ? 'return' : signature?.needsResult ? 'value' : 'none'
     };
 
     let result: ValueType;
@@ -536,7 +540,13 @@ class TypeChecker extends TypeEnvironment {
       }
 
       case NodeType.ExpressionStatement:
-        return this.checkExpression(node.expression, scope, module) === 'never'
+        return this.checkExpression(
+          node.expression,
+          scope,
+          module,
+          undefined,
+          'none'
+        ) === 'never'
           ? Completion.Exit
           : Completion.Next;
       case NodeType.Block:
@@ -548,7 +558,10 @@ class TypeChecker extends TypeEnvironment {
               node.value,
               scope,
               module,
-              this.literalContext(returns?.expected)
+              this.literalContext(returns?.expected),
+              this.rules.isAssignable('void', returns?.expected ?? 'any')
+                ? returns?.use ?? 'return'
+                : 'value'
             )
           : 'void';
 
@@ -568,7 +581,9 @@ class TypeChecker extends TypeEnvironment {
 
         if (reachable) {
           returns?.values.push(
-            node.value ? this.storedType(node.value, value) : value
+            node.value && !this.facts(node.value).noResult
+              ? this.storedType(node.value, value)
+              : 'void'
           );
         }
 
@@ -1033,13 +1048,15 @@ class TypeChecker extends TypeEnvironment {
    * @param scope - scope containing referenced bindings.
    * @param module - module used for errors and editor hints.
    * @param [expected] - expected type for function, struct, or list literals.
+   * @param [use='value'] - what happens to the result.
    * @returns the expression's type.
    */
   checkExpression (
     node: Expression,
     scope: TypeScope,
     module: CheckedModule,
-    expected?: ValueType
+    expected?: ValueType,
+    use: ResultUse = 'value'
   ): ValueType {
     let type: ValueType;
 
@@ -1058,8 +1075,23 @@ class TypeChecker extends TypeEnvironment {
         break;
 
       default:
-        type = this.inferExpression(node, scope, module, structType(expected));
+        type = this.inferExpression(node, scope, module, structType(expected), use);
         break;
+    }
+
+    if (
+      use === 'value' &&
+      node.type === NodeType.CallExpression &&
+      this.missingResult(
+        node,
+        node.callee,
+        this.facts(node.callee).expressionType,
+        type,
+        module
+      )
+    ) {
+      // one error is enough, so pretend it returned the right thing
+      type = structType(expected) ?? 'any';
     }
 
     this.facts(node).expressionType = type;
@@ -1092,6 +1124,63 @@ class TypeChecker extends TypeEnvironment {
     }
 
     return type;
+  }
+
+  /**
+   * reports a function that returns nothing when something needs its result.
+   * @param node - call or callback whose result is needed.
+   * @param callee - expression naming the function.
+   * @param fn - type of the function.
+   * @param result - type of its result.
+   * @param module - module used for the error.
+   * @returns whether the result is missing.
+   */
+  private missingResult (
+    node: Expression,
+    callee: Expression,
+    fn: ValueType,
+    result: ValueType,
+    module: CheckedModule
+  ) {
+    const { location } = sourceOf(node);
+    const report = () => {
+      let name = 'This function';
+
+      if (callee.type === NodeType.Identifier) {
+        name = `"${callee.name}"`;
+      } else if (callee.type === NodeType.MemberExpression) {
+        name = `"${callee.property}"`;
+      }
+
+      this.report(
+        module,
+        node,
+        `${name} does not return a value.`,
+        undefined,
+        sourceOf(callee).location
+      );
+      this.facts(node).noResult = true;
+    };
+
+    if (result === 'void') {
+      report();
+
+      return true;
+    }
+
+    // it might still be working out what it returns, so look again later
+    if (result === 'any' && typeof fn === 'object' && fn.kind === 'function') {
+      module.resultChecks.push(() => {
+        if (
+          fn.result() === 'void' &&
+          !this.problems.some(({ token }) => token === location)
+        ) {
+          report();
+        }
+      });
+    }
+
+    return false;
   }
 
   /**
@@ -1167,13 +1256,15 @@ class TypeChecker extends TypeEnvironment {
    * @param scope - scope containing referenced bindings.
    * @param module - module used for errors and editor hints.
    * @param [expected] - expected struct type for conditional branches.
+   * @param [use='value'] - what happens to the result.
    * @returns the inferred expression type.
    */
   inferExpression (
     node: Exclude<Expression, FunctionExpression | StructLiteral | ArrayExpression>,
     scope: TypeScope,
     module: CheckedModule,
-    expected?: StructType
+    expected?: StructType,
+    use: ResultUse = 'value'
   ): ValueType {
     switch (node.type) {
       case NodeType.NumberLiteral:
@@ -1271,24 +1362,33 @@ class TypeChecker extends TypeEnvironment {
         return this.operation(
           node,
           this.checkExpression(node.left, scope, module),
-          this.checkExpression(node.right, scope, module)
+          this.checkExpression(
+            node.right,
+            scope,
+            module,
+            undefined,
+            // `ready && start();` only decides whether to call it
+            use === 'none' && ['&&', '||'].includes(node.operator) ? 'none' : 'value'
+          )
         );
       case NodeType.ConditionalExpression: {
         this.checkExpression(node.test, scope, module);
 
+        const truth = this.literalTruth(node.test);
         const consequent = this.checkExpression(
           node.consequent,
           scope,
           module,
-          expected
+          expected,
+          truth === false ? 'none' : use
         );
         const alternate = this.checkExpression(
           node.alternate,
           scope,
           module,
-          expected
+          expected,
+          truth === true ? 'none' : use
         );
-        const truth = this.literalTruth(node.test);
 
         if (truth === undefined) {
           const kinds = [consequent, alternate]
@@ -1433,7 +1533,7 @@ class TypeChecker extends TypeEnvironment {
       }
 
       case NodeType.CallExpression:
-        return this.checkCall(node, scope, module);
+        return this.checkCall(node, scope, module, use);
     }
   }
 
@@ -1564,12 +1664,14 @@ class TypeChecker extends TypeEnvironment {
    * @param node - function or list method call to check.
    * @param scope - scope containing the callee and argument bindings.
    * @param module - module used for call errors and editor hints.
+   * @param use - what happens to the call's result.
    * @returns the call's result type.
    */
   private checkCall (
     node: CallExpression,
     scope: TypeScope,
-    module: CheckedModule
+    module: CheckedModule,
+    use: ResultUse
   ): ValueType {
     const { callee } = node;
     let type: ValueType;
@@ -1583,8 +1685,12 @@ class TypeChecker extends TypeEnvironment {
           member => typeof member === 'object' && member.kind === 'array'
         )
       ) {
+        // as statements, map and filter only run their callback like forEach does
+        const needsResult =
+          use !== 'none' && ['map', 'filter'].includes(callee.property);
         const callback: FunctionType = {
           kind: 'function',
+          needsResult,
           params: [
             {
               name: 'value',
@@ -1626,11 +1732,30 @@ class TypeChecker extends TypeEnvironment {
           this.noteCall(args[0]);
         }
 
-        const result = this.rules.union(
+        let result = this.rules.union(
           receivers.map(member =>
             this.listCall(member, node, callee.property, args, module)
           )
         );
+
+        const [first] = args;
+
+        if (needsResult && typeof first === 'object' && first.kind === 'function') {
+          const [argument] = node.arguments;
+          // filter keeps the same items, so its callback can wait until the end
+          const returned = callee.property === 'map' ? first.result() : 'any';
+          // arrows report the call inside them instead
+          const arrow = argument.type === NodeType.FunctionExpression && argument.arrow;
+
+          if (
+            arrow
+              ? returned === 'void'
+              : this.missingResult(argument, argument, first, returned, module)
+          ) {
+            result = 'any';
+          }
+        }
+
         this.hover(sourceOf(callee).location, {
           kind: 'function',
           params: args.map((type, index) => ({

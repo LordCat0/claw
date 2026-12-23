@@ -721,7 +721,15 @@ export class Analysis {
       case NodeType.CallExpression: {
         const callee = this.visitExpression(node.callee, scope, 'call');
         if (callee?.kind === 'function') {
-          this.checkCall(callee, node.arguments.length, scope, use, expressions.get(node.callee) || range);
+          // the type checker already reports most missing results
+          const { noResult } = this.types.facts(node);
+          this.checkCall(
+            callee,
+            node.arguments.length,
+            scope,
+            noResult ? 'statement' : use,
+            expressions.get(node.callee) || range
+          );
         }
         for (const index of node.arguments.keys()) {
           this.visitArgument(node, scope, callee, index);
@@ -850,6 +858,7 @@ export class Analysis {
       const disallowed = listCallback ? 'command' : 'reporter';
 
       if (this.errors.length === errorCount && callback?.kind !== 'import' &&
+          !this.types.facts(argument).noResult &&
           (callback?.kind !== 'function' || callback.blockType === 'hat' ||
             (callee.name !== 'forEach' && callback.blockType === disallowed) ||
             callback.parameters.length > max ||
