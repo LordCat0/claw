@@ -161,6 +161,7 @@ function spawnCommand(
     const registry = ${JSON.stringify(registry)};
     globalThis.fetch = async url => {
       const body = registry[decodeURIComponent(new URL(url).pathname)];
+      if (body === undefined) console.error('Unexpected request: ' + url);
       return body === undefined
         ? new Response('', { status: 404 })
         : new Response(Buffer.from(body, 'base64'));
@@ -553,4 +554,25 @@ test('registry packages cannot link local folders', async t => {
       }
     }).success, false);
   }
+});
+
+test('tests can use music without loading its samples', t => {
+  initFolder(t);
+  writeApp({});
+  mkdirSync('tests');
+  for (const name of ['first', 'second']) {
+    writeFileSync(`tests/${name}.test.claw`, `import music from "music";
+import { assert } from "claw:test";
+music.setTempo(480);
+music.restForBeats(0.25);
+music.playNoteForBeats(60, 0.25);
+music.playDrumForBeats(1, 0.25);
+assert("tempo", music.tempo == 480);
+`);
+  }
+
+  const result = spawnCommand('test');
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stderr, '');
+  assert.match(result.stdout, /2 passed, 0 failed/);
 });
