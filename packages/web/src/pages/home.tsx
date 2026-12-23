@@ -1,7 +1,9 @@
 import { T } from 'gt-react';
+import Dither from '../components/dither/dither';
 import Header from '../components/header/header';
 import Logo from '../components/logo/logo';
 import CopyableField from '../components/copyable-field/copyable-field';
+import { theme } from '../styles/theme.css';
 import * as styles from './home.css';
 
 export default function Home() {
@@ -9,6 +11,17 @@ export default function Home() {
     <div className={styles.page}>
       <Header />
       <main className={styles.main}>
+        <div className={styles.backdrop}>
+          <Dither
+            speed={1.5}
+            intensity={0.4}
+            colors={[
+              theme.brand.primary,
+              theme.brand.secondary,
+              theme.brand.tertiary
+            ]}
+          />
+        </div>
         <Logo
           height={100}
           showWordmark

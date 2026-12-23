@@ -8,13 +8,22 @@ export const page = style({
 });
 
 export const main = style({
+  position: 'relative',
+  isolation: 'isolate',
   display: 'grid',
   flex: 1,
   alignContent: 'center',
   justifyItems: 'center',
   gap: 16,
-  padding: '48px 20px',
+  padding: '48px 20px calc(48px + 12vh)',
   textAlign: 'center'
+});
+
+export const backdrop = style({
+  position: 'absolute',
+  inset: 'auto 0 0',
+  zIndex: -1,
+  height: '25%'
 });
 
 export const logo = style({
@@ -52,6 +61,7 @@ export const link = style({
   padding: '8px 16px',
   border: `1px solid ${theme.color.border}`,
   borderRadius: 4,
+  background: theme.color.background,
   color: theme.color.text,
   fontWeight: 600,
   textDecoration: 'none',
