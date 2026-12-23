@@ -79,9 +79,9 @@ const movesLayers = [
 ];
 // propertyOf prefers these over variables
 const builtIn = ['direction', 'size', 'volume'];
-const quick =
+export const quick =
   /^(argument|clawtest|control|data|event|looks|motion|operator|pen|procedures|sound)_(?!.*(wait|glide|forsecs|untildone))/;
-const senses = /^sensing_(?!askandwait)/;
+export const senses = /^sensing_(?!askandwait)/;
 // blocks that do something to the sprite running them, instead of the whole project
 const acts = new RegExp(`^(${[
   'motion_(?!([xy]position|direction)$)',
@@ -94,7 +94,7 @@ const acts = new RegExp(`^(${[
   'text2speech_(?!setLanguage)',
   'faceSensing_(goTo|point|set)'
 ].join('|')})`);
-const loops = /^control_(repeat|while|forever|for_each)/;
+export const loops = /^control_(repeat|while|forever|for_each)/;
 // scratch pauses custom blocks after half a second, which this many turns never take
 const FEW_TURNS = 1000;
 

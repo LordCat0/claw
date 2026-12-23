@@ -148,3 +148,29 @@ test('struct loops only copy an item that gets used after the list moves', async
   assert.equal(await copies('ps.push(p); ps[0].x = 2; print(p.x);'), 0);
   assert.equal(await copies('ps.shift(); print(p.x);'), 1);
 });
+
+test('struct loops only track an item that other scripts can move', async () => {
+  const tracks = async (loop: string, event = 'ps.shift();') =>
+    Object.values(await compile(`
+      struct P { x: number, y: number }
+      list ps: P[] = [{ x: 1, y: 2 }];
+      project.whenBroadcastReceived("go", function() { ${event} });
+      project.whenBroadcastReceived("loop", function() { ${loop} });
+    `)).some(({ fields }) => String(fields.VARIABLE?.[0]).startsWith('$at'));
+
+  assert.equal(await tracks('for (var p of ps) { wait(1); p.x++; }'), true);
+  assert.equal(await tracks('for (var p of ps) { repeat (3) { p.x++; } }'), true);
+  assert.equal(await tracks('for (var p of ps) { p.x++; wait(1); }'), false);
+  assert.equal(await tracks('for (var p of ps) { p.x++; }'), false);
+  assert.equal(
+    await tracks(`
+      function* run() { for (var p of ps) { repeat (3) { p.x++; } } }
+      run();
+    `),
+    false
+  );
+  assert.equal(
+    await tracks('for (var p of ps) { wait(1); p.x++; }', 'ps[0].x = 3; ps.push(ps[0]);'),
+    false
+  );
+});

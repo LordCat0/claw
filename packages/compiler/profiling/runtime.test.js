@@ -2023,6 +2023,154 @@ test('struct loops can still change their item after removing a later one', asyn
   assert.deepEqual(output, ['1,11', '2,2', '4,4']);
 });
 
+test('struct loops follow their item when the list moves in a known way', async () => {
+  const output = await execute(`
+    struct P { x: number, y: number }
+    list ps: P[] = [{ x: 1, y: 10 }, { x: 2, y: 10 }, { x: 3, y: 10 }];
+    function show(label: string) {
+      var text: string = label;
+      for (var p of ps) { text = \`\${text} \${p.x},\${p.y}\`; }
+      print(text);
+    }
+    for (var p, i of ps) { if (i == 0) { ps.pop(); p.y -= 4; print(p.y); } }
+    show("popped");
+    for (var p, i of ps) {
+      if (i == 1) { ps.pop(); p.y -= 4; ps.push({ x: 4, y: 40 }); p.y -= 1; print(p.y); }
+    }
+    show("itself");
+    for (var p, i of ps) {
+      if (i == 1) {
+        ps.unshift({ x: 5, y: 50 });
+        p.y++;
+        ps.insert(2, { x: 6, y: 60 }, { x: 7, y: 70 });
+        p.y++;
+        ps.remove(1);
+        p.y++;
+        ps.shift();
+        p.y++;
+        break;
+      }
+    }
+    show("shifted");
+    for (var p, i of ps) {
+      ps.remove(i);
+      ps.unshift({ x: 8, y: 80 });
+      p.y = 0;
+      break;
+    }
+    show("removed");
+  `);
+  assert.deepEqual(output, [
+    '6',
+    'popped 1,6 2,10',
+    '5',
+    'itself 1,6 4,40',
+    'shifted 6,60 7,70 4,44',
+    'removed 8,80 7,70 4,44'
+  ]);
+});
+
+const moving = `
+  project.whenBroadcastReceived("shift", function() { ps.shift(); });
+  project.whenBroadcastReceived("unshift", function() { ps.unshift({ x: 0, y: 0 }); });
+  project.whenBroadcastReceived("reverse", function() { ps.reverse(); });
+  project.whenBroadcastReceived("hurt", function() { ps[0].y -= 5; });
+  project.whenBroadcastReceived("kill", function() { ps[0].y = 0; ps.shift(); });
+`;
+const looping = `
+  function show(label: string) {
+    var text: string = label;
+    for (var p of ps) { text = \`\${text} \${p.x},\${p.y}\`; }
+    print(text);
+  }
+  function reset() { ps = [{ x: 1, y: 10 }, { x: 2, y: 20 }, { x: 3, y: 30 }]; }
+  for (var p of ps) { project.broadcastAndWait("shift"); print(p.y); p.y++; break; }
+  show("gone");
+  for (var p, i of ps) {
+    if (i == 1) {
+      project.broadcastAndWait("shift");
+      project.broadcastAndWait("hurt");
+      p.y++;
+      project.broadcastAndWait("unshift");
+      p.y++;
+      p.x = 4;
+      print(p.y);
+    }
+  }
+  show("followed");
+  reset();
+  for (var p of ps) {
+    project.broadcast("kill");
+    while (p.y > 0) {}
+    p.y -= 1;
+    print(p.y);
+    break;
+  }
+  show("killed");
+  function work() {
+    for (var p of ps) {
+      for (var q of ps) { project.broadcastAndWait("unshift"); q.y = 7; p.x = 8; break; }
+      project.broadcastAndWait("reverse");
+      p.y = 9;
+      break;
+    }
+  }
+  work();
+  show("nested");
+`;
+const moved = [
+  '10',
+  'gone 2,20 3,30',
+  '27',
+  'followed 0,0 4,27',
+  '-1',
+  'killed 2,20 3,30',
+  'nested 3,30 8,7 0,0'
+];
+const items = `
+  struct P { x: number, y: number }
+  list ps: P[] = [{ x: 1, y: 10 }, { x: 2, y: 20 }, { x: 3, y: 30 }];
+`;
+
+test('struct loops follow their item while other scripts move the list', async () => {
+  assert.deepEqual(await execute(items + moving + looping), moved);
+});
+
+test('struct loops follow their item while other sprites move the list', async () => {
+  const names = 'import { P, ps } from "./items.claw";';
+  const modules = {
+    items: `${items} export { P, ps };`
+  };
+  assert.deepEqual(
+    await executeAll({ Cat: names + looping, Dog: names + moving }, modules),
+    moved
+  );
+});
+
+test('clones never write to the wrong item of a list that moved', async () => {
+  const names = 'import { P, ps } from "./items.claw";';
+  const output = await executeAll({
+    Cat: `${names}
+      sprite.whenCloned(function() {
+        for (var p, i of ps) {
+          if (i == 1) {
+            project.broadcastAndWait("unshift");
+            p.y = 5;
+            ps.shift();
+            p.y = 6;
+          }
+        }
+        for (var p of ps) { print(p.x + "," + p.y); }
+      });
+      sprite.createClone();
+    `,
+    Dog: names + moving
+  }, {
+    items: `${items} export { P, ps };`
+  });
+  assert.deepEqual(output, ['1,10', '2,20', '3,30']);
+});
+
 test('recursive struct loops never write to the wrong item', async () => {
   const output = await execute(`
     struct P { x: number, y: number }

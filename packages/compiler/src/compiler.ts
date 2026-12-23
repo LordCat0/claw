@@ -235,11 +235,18 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
 
     sharing.finish();
 
-    for (const { code } of sharing.targets) {
+    const codes = sharing.targets.map(({ code }) => code);
+
+    // any sprite can move a list that another one loops over
+    for (const code of codes) {
+      code.moves.run(codes);
+    }
+
+    for (const code of codes) {
       code.finish();
     }
 
-    new Conditions(sharing.targets.map(({ code }) => code)).run();
+    new Conditions(codes).run();
 
     this.storeInlined(entries);
 

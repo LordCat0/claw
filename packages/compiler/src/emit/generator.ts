@@ -795,8 +795,18 @@ export default class Generator extends Blocks {
         constant,
         frozen: constant
       };
+      const { lastBlock } = scope;
       this.lists.assign(binding, init, scope, true);
       scope.define(name, binding);
+
+      if (scope.topLevel) {
+        const { blocks } = this.root;
+        let id = lastBlock ? blocks[lastBlock].next : scope.firstBlock;
+
+        for (; id; id = blocks[id].next) {
+          this.moves.setups.push(id);
+        }
+      }
 
       return;
     }
@@ -950,7 +960,6 @@ export default class Generator extends Blocks {
    * @returns {void}
    */
   finish () {
-    this.moves.run();
     this.procedures.saveLocals();
     new Optimizer(this.root, name => this.broadcast(name)).run(this.gates);
   }
