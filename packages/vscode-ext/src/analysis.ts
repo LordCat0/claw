@@ -159,6 +159,7 @@ function isLiteral (node: Expression): node is Literal {
 }
 
 export class Analysis {
+  readonly imports: Imports;
   syntax: Imports['entry'];
   types: TypeChecker;
   structFields: SourceToken[] = [];
@@ -189,9 +190,10 @@ export class Analysis {
     source: string,
     internal = false,
     file = '',
-    readonly imports = new Imports(source, file),
+    imports = new Imports(source, file),
     onCrash?: (error: unknown) => void
   ) {
+    this.imports = imports;
     this.syntax = imports.entry;
     this.internal = internal;
     this.builtins = internal ? internalBuiltins : builtins;

@@ -23,7 +23,7 @@
     "package": "npx @vscode/vsce package --no-dependencies --out dist/claw.vsix",
     "preview": "npm run package && code --install-extension dist/claw.vsix --force",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-transform-types --test test/*.test.ts",
+    "test": "node --test test/*.test.ts",
     "vscode:prepublish": "npm run build"
   },
   "contributes": {
