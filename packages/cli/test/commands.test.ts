@@ -60,7 +60,7 @@ test('only treats printed debug errors as errors', () => {
   assert.equal(parseError('hello\n  at nowhere'), undefined);
 });
 
-const starterScript = 'print("Hello world!");';
+const starterScript = 'print("Hello world!");\n';
 const starterCostume = readFileSync(new URL(
   '../src/assets/927d672925e7b99f7813735c484c6922.svg',
   import.meta.url
@@ -92,6 +92,7 @@ test('init creates the starter project in an empty folder', async t => {
 
   assert.deepEqual(readdirSync('.').sort(), ['claw.json', 'sprites']);
   assert.equal(readFileSync('sprites/stage.claw', 'utf8'), starterScript);
+  runCommand('format', ['--check']);
   assert.equal(readFileSync('sprites/stage.svg', 'utf8'), starterCostume);
   assert.deepEqual(readManifest(), {
     $schema: 'https://claw.lordcat.dev/schema.json',
@@ -112,6 +113,7 @@ test('init --package creates the starter package in an empty folder', async t =>
 
   assert.deepEqual(readdirSync('.').sort(), ['claw.json', 'index.claw']);
   assert.equal(readFileSync('index.claw', 'utf8'), starterScript);
+  runCommand('format', ['--check']);
   assert.equal(readManifest().main, 'index.claw');
   assert.deepEqual(output, ['Created my-claw.']);
 });

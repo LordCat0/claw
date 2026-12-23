@@ -3,7 +3,7 @@ import { basename, dirname, resolve } from 'node:path';
 import chalk from 'chalk';
 import { packageNameSchema } from '../schemas.ts';
 
-const defaultClawFile = 'print("Hello world!");';
+const defaultClawFile = 'print("Hello world!");\n';
 const defaultCostume = new URL(
   '../assets/927d672925e7b99f7813735c484c6922.svg',
   import.meta.url
