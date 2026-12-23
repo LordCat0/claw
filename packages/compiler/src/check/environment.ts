@@ -632,7 +632,7 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
       }
 
       if (statement.type === NodeType.EnumDeclaration) {
-        const type = this.rules.literals(statement.members.map(({ value }) => value));
+        const type = this.rules.enumValues(statement.members.map(({ value }) => value));
         scope.aliases[name] = Object.assign(() => type, {
           isEnum: true
         });

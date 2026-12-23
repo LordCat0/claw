@@ -1323,6 +1323,118 @@ test('enum values keep their type in variables, loops and returns', async () => 
   `), /Type '"left"' is not assignable/);
 });
 
+test('variables set from a number enum still fit that enum', async () => {
+  const output = await executeAll({
+    Sprite: `
+      import { Level, start } from './levels.claw';
+      enum Mixed { One = 1, Two = "two" }
+      enum Only { Zero }
+      struct Door { level: Level }
+      function show(level: Level) { print(level); }
+      function showAll(levels: Level[]) { print(levels.join(",")); }
+      function showMixed(mixed: Mixed) { print(mixed); }
+      function showOnly(only: Only) { print(only); }
+      function flip(level: Level) -> Level {
+        var other = level;
+        if (other == Level.Low) { other = Level.High; } else { other = Level.Low; }
+        return other;
+      }
+      function pick(high) {
+        if (high) { return Level.High; }
+        var level = Level.Low;
+        return level;
+      }
+      var level = Level.High;
+      show(level);
+      level = Level.Low;
+      show(level);
+      level = flip(level);
+      show(level);
+      show(pick(false));
+      switch (level) {
+        case Level.Low: print("low"); break;
+        case Level.High: print("high"); break;
+      }
+      for (var i = Level.Low; i <= Level.High; i++) { show(i); }
+      list all: Level[] = [Level.High, Level.Low];
+      for (var each of all) { show(each); }
+      list copy = all;
+      copy.push(level);
+      showAll(copy);
+      var door: Door = { level: level };
+      var opened = door.level;
+      door.level = opened;
+      show(opened);
+      show(start);
+      var mixed = Mixed.Two;
+      showMixed(mixed);
+      var only = Only.Zero;
+      showOnly(only);
+    `
+  }, {
+    levels: `
+      export enum Level { Low, High }
+      export var start = Level.High;
+    `
+  });
+
+  assert.deepEqual(output, [
+    '1', '0', '1', '0', 'high', '0', '1', '1', '0', '1,0,1', '1', '1', 'two', '0'
+  ]);
+});
+
+test('variables set from a number enum can still hold any number', async () => {
+  const output = await execute(`
+    enum Level { Low, High }
+    enum Mixed { One = 1, Two = "two" }
+    function count() {
+      var level = Level.Low;
+      level += 2;
+      return level;
+    }
+    var level = Level.Low;
+    level = 5;
+    level++;
+    print(level + 1);
+    var counted = count();
+    counted = counted * 10;
+    print(counted);
+    list all: Level[] = [Level.Low, Level.High];
+    list copy = all;
+    copy.push(7);
+    print(copy.join(","));
+    for (var each of all) {
+      each += 3;
+      print(each);
+    }
+    var mixed = Mixed.One;
+    mixed = "three";
+    print(mixed);
+    mixed = 4;
+    print(mixed);
+  `);
+
+  assert.deepEqual(output, ['7', '20', '0,1,7', '3', '4', 'three', '4']);
+});
+
+test('plain numbers do not fit a number enum', async () => {
+  for (const source of [
+    'show(5);',
+    'var n = 1; show(n);',
+    'var level = Level.Low; show(level + 1);',
+    'var level: Level = Level.Low; level = 5;',
+    'var level: Level = Level.Low; level++;',
+    'enum Size { Small = 1, Big = 2 } var size = Size.Big; show(size);',
+    'function copy(one: 0 | 1) { var other = one; show(other); } copy(1);'
+  ]) {
+    await assert.rejects(execute(`
+      enum Level { Low, High }
+      function show(level: Level) { print(level); }
+      ${source}
+    `), /is not assignable to type '0 \| 1'/, source);
+  }
+});
+
 test('copying a struct item keeps its fields together when the index reads the list', async () => {
   const output = await execute(`
     struct P { x: number, y: number }

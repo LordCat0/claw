@@ -302,7 +302,7 @@ class TypeChecker extends TypeEnvironment {
     );
 
     // people love counting with numbers, so let those grow past their first value
-    return counts && !constant ? this.rules.widen(stored) : stored;
+    return counts && !constant ? this.rules.open(stored) : stored;
   }
 
   /**
@@ -1358,7 +1358,7 @@ class TypeChecker extends TypeEnvironment {
             }
 
             this.facts(node).enumMember = literal;
-            this.facts(node).enumType = this.rules.literals(
+            this.facts(node).enumType = this.rules.enumValues(
               Object.values(enumeration.members)
             );
 

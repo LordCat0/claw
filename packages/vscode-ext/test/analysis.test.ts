@@ -438,6 +438,14 @@ test('reports chained comparisons once', () => {
   assert.deepEqual(new Analysis('var a = 1; print(a < 2 == a > 0);').errors, []);
 });
 
+test('hovers show the values of a number enum for variables set from it', () => {
+  const start = 'enum Level { Low, High }\nfunction show(level: Level) { print(level); }\n';
+  const { analysis, hover } = atCursor(`${start}var level = Level.Low; level++; show(|level);`);
+  assert.deepEqual(analysis.errors, []);
+  assert.equal(hover, '0 | 1');
+  assert.equal(atCursor('var n = 1; print(|n);').hover, 'number');
+});
+
 test('hovers list what a builtin object has, while errors just name it', () => {
   const { hover } = atCursor('print(|thread);');
   assert.equal(hover, '{ stop }');

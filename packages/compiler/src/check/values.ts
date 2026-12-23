@@ -16,6 +16,8 @@ export type ValueType =
   | {
       kind: 'literal';
       value: LiteralValue;
+      // only for enum values, open ones also accept the rest of their primitive type
+      enum?: 'strict' | 'open';
     }
   | {
       kind: 'array';
@@ -288,7 +290,7 @@ export class TypeSystem {
     }
 
     const primitives: Record<string, boolean> = Object.create(null);
-    const literals: Record<string, boolean> = Object.create(null);
+    const literals: Record<string, number> = Object.create(null);
     const members: ValueType[] = [];
     const lists: ValueType[] = [];
 
@@ -307,11 +309,20 @@ export class TypeSystem {
         const primitive = this.primitive(type.value);
         const key = primitive + ':' + type.value;
 
-        if (primitives[primitive] || literals[key]) {
+        if (primitives[primitive]) {
           continue;
         }
 
-        literals[key] = true;
+        if (key in literals) {
+          // an open one accepts more, so it covers the other
+          if (type.enum === 'open') {
+            members[literals[key]] = type;
+          }
+
+          continue;
+        }
+
+        literals[key] = members.length;
       } else if (typeof type === 'object' && type.kind === 'array') {
         lists.push(type);
 
@@ -341,10 +352,11 @@ export class TypeSystem {
     };
   }
 
-  literals (values: LiteralValue[]) {
+  enumValues (values: LiteralValue[]) {
     return this.union(values.map(value => ({
       kind: 'literal',
-      value
+      value,
+      enum: 'strict'
     })));
   }
 
@@ -374,6 +386,29 @@ export class TypeSystem {
   }
 
   /**
+   * widens a type like widen does, but keeps enum values recognizable as their enum.
+   * @param type - type whose literal members should be opened or widened.
+   * @returns a type that still fits the enum, but accepts anything widen would.
+   */
+  open (type: ValueType): ValueType {
+    if (typeof type === 'object' && type.kind === 'array') {
+      return {
+        kind: 'array',
+        element: this.open(type.element)
+      };
+    }
+
+    return this.union(this.members(type).map(member => {
+      return typeof member === 'object' && member.kind === 'literal' && member.enum
+        ? {
+            ...member,
+            enum: 'open'
+          }
+        : this.widen(member);
+    }));
+  }
+
+  /**
    * checks whether a value of the actual type fits the expected type.
    * @param actual - type of the supplied value.
    * @param expected - type the destination accepts.
@@ -400,6 +435,14 @@ export class TypeSystem {
 
     if (typeof expected === 'object' && expected.kind === 'union') {
       return expected.members.some(member => this.isAssignable(actual, member));
+    }
+
+    if (
+      typeof expected === 'object' &&
+      expected.kind === 'literal' &&
+      expected.enum === 'open'
+    ) {
+      return this.isAssignable(actual, this.primitive(expected.value));
     }
 
     if (typeof actual === 'object' && actual.kind === 'literal') {
