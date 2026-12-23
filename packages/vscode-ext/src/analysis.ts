@@ -263,7 +263,8 @@ export class Analysis {
   }
 
   addScope (node: Statement, parent: Scope, kind: Scope['kind'] = 'block'): Scope {
-    const { first, end, open } = this.syntax.spans.get(node);
+    // code inside a template string has no span, so its scope covers nothing
+    const { first, end, open } = this.syntax.spans.get(node) || { first: 0, end: 0 };
     const scope: Scope = {
       start: this.syntax.tokens[first].start,
       end: open ? end + 1 : end,
@@ -534,8 +535,8 @@ export class Analysis {
         return consequent && !!alternate;
       }
       case NodeType.SwitchStatement: {
-        this.visitExpression(node.discriminant, scope);
         const switchScope = this.addScope(node, scope, 'switch');
+        this.visitExpression(node.discriminant, scope);
         for (const { test, body } of node.cases) {
           if (test) {
             this.visitExpression(test, switchScope);
@@ -557,10 +558,10 @@ export class Analysis {
         return false;
       }
       case NodeType.ForOfStatement: {
-        this.visitExpression(node.list, scope);
         const names = sourceOf<SourceToken>(node).names;
         const forScope = this.addScope(node, scope);
         forScope.start = names[0].start;
+        this.visitExpression(node.list, scope);
         for (const token of names) {
           this.define(forScope, token, { kind: node.constant ? 'constant' : 'variable' });
         }
@@ -581,12 +582,14 @@ export class Analysis {
         this.visitBody(node.body.body, this.addScope(node.body, scope, 'loop'));
         return false;
       case NodeType.ReturnStatement: {
-        const { first } = this.syntax.spans.get(node);
         if (!this.inside(scope, 'function')) {
+          const { first } = this.syntax.spans.get(node);
           this.report('Return statements can only be used inside functions.', this.syntax.tokens[first]);
         }
         if (node.value) {
-          this.visitExpression(node.value, scope);
+          // the compiler just runs a returned call that has no value
+          const type = this.types.facts(node.value).expressionType;
+          this.visitExpression(node.value, scope, type === 'void' || type === 'never' ? 'statement' : 'value');
         }
         return true;
       }

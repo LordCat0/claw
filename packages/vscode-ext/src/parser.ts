@@ -1,4 +1,4 @@
-import ASTBuilder from '../../compiler/src/ast.ts';
+import ASTBuilder, { sourceOf } from '../../compiler/src/ast.ts';
 import Tokenizer from '../../compiler/src/tokenizer.ts';
 import {
   Keyword,
@@ -6,6 +6,7 @@ import {
   TokenType,
   type Block,
   type Expression,
+  type FunctionExpression,
   type Statement,
   type Token
 } from '../../compiler/src/types.ts';
@@ -22,6 +23,15 @@ export interface Problem extends Range {
 }
 
 const invalidString = 'INVALID_STRING' as TokenType;
+
+const nesting: Partial<Record<TokenType, number>> = {
+  [TokenType.LPAREN]: 1,
+  [TokenType.LBRACKET]: 1,
+  [TokenType.LBRACE]: 1,
+  [TokenType.RPAREN]: -1,
+  [TokenType.RBRACKET]: -1,
+  [TokenType.RBRACE]: -1
+};
 
 class SourceTokenizer extends Tokenizer {
   ignored: Range[] = [];
@@ -98,9 +108,32 @@ class EditorParser extends ASTBuilder {
   errors: Problem[] = [];
   spans = new WeakMap<Statement, { first: number; end: number; open?: boolean }>();
   expressions = new WeakMap<Expression, Range>();
+  // whether the current statement holds a function whose scope is worth keeping
+  private hasFunction = false;
 
   current () {
     return this.tokens[this.pos];
+  }
+
+  expect (type: TokenType, value?: string) {
+    try {
+      return super.expect(type, value);
+    } catch (error) {
+      const previous = this.tokens[this.pos - 1];
+      const next = this.current();
+      const closes = type === TokenType.RPAREN || type === TokenType.RBRACKET || type === TokenType.SEMICOLON;
+      const ended = this.isAtEnd() || next.type === TokenType.SEMICOLON ||
+        next.type === TokenType.RBRACE || next.line > previous?.line;
+      if (!this.hasFunction || !closes || !ended) {
+        throw error;
+      }
+
+      // Pretend the token is there so a half-typed call keeps its callback.
+      if (previous.type !== invalidString) {
+        this.recordError(error);
+      }
+      return previous;
+    }
   }
 
   parseBlock (): Block {
@@ -138,10 +171,30 @@ class EditorParser extends ASTBuilder {
   }
 
   parsePrimary () {
-    const first = this.current();
+    const first = this.pos;
     const expression = super.parsePrimary();
-    this.recordExpression(expression, first);
+    this.recordExpression(expression, this.tokens[first]);
+    if (expression.type === NodeType.FunctionExpression) {
+      this.hasFunction = true;
+      if (expression.arrow) {
+        this.recordArrow(expression, first);
+      }
+    }
     return expression;
+  }
+
+  recordArrow (arrow: FunctionExpression, first: number) {
+    const [result] = arrow.body.body;
+    const start = this.tokens.indexOf(sourceOf<SourceToken>(result).location, first);
+    this.recordSpan(result, start);
+    // An arrow has no closing brace, so its scope runs up to the next token.
+    this.spans.set(arrow.body, {
+      first,
+      end: this.current().start,
+      open: true
+    });
+    // Keep the function's hover off a parameter that starts the arrow.
+    sourceOf(arrow).location = this.tokens[start - 1];
   }
 
   parseCallExpression () {
@@ -152,10 +205,36 @@ class EditorParser extends ASTBuilder {
   }
 
   parseExpression () {
-    const first = this.current();
-    const expression = super.parseExpression();
-    this.recordExpression(expression, first);
+    const first = this.pos;
+    let expression: Expression;
+    try {
+      expression = super.parseExpression();
+    } catch (error) {
+      if (this.tokens[first - 1]?.value !== '->') {
+        throw error;
+      }
+      // A broken arrow body becomes an empty return so its parameters stay known.
+      this.recordError(error);
+      this.skipArrowBody(first);
+      return;
+    }
+    this.recordExpression(expression, this.tokens[first]);
     return expression;
+  }
+
+  skipArrowBody (first: number) {
+    const failed = this.pos;
+    let depth = 0;
+    for (this.pos = first; !this.isAtEnd(); this.advance()) {
+      const { type, line } = this.current();
+      const change = nesting[type] || 0;
+      if (this.pos >= failed && (type === TokenType.SEMICOLON || (depth <= 0 &&
+          (change < 0 || type === TokenType.COMMA || type === TokenType.COLON ||
+            line > this.tokens[failed].line)))) {
+        break;
+      }
+      depth += change;
+    }
   }
 
   parseMemberExpression (object: Expression) {
@@ -179,25 +258,13 @@ class EditorParser extends ASTBuilder {
       return super.parseStatement();
     }
 
+    const { hasFunction } = this;
+    this.hasFunction = false;
     let statement: Statement;
     try {
       statement = super.parseStatement();
     } catch (error) {
-      if (!(error instanceof Error)) {
-        throw error;
-      }
-      const location = / at line (\d+), col (\d+)$/.exec(error.message);
-      if (!location) {
-        throw error;
-      }
-
-      const previous = this.tokens[this.pos - 1];
-      const token = previous?.line === Number(location[1]) && previous.col === Number(location[2])
-        ? previous
-        : this.current();
-      if (token.type !== invalidString) {
-        this.addError(error.message.slice(0, location.index), token);
-      }
+      this.recordError(error);
 
       // Keep parsing at the next statement or enclosing block boundary.
       this.pos = Math.max(this.pos, first + 1);
@@ -219,6 +286,7 @@ class EditorParser extends ASTBuilder {
         body: []
       };
     }
+    this.hasFunction = hasFunction;
 
     if (!this.spans.has(statement)) {
       this.recordSpan(statement, first);
@@ -231,6 +299,21 @@ class EditorParser extends ASTBuilder {
       first,
       end: this.tokens[this.pos - 1].end
     });
+  }
+
+  recordError (error: unknown) {
+    const location = error instanceof Error && / at line (\d+), col (\d+)$/.exec(error.message);
+    if (!location) {
+      throw error;
+    }
+
+    const previous = this.tokens[this.pos - 1];
+    const token = previous?.line === Number(location[1]) && previous.col === Number(location[2])
+      ? previous
+      : this.current();
+    if (token.type !== invalidString) {
+      this.addError(location.input.slice(0, location.index), token);
+    }
   }
 
   addError (message: string, { start, end }: Range) {

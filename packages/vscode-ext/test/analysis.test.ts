@@ -272,3 +272,117 @@ test('understands exported declarations, even when they never run', async () => 
   }]);
   assert.equal(analysis.symbolsAt(source.length).f.kind, 'function');
 });
+
+// looks up the name at the | in a source, or everything visible there
+function atCursor (marked: string) {
+  const offset = marked.indexOf('|');
+  const source = marked.replace('|', '');
+  const analysis = new Analysis(source);
+  const visible = analysis.symbolsAt(offset);
+  const index = analysis.syntax.tokens.findIndex(token => token.start <= offset && offset < token.end);
+  const token = analysis.syntax.tokens[index];
+  const type = token && analysis.types.facts(token).hover;
+  return {
+    source,
+    analysis,
+    visible,
+    symbol: analysis.resolve(index, visible),
+    hover: type && analysis.types.describe(type)
+  };
+}
+
+test('resolves arrow parameters inside the arrow only', () => {
+  const start = 'var x = "out";\nlist a = [3];\n';
+  for (const arrow of [
+    'print(a.map(|x -> x + 1)[0]);',
+    'print(a.map(x -> |x + 1)[0]);',
+    'print(a.map((|x) -> x + 1)[0]);',
+    'print(a.map((x, i) ->\n  i +\n  |x\n)[0]);',
+    'print(a.map(x -> a.map(y -> |x + y)[0])[0]);',
+    'for (var v of a.map(x -> |x)) { print(v); }',
+    'switch (a.map(x -> |x)[0]) { case 1: print(1); }'
+  ]) {
+    const { source, analysis, symbol, hover } = atCursor(start + arrow);
+    assert.deepEqual(analysis.syntax.errors, [], arrow);
+    assert.deepEqual(analysis.errors, [], arrow);
+    assert.equal(symbol?.kind, 'parameter', arrow);
+    assert.equal(symbol.declaration.start, source.indexOf('x', source.indexOf('a.map')), arrow);
+    assert.equal(hover, 'number', arrow);
+  }
+
+  for (const outside of [
+    'print(a.map(x -> x + 1)[0]); print(|x);',
+    'print(a.map(x -> x + 1)[0] + |x);'
+  ]) {
+    const { symbol } = atCursor(start + outside);
+    assert.equal(symbol?.kind, 'variable', outside);
+    assert.equal(symbol.declaration.start, start.indexOf('x'), outside);
+  }
+
+  const unknown = new Analysis('list a = [3]; print(a.map(x -> x)[0]); print(x);');
+  assert.deepEqual(unknown.errors.map(error => error.message), ['Unknown name "x".']);
+});
+
+test('treats arrows in variables as functions', () => {
+  const { analysis, symbol, visible } = atCursor(
+    'var f = (x) -> |x + 1;\nvar seven = () -> 7;\nprint(f(2) + seven());'
+  );
+  assert.deepEqual(analysis.errors, []);
+  assert.equal(symbol?.kind, 'parameter');
+  assert.deepEqual(visible.f.parameters, ['x']);
+  assert.deepEqual(visible.seven.parameters, []);
+
+  const invalid = new Analysis('var f = x -> x + 1;\nprint(f(2, 3));');
+  assert.ok(invalid.errors.some(error => error.message === '"f" expects 1 argument, got 2.'));
+});
+
+test('lets arrows run calls that return nothing', () => {
+  const analysis = new Analysis(`
+    list a = [1];
+    a.forEach(x -> a.forEach(y -> print(x + y)));
+    project.whenBroadcastReceived("m", () -> print("x"));
+  `);
+  assert.deepEqual(analysis.syntax.errors, []);
+  assert.deepEqual(analysis.errors, []);
+});
+
+test('knows arrow parameters while a call is still being typed', () => {
+  for (const call of [
+    'print(words.map(x -> |)[0]);',
+    'print(words.map(x -> x|)[0]);',
+    'print(words.map(x -> x.|)[0]);',
+    'print(words.map(x -> x + | )[0]);',
+    'print(words.map((x, i) -> i + (x.|))[0]);',
+    'words.forEach(y -> words.forEach(x -> x.|));',
+    'words.forEach(y -> words.forEach(x -> x.|',
+    'print(words.map(x -> x.|)',
+    'if (true) { print(words.map(x -> x.| }'
+  ]) {
+    const { visible, analysis } = atCursor(`list words = ["crab"];\n${call}\nprint(missing);`);
+    assert.equal(visible.x?.kind, 'parameter', call);
+    assert.deepEqual(Object.keys(visible.x.members), ['length', 'contains'], call);
+    assert.ok(analysis.errors.some(error => error.message === 'Unknown name "missing".'), call);
+  }
+
+  const { visible, analysis } = atCursor('list words = ["crab"];\nprint(words.map(x -> x.|');
+  assert.equal(visible.x?.kind, 'parameter');
+  assert.equal(analysis.syntax.errors.length, 1);
+});
+
+test('reports one error for a broken arrow body and keeps the rest of the call', () => {
+  const source = 'list a = [3];\nprint(a.map(x -> x + )[missing]);';
+  const analysis = new Analysis(source);
+  const close = source.indexOf(')');
+  assert.deepEqual(analysis.syntax.errors, [{
+    message: "Unexpected token RPAREN ')'",
+    start: close,
+    end: close + 1
+  }]);
+  assert.deepEqual(analysis.errors.map(error => error.message), ['Unknown name "missing".']);
+});
+
+test('accepts arrows inside template strings', () => {
+  const analysis = new Analysis('list a = [3];\nprint(`next: ${a.map(x -> x + 1)[0]}`);');
+  assert.deepEqual(analysis.syntax.errors, []);
+  assert.deepEqual(analysis.errors, []);
+});
