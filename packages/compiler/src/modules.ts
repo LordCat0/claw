@@ -114,6 +114,10 @@ export class Modules {
       this.types.check(entry);
     }
 
+    for (const checkName of this.types.nameChecks) {
+      checkName();
+    }
+
     if (this.types.problems.length) {
       throw new Error(
         this.types.problems
@@ -218,6 +222,48 @@ export class Modules {
     const names = this.names(node);
 
     return !node.typeOnly && (!node.names.length || names.length > 0);
+  }
+
+  /**
+   * finds the variables of each module that the entry module can use by name.
+   * @param ordered - runtime modules of a sprite, with the entry module last.
+   * @returns variable names keyed by module file.
+   */
+  visible (ordered: Module[]) {
+    const visible: Record<string, string[]> = Object.create(null);
+    const entry = ordered.at(-1);
+
+    for (const module of ordered) {
+      visible[module.file] = [];
+    }
+
+    visible[entry.file] = entry.program.body.flatMap(node => {
+      if (node.type === NodeType.ImportStatement) {
+        return this.names(node);
+      }
+
+      return node.type === NodeType.VarDeclaration ? [node.name] : [];
+    });
+
+    // importers go first, since they decide what their imports show
+    for (const module of [...ordered].reverse()) {
+      for (const node of module.program.body) {
+        if (node.type !== NodeType.ImportStatement || !this.runtime(node)) {
+          continue;
+        }
+
+        const dependency = module.dependencies[node.source];
+        const passed = this.names(node).filter(name =>
+          visible[module.file].includes(name)
+        );
+
+        if (dependency) {
+          visible[dependency.file].push(...passed);
+        }
+      }
+    }
+
+    return visible;
   }
 
   /**

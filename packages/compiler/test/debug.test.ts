@@ -7,7 +7,12 @@ import {
   writeFile
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join
+} from 'node:path';
 import { test } from 'node:test';
 import Compiler, { type CompileOptions } from '../src/compiler.ts';
 
@@ -172,4 +177,114 @@ poke(7);
 
   assert.match(json, /\$site/);
   assert.ok(json.includes('at main.claw:5:3 (in fn poke)'));
+});
+
+test('build errors point at the line that broke', async () => {
+  const cases: [string, string][] = [
+    [
+      'print(early);\nvar early = 1;',
+      'main.claw:1:1: Expected a variable. "early" is not defined here.'
+    ],
+    [
+      'early();\nfunction early() {}',
+      'main.claw:1:1: Expected a function. "early" is not defined here.'
+    ],
+    [
+      'function twice(n) {\n  n = n * 2;\n}\ntwice(2);',
+      'main.claw:2:3: This variable cannot be set. "n" is a parameter.'
+    ],
+    [
+      'const var c = 1;\nc += 1;',
+      'main.claw:2:1: This variable cannot be set.'
+    ],
+    [
+      'var a = 1;\nvar a = 2;',
+      'main.claw:2:1: "a" is already defined in this scope.'
+    ],
+    [
+      'if (sprite.x) {\n  break;\n}',
+      'main.claw:2:3: "break" can only be used inside a loop or switch.'
+    ]
+  ];
+
+  for (const [source, message] of cases) {
+    for (const debug of [false, true]) {
+      await assert.rejects(build({
+        'main.claw': source
+      }, {
+        debug
+      }), error => {
+        const text = (error as Error).message;
+        assert.ok(isAbsolute(text), text);
+        assert.equal(basename(text), message);
+
+        return true;
+      });
+    }
+  }
+});
+
+test('build errors inside an imported function name its own file', async () => {
+  await assert.rejects(build({
+    'main.claw': `
+import { broken } from './lib';
+print(broken(1));
+`,
+    'lib.claw': `
+function broken(n) {
+  n++;
+  return n;
+}
+export broken;
+`
+  }), /lib\.claw:3:3: This variable cannot be set\. "n" is a parameter\.$/);
+});
+
+test('unknown names are caught even in functions nobody calls', async () => {
+  await assert.rejects(build({
+    'main.claw': `
+function unused(p) {
+  print(nope);
+  missing(p);
+  gone = 1;
+}
+`
+  }), error => {
+    const lines = (error as Error).message.split('\n').map(line => basename(line));
+    assert.deepEqual(lines, [
+      'main.claw:3:9: Unknown name "nope".',
+      'main.claw:4:3: Unknown name "missing".',
+      'main.claw:5:3: Unknown name "gone".'
+    ]);
+
+    return true;
+  });
+
+  await build({
+    'main.claw': `
+import { half } from './lib';
+import pen from 'pen';
+
+function unused(p) {
+  helper(later + half(p));
+  function* helper(n) { print(n + inner); }
+  var inner = 2;
+  pen.clear();
+}
+function early() { return later; }
+var later = 1;
+list xs = [1];
+for (var x, i of xs) { print(x + i); }
+for (var n = 0; n < 2; n++) { print(n); }
+try { throw 'no'; } catch (e) { print(e); }
+xs.forEach(function(v, at, all) { print(v + at + all.length); });
+project.whenKeyPressed('space', function() { print(early()); });
+print(math.floor(sprite.x));
+`,
+    'lib.claw': `
+function half(n) { return n / two; }
+var two = 2;
+export half;
+`
+  });
 });

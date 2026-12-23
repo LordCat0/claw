@@ -20,6 +20,7 @@ import {
   type VarDeclaration,
   type VariableBinding
 } from '../types.ts';
+import Liveness from './liveness.ts';
 import Scope, { Script } from './scope.ts';
 import type Generator from './generator.ts';
 
@@ -37,13 +38,18 @@ const unbuilt: ListBinding = {
 export interface Procedure {
   node: FunctionDeclaration | FunctionExpression;
   call: (inputs: ScratchInput[]) => BlockOptions;
-  wrapper?: Procedure['call'];
+  wrappers: Record<string, Procedure['call']>;
+  script: Script;
   parameters: string[];
   locals: VariableBinding[];
+  // lists made in here, each split into its struct fields
+  lists: ListBinding[][];
   results: VariableBinding[];
   effects: number;
   reporter: boolean;
-  recursive: boolean;
+  callees: Procedure[];
+  // ids of the scratch lists this function changes itself
+  writes: string[];
   warp: boolean;
   // the list a call hands back, if the function returns one
   list?: ListBinding;
@@ -53,13 +59,20 @@ export interface Procedure {
 
 export default class Procedures {
   private code: Generator;
+  readonly definitions: Record<string, string> = Object.create(null);
+  // definition blocks of the list helpers
+  readonly helpers: string[] = [];
   private possibleExits = 0;
   private requiresCommands: Record<symbol, boolean> = Object.create(null);
   private active: Procedure[] = [];
   private scanning: object[] = [];
-  private calls: {
+  readonly calls: {
     id: string;
     caller: Procedure;
+    callee: Procedure;
+  }[] = [];
+  private entries: {
+    id: string;
     callee: Procedure;
   }[] = [];
 
@@ -436,7 +449,7 @@ export default class Procedures {
    * @param warp - whether the procedure runs without screen refresh.
    * @returns a function that builds calls from evaluated inputs.
    */
-  private define (scope: Scope, name: string, parameters: string[], warp: boolean) {
+  define (scope: Scope, name: string, parameters: string[], warp: boolean) {
     const code = this.code;
     const ids = parameters.map(() => code.id());
     const mutation: Mutation = {
@@ -468,7 +481,7 @@ export default class Procedures {
         argumentdefaults: JSON.stringify(ids.map(() => ''))
       }
     });
-    code.append(scope, {
+    this.definitions[mutation.proccode] = code.append(scope, {
       opcode: 'procedures_definition',
       topLevel: true,
       inputs: {
@@ -509,7 +522,7 @@ export default class Procedures {
 
     if (scope.source) {
       local.source = {
-        file: scope.source.file,
+        ...scope.source,
         label: node.type === NodeType.FunctionDeclaration
           ? `fn ${node.name}`
           : 'anonymous fn'
@@ -549,7 +562,7 @@ export default class Procedures {
   }
 
   /**
-   * builds a function once per script and marks any recursive calls.
+   * builds a function once per script and shares possible exits around recursive calls.
    * @param binding - function binding to compile.
    * @param script - script owning the compiled procedure.
    * @param callerWarp - whether the calling code skips screen refresh.
@@ -572,7 +585,6 @@ export default class Procedures {
 
       if (start >= 0) {
         for (const member of this.active.slice(start)) {
-          member.recursive = true;
           member.effects |= this.possibleExits;
         }
       }
@@ -612,13 +624,21 @@ export default class Procedures {
         length: reporter ? 0 : width
       }, () => code.variable('$result')),
       locals: [],
+      lists: [],
+      wrappers: Object.create(null),
+      script,
       effects: 0,
       reporter,
-      recursive: false,
+      callees: [],
+      writes: [],
       warp,
       list,
       local: list && this.returnedLocal(node)
     };
+
+    if (scope.internal) {
+      this.helpers.push(local.firstBlock);
+    }
 
     local.procedure = procedure;
     script.procedures[id] = procedure;
@@ -752,6 +772,30 @@ export default class Procedures {
   }
 
   /**
+   * finds the return expression of a function small enough to go without a call.
+   * @param binding - function that may be small enough to inline.
+   * @returns the expression, or undefined when a call is needed.
+   */
+  private shortReturn (binding: FunctionBinding) {
+    const { node, scope, handsBack } = binding.procedure;
+    const [statement] = node.body.body;
+
+    if (
+      scope.internal ||
+      handsBack ||
+      node.body.body.length !== 1 ||
+      statement.type !== NodeType.ReturnStatement ||
+      !statement.value ||
+      this.code.types.facts(statement.value).struct ||
+      this.cost(statement.value) > 4
+    ) {
+      return;
+    }
+
+    return statement.value;
+  }
+
+  /**
    * expands a small return expression when its inputs are safe to reuse.
    * @param binding - function that may be small enough to inline.
    * @param inputs - evaluated call inputs.
@@ -759,19 +803,11 @@ export default class Procedures {
    * @returns the inlined value input, or undefined when a call is needed.
    */
   private inline (binding: FunctionBinding, inputs: ScratchInput[], scope: Scope) {
-    const { node, scope: parent } = binding.procedure;
-    const [statement] = node.body.body;
+    const { scope: parent } = binding.procedure;
+    const expression = this.shortReturn(binding);
     const names = this.scalarParams(binding);
 
-    if (
-      parent.internal ||
-      binding.procedure.handsBack ||
-      node.body.body.length !== 1 ||
-      statement.type !== NodeType.ReturnStatement ||
-      !statement.value ||
-      this.code.types.facts(statement.value).struct ||
-      this.cost(statement.value) > 4
-    ) {
+    if (!expression) {
       return;
     }
 
@@ -783,7 +819,7 @@ export default class Procedures {
 
     binding.structParams.forEach((type, i) => {
       const name = names[i];
-      const uses = this.uses(statement.value, name, type);
+      const uses = this.uses(expression, name, type);
       const fields = uses.map((count, field): VariableBinding => {
         const input = inputs[next + field];
 
@@ -802,7 +838,7 @@ export default class Procedures {
 
     this.defineLists(binding, local);
 
-    const value = this.code.value(statement.value, local);
+    const value = this.code.value(expression, local);
     this.code.extend(scope, local);
 
     return value;
@@ -848,6 +884,7 @@ export default class Procedures {
     }
 
     const call = procedure.call(inputs);
+    scope.procedure?.callees.push(procedure);
 
     if (asValue && procedure.reporter) {
       const block = code.adapter.procedureReturn.reporter(call);
@@ -871,6 +908,11 @@ export default class Procedures {
         caller: scope.procedure,
         callee: procedure
       });
+    } else {
+      this.entries.push({
+        id,
+        callee: procedure
+      });
     }
 
     if (procedure.effects) {
@@ -891,42 +933,205 @@ export default class Procedures {
   }
 
   /**
+   * follows calls to find every function that one can end up running.
+   * @param start - function to start from.
+   * @returns the functions it can reach, including itself.
+   */
+  private reachable (start: Procedure) {
+    const found = [start];
+
+    // the list grows as we walk it, so this follows calls of calls too
+    for (const { callees } of found) {
+      for (const callee of callees) {
+        if (!found.includes(callee)) {
+          found.push(callee);
+        }
+      }
+    }
+
+    return found;
+  }
+
+  /**
+   * checks whether calling a function can change a list, even through other functions.
+   * @param binding - function about to be called.
+   * @param ids - ids of the scratch lists that matter.
+   * @param scope - scope of the call.
+   * @returns whether any of the lists can change, which includes not knowing yet.
+   */
+  changes (binding: FunctionBinding, ids: string[], scope: Scope) {
+    if (!binding.procedure || this.shortReturn(binding)) {
+      return false;
+    }
+
+    const variant = this.specialize(binding, scope);
+    const start = this.compile(variant, scope.script, !!scope.procedure?.warp);
+
+    return this.reachable(start).some(procedure =>
+      this.active.includes(procedure) || procedure.writes.some(id => ids.includes(id))
+    );
+  }
+
+  /**
    * saves locals in scratch arguments and restores them after recursive calls.
+   * lists that are read later get stacked up around the call.
    * @returns {void}
    */
   saveLocals () {
     const code = this.code;
+    const liveness = new Liveness(code.root.blocks);
+    const stacking: Procedure[] = [];
+    const saves = this.calls
+      .filter(({ caller, callee }) =>
+        (callee.locals.length || callee.lists.length) &&
+        this.reachable(callee).includes(caller)
+      )
+      .map(call => ({
+        ...call,
+        lists: call.callee.lists
+          .map(columns => columns.filter(({ field }) =>
+            liveness.needed(call.id, field[1])
+          ))
+          .filter(columns => columns.length)
+      }));
 
-    for (const { id, caller, callee } of this.calls) {
-      if (!caller.recursive || !callee.recursive || !callee.locals.length) {
+    for (const { id, caller, callee, lists } of saves) {
+      if (!callee.locals.length && !lists.length) {
         continue;
       }
 
-      if (!callee.wrapper) {
-        const scope = new Scope();
-        const saved = callee.locals.map(variable => variable.storage[0]);
-        const parameters = [...callee.parameters, ...saved];
-        callee.wrapper = this.define(scope, '$recur', parameters, false);
-
-        const args = callee.parameters.map(name => code.argument(name));
-        code.append(scope, callee.call(args));
-        callee.locals.forEach(({ storage }, i) => {
-          code.write(
-            {
-              kind: 'variable',
-              storage
-            },
-            code.argument(saved[i]),
-            scope
-          );
-        });
+      if (lists.length) {
+        stacking.push(callee);
       }
+
+      const warp = lists.length > 0 && (caller.warp || callee.warp);
+      const key = [warp, ...lists.flat().map(({ field }) => field[1])].join();
+      callee.wrappers[key] ??= this.wrap(callee, lists, warp);
 
       const block = code.root.blocks[id];
       const args = Object.values(block.inputs);
       const locals = callee.locals.map(variable => code.read(variable));
-      Object.assign(block, callee.wrapper([...args, ...locals]));
+      const lengths = lists.map(([column]) => code.lists.length(column));
+      Object.assign(
+        block,
+        callee.wrappers[key]([...args, ...locals, ...lengths])
+      );
     }
+
+    for (const { id, callee } of this.entries) {
+      if (this.reachable(callee).some(procedure => stacking.includes(procedure))) {
+        this.clearSaved(id, callee.script);
+      }
+    }
+  }
+
+  /**
+   * builds the custom block that runs a function and puts its locals back afterwards.
+   * @param callee - function being called again.
+   * @param lists - lists to put back, with one column per saved struct field.
+   * @param warp - whether all of it runs without screen refresh.
+   * @returns a function that builds calls from arguments, locals and list lengths.
+   */
+  private wrap (callee: Procedure, lists: ListBinding[][], warp: boolean) {
+    const code = this.code;
+    const scope = new Scope();
+    const saved = callee.locals.map(variable => variable.storage[0]);
+    const lengths = lists.map(([{ field }]) => field[0]);
+    const call = this.define(
+      scope,
+      '$recur',
+      [...callee.parameters, ...saved, ...lengths],
+      warp
+    );
+    const stack = lists.length && this.saved(callee.script);
+
+    // a slow function can still move its lists around in one go
+    const quickly = (name: string, emit: (scope: Scope) => void) => {
+      if (warp) {
+        emit(scope);
+
+        return;
+      }
+
+      const body = new Scope();
+      const helper = this.define(body, name, lengths, true);
+      emit(body);
+      code.append(scope, helper(lengths.map(length => code.argument(length))));
+    };
+
+    if (stack) {
+      quickly('$save', body => {
+        lists.forEach((columns, i) => {
+          code.lists.move(
+            columns.map(column => [column, stack]),
+            code.argument(lengths[i]),
+            body
+          );
+        });
+      });
+    }
+
+    const args = callee.parameters.map(name => code.argument(name));
+    code.append(scope, callee.call(args));
+    callee.locals.forEach(({ storage }, i) => {
+      code.write(
+        {
+          kind: 'variable',
+          storage
+        },
+        code.argument(saved[i]),
+        scope
+      );
+    });
+
+    if (stack) {
+      quickly('$load', body => {
+        for (const [i, columns] of [...lists.entries()].reverse()) {
+          columns.forEach(column => code.lists.clear(column, body));
+          code.lists.move(
+            [...columns].reverse().map(column => [stack, column]),
+            code.argument(lengths[i]),
+            body
+          );
+        }
+      });
+    }
+
+    return call;
+  }
+
+  /**
+   * empties the saved lists before a call, in case an earlier run got cut short.
+   * @param id - call block outside of any function.
+   * @param script - script the call belongs to.
+   * @returns {void}
+   */
+  private clearSaved (id: string, script: Script) {
+    const { blocks } = this.code.root;
+    const parent = blocks[blocks[id].parent];
+
+    if (!parent) {
+      return;
+    }
+
+    const scope = new Scope();
+    const clear = this.code.lists.clear(this.saved(script), scope);
+
+    if (parent.next === id) {
+      parent.next = clear;
+    } else {
+      const [name] = Object.entries(parent.inputs)
+        .find(([, input]) => input[1] === id);
+      parent.inputs[name] = [2, clear];
+    }
+
+    blocks[clear].parent = blocks[id].parent;
+    blocks[clear].next = id;
+    blocks[id].parent = clear;
+  }
+
+  private saved (script: Script) {
+    return (script.saved ??= this.code.lists.create('$saved'));
   }
 
   private status (scope: Scope) {
@@ -1010,6 +1215,15 @@ export default class Procedures {
 
       // the value might read the local sharing this list, so it can't be built in place
       code.lists.assign(procedure.list, value, scope, !procedure.local);
+
+      return this.returnValues([], scope);
+    }
+
+    const type = code.types.facts(value).expressionType;
+
+    // nothing comes back from a print, so just run it and leave
+    if (type === 'void' || type === 'never') {
+      code.value(value, scope, false);
 
       return this.returnValues([], scope);
     }

@@ -212,6 +212,8 @@ export type Literal = NumberLiteral | StringLiteral | BooleanLiteral;
 export interface Program {
   type: typeof NodeType.Program;
   body: Statement[];
+  // constants that folding pasted in everywhere, so nothing declares them anymore
+  inlined?: VarDeclaration[];
 }
 
 export interface Block {
@@ -552,6 +554,8 @@ export interface FunctionBinding {
 export interface VariableBinding {
   kind: 'variable';
   storage?: [string, string];
+  // id of the scratch list holding this value, for list items
+  list?: string;
   parameter?: string;
   inline?: ScratchInput;
   constant?: boolean;
@@ -577,6 +581,8 @@ export interface ListBinding {
   kind: 'list';
   field: [string, string];
   constant: boolean;
+  // const lists can't change their items either, unlike list params
+  frozen?: boolean;
   // lists of structs keep one scratch list per field, so field is just the first one
   struct?: {
     type: StructType;

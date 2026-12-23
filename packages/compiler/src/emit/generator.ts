@@ -17,15 +17,17 @@ import {
   type ListBinding,
   type ObjectBinding,
   type ScratchInput,
+  type Sprite,
   type Statement,
   type VarDeclaration,
   type VariableBinding
 } from '../types.ts';
-import ListOperations from '../blocks/categories/lists.ts';
+import ListOperations, { CONST_LIST } from '../blocks/categories/lists.ts';
 import Blocks from './blocks.ts';
 import Calls from './calls.ts';
 import Debug from './debug.ts';
 import Flow from './flow.ts';
+import Moves from './moves.ts';
 import Operators from './operators.ts';
 import Procedures from './procedures.ts';
 import type Scope from './scope.ts';
@@ -39,8 +41,11 @@ export default class Generator extends Blocks {
   readonly procedures = new Procedures(this);
   readonly calls = new Calls(this);
   private flow = new Flow(this);
+  readonly moves = new Moves(this);
   readonly operators = new Operators(this);
   readonly strings = new Strings(this);
+  // while and waitUntil loops, which can go on for as long as they like
+  readonly openLoops: string[] = [];
 
   constructor (
     project: Compiler,
@@ -60,10 +65,15 @@ export default class Generator extends Blocks {
    * finds a name or object member, or binds an inline function.
    * @param node - name, member access, or function expression.
    * @param scope - scope to resolve the expression in.
+   * @param [calls=false] - whether an indexed list may come from a call that emits blocks.
    * @returns the matching binding, or undefined.
    * @throws {Error} when an object does not have the requested member.
    */
-  resolveBinding (node: Expression, scope: Scope): Binding | undefined {
+  resolveBinding (
+    node: Expression,
+    scope: Scope,
+    calls = false
+  ): Binding | undefined {
     if (node.type === NodeType.FunctionExpression) {
       return this.procedures.bind(node, scope);
     }
@@ -73,14 +83,14 @@ export default class Generator extends Blocks {
     }
 
     if (node.type === NodeType.IndexExpression) {
-      return this.lists.item(node, scope);
+      return this.lists.item(node, scope, false, calls);
     }
 
     if (node.type !== NodeType.MemberExpression) {
       return;
     }
 
-    const object = this.resolveBinding(node.object, scope);
+    const object = this.resolveBinding(node.object, scope, calls);
 
     if (object?.kind !== 'object') {
       return;
@@ -91,6 +101,25 @@ export default class Generator extends Blocks {
     }
 
     return object.members[node.property];
+  }
+
+  /**
+   * adds what a name turned out to be to an error about using it.
+   * @param message - what went wrong.
+   * @param node - expression that did not fit.
+   * @param scope - scope the expression was resolved in.
+   * @returns the error to throw.
+   */
+  misuse (message: string, node: Expression, scope: Scope) {
+    if (node.type !== NodeType.Identifier) {
+      return new Error(message);
+    }
+
+    const kind = scope.resolve(node.name)?.kind;
+    const article = kind === 'object' ? 'an' : 'a';
+    const reason = kind ? `is ${article} ${kind}` : 'is not defined here';
+
+    return new Error(`${message} "${node.name}" ${reason}.`);
   }
 
   /**
@@ -271,7 +300,7 @@ export default class Generator extends Blocks {
 
     // a spare for the wrong kind of item is no use, so swap it out
     if (!pool.lists[index] || pool.lists[index].struct?.type !== type) {
-      pool.lists[index] = this.lists.create('$list', false, type);
+      pool.lists[index] = this.lists.create('$list', false, type, scope);
     }
 
     return pool.lists[index];
@@ -345,7 +374,15 @@ export default class Generator extends Blocks {
       case NodeType.UpdateExpression:
         return this.update(node.argument, node.operator, scope, asValue);
       case NodeType.ArrayExpression:
-        throw new Error('Use the list keyword to declare a list.');
+        // as text it's just the items with commas between, so no list needed
+        return this.operators.template(
+          {
+            type: NodeType.TemplateLiteral,
+            quasis: ['', ...node.elements.slice(1).map(() => ','), ''],
+            expressions: node.elements
+          },
+          scope
+        );
       case NodeType.StructLiteral:
         throw new Error('A struct literal requires a struct type.');
       default: {
@@ -369,7 +406,7 @@ export default class Generator extends Blocks {
           }
         }
 
-        throw new Error('Expected a variable.');
+        throw this.misuse('Expected a variable.', node, scope);
       }
     }
   }
@@ -477,6 +514,10 @@ export default class Generator extends Blocks {
       throw new Error('Only the length property of a list can be assigned.');
     }
 
+    if (writing && list.frozen) {
+      throw new Error(CONST_LIST);
+    }
+
     const target = this.lists.size(list, scope);
 
     if (node.property === 'contents') {
@@ -505,7 +546,7 @@ export default class Generator extends Blocks {
     scope: Scope,
     asValue: boolean
   ) {
-    const binding = this.resolveBinding(node, scope);
+    const binding = this.resolveBinding(node, scope, true);
     const delta = this.number(operator === '++' ? 1 : -1);
 
     if (binding?.kind === 'variable') {
@@ -525,7 +566,11 @@ export default class Generator extends Blocks {
     }
 
     if (node.type !== NodeType.MemberExpression) {
-      throw new Error('This variable cannot be incremented or decremented.');
+      throw this.misuse(
+        'This variable cannot be incremented or decremented.',
+        node,
+        scope
+      );
     }
 
     const target = this.listSize(node, scope, true);
@@ -536,26 +581,48 @@ export default class Generator extends Blocks {
   }
 
   /**
-   * checks whether an input reads any of the given struct fields.
+   * checks whether an input reads any of the given variables or lists.
    * @param input - input to inspect.
-   * @param fields - variables that are about to change.
+   * @param ids - ids of the variables or lists that are about to change.
+   * @param resizing - whether the lists are about to change length too.
    * @returns whether the input depends on one of them.
    */
-  private reads (input: ScratchInput, fields: VariableBinding[]): boolean {
+  private reads (input: ScratchInput, ids: string[], resizing: boolean): boolean {
     const id = input[1];
-    const stored = (name: unknown) =>
-      fields.some(field => field.storage && field.storage[1] === name);
 
     if (Array.isArray(id)) {
-      return id[0] === 12 && stored(id[2]);
+      return id[0] === 12 && ids.includes(String(id[2]));
     }
 
     const block = this.root.blocks[String(id)];
 
+    if (!block) {
+      return false;
+    }
+
+    // swapping an item never changes how long its list is
+    const source =
+      block.opcode === 'data_lengthoflist' && !resizing
+        ? undefined
+        : block.fields.VARIABLE ?? block.fields.LIST;
+
     return (
-      !!block &&
-      (stored(block.fields.VARIABLE?.[1]) ||
-        Object.values(block.inputs).some(child => this.reads(child, fields)))
+      ids.includes(String(source?.[1])) ||
+      Object.values(block.inputs).some(child => this.reads(child, ids, resizing))
+    );
+  }
+
+  /**
+   * saves the struct fields that would notice an earlier field being written first.
+   * @param values - struct inputs, one per field.
+   * @param ids - ids of the variables or lists each field gets written to.
+   * @param scope - scope receiving any temporaries.
+   * @param [resizing=false] - whether the fields get added to lists.
+   * @returns inputs that are safe to write one at a time.
+   */
+  untangle (values: ScratchInput[], ids: string[], scope: Scope, resizing = false) {
+    return values.map((input, i) =>
+      this.reads(input, ids.slice(0, i), resizing) ? this.capture(input, scope) : input
     );
   }
 
@@ -568,7 +635,7 @@ export default class Generator extends Blocks {
    */
   private assign (node: Extract<Statement, { type: 'Assignment' }>, scope: Scope) {
     const { target, value, operator } = node;
-    const binding = this.resolveBinding(target, scope);
+    const binding = this.resolveBinding(target, scope, true);
 
     if (binding?.kind === 'object' && binding.struct) {
       if (binding.struct.constant || operator) {
@@ -583,15 +650,19 @@ export default class Generator extends Blocks {
         this.extend(scope, next);
       }
 
-      // writing one field at a time must not change what the later fields read
-      if (
-        value.type === NodeType.StructLiteral ||
-        values.slice(1).some(input => this.reads(input, binding.struct.fields))
-      ) {
-        values = values.map(input => this.capture(input, scope));
-      }
+      const { fields } = binding.struct;
 
-      binding.struct.fields.forEach((field, i) =>
+      // writing one field at a time must not change what the later fields read
+      values =
+        value.type === NodeType.StructLiteral
+          ? values.map(input => this.capture(input, scope))
+          : this.untangle(
+              values,
+              fields.map(field => field.storage?.[1] ?? field.list),
+              scope
+            );
+
+      fields.forEach((field, i) =>
         this.write(field, values[i], scope)
       );
     } else if (binding?.kind === 'list') {
@@ -601,6 +672,10 @@ export default class Generator extends Blocks {
 
       this.lists.assign(binding, value, scope);
     } else if (binding?.kind === 'variable') {
+      if (value.type === NodeType.ArrayExpression && !operator) {
+        throw new Error('Use the list keyword to declare a list.');
+      }
+
       if (
         operator === '+' &&
         binding.storage &&
@@ -647,8 +722,25 @@ export default class Generator extends Blocks {
           : this.value(value, scope)
       );
     } else {
-      throw new Error('This variable cannot be set.');
+      throw this.misuse('This variable cannot be set.', target, scope);
     }
+  }
+
+  // sprites sharing a module all use the storage that the first one makes
+  private allocate<T extends VariableBinding | ListBinding> (
+    name: string,
+    { shared }: Scope,
+    create: (sprite: Sprite) => T
+  ) {
+    if (!shared) {
+      return create(this.root);
+    }
+
+    shared[name] ??= create(this.stage);
+
+    return {
+      ...shared[name] as T
+    };
   }
 
   /**
@@ -661,17 +753,21 @@ export default class Generator extends Blocks {
     const { name, init, constant, list } = node;
     const facts = this.types.facts(node);
     const type = facts.struct ?? this.lists.itemType(node.annotation, scope);
+    const named = scope.named.includes(name);
 
     if (list) {
       const { procedure } = scope;
 
       // the returned local is the caller's list in disguise, so nothing gets copied later
-      const binding = procedure?.local === node
-        ? {
-            ...procedure.list,
-            constant
-          }
-        : this.lists.create(name, constant, facts.itemStruct);
+      const binding: ListBinding = {
+        ...(procedure?.local === node
+          ? procedure.list
+          : this.allocate(name, scope, sprite =>
+              this.lists.create(name, constant, facts.itemStruct, scope, sprite)
+            )),
+        constant,
+        frozen: constant
+      };
       this.lists.assign(binding, init, scope, true);
       scope.define(name, binding);
 
@@ -681,7 +777,10 @@ export default class Generator extends Blocks {
     if (type) {
       const values = this.values(init, scope);
       const fields = type.fields.map((field, i) => {
-        const variable = this.variable(name + '.' + field, scope);
+        const label = name + '.' + field;
+        const variable = this.allocate(label, scope, sprite =>
+          this.variable(label, scope, named, sprite)
+        );
         this.write(variable, values[i], scope);
         variable.constant = constant;
 
@@ -701,7 +800,9 @@ export default class Generator extends Blocks {
     }
 
     const value: ScratchInput = init ? this.value(init, scope) : [1, [10, '']];
-    const variable = this.variable(name, scope);
+    const variable = this.allocate(name, scope, sprite =>
+      this.variable(name, scope, named, sprite)
+    );
     this.write(variable, value, scope);
     variable.constant = constant;
     scope.define(name, variable);
@@ -719,13 +820,14 @@ export default class Generator extends Blocks {
    * @throws {Error} when a statement is used in an unsupported location.
    */
   statement (node: Statement, scope: Scope): void {
-    this.debug.at(node, () => this.emitStatement(node, scope));
+    this.debug.at(node, scope, () => this.emitStatement(node, scope));
   }
 
   private emitStatement (node: Statement, scope: Scope): void {
     switch (node.type) {
       case NodeType.Block: {
         const local = scope.createChild();
+        local.topLevel = scope.topLevel;
         this.statements(node.body, local);
         this.extend(scope, local);
         break;
@@ -821,7 +923,8 @@ export default class Generator extends Blocks {
    * @returns {void}
    */
   finish () {
+    this.moves.run();
     this.procedures.saveLocals();
-    new Optimizer(this.root).run();
+    new Optimizer(this.root, name => this.broadcast(name)).run();
   }
 }

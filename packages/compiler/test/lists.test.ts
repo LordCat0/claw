@@ -229,6 +229,30 @@ test('recursion fills the same list all the way down', { skip: noVM }, async () 
   }
 });
 
+test('recursion only saves lists that are read later', async () => {
+  const saves = async (body: string) => {
+    const compiler = await build(`
+      list seen: number[] = [];
+      function* walk(n: number) {
+        if (n == 0) { return; }
+        list xs: number[] = [1, n];
+        ${body}
+      }
+      walk(3);
+    `);
+
+    return definitions(compiler, '$recur').length > 0;
+  };
+
+  assert.equal(await saves('print(xs[1]); walk(n - 1);'), false);
+  assert.equal(await saves('walk(n - 1); xs.push(n);'), false);
+  assert.equal(await saves('walk(n - 1); xs = [n]; print(xs[0]);'), false);
+  assert.equal(await saves('walk(n - 1); print(seen.length);'), false);
+  assert.equal(await saves('walk(xs.length - 2); [4, 5].forEach(print);'), false);
+  assert.equal(await saves('walk(n - 1); print(xs[1]);'), true);
+  assert.equal(await saves('repeat (2) { print(xs[1]); walk(n - 1); }'), true);
+});
+
 test('a list can be replaced by a call that reads it', { skip: noVM }, async () => {
   const output = await run(`
     list a = [1, 2, 3];
@@ -431,4 +455,76 @@ test('typed functions with different return paths still hand back a list', { ski
   `);
 
   assert.deepEqual(output, ['2', '2', '2']);
+});
+
+test('const lists cannot be changed, not even through a function', async () => {
+  for (const change of [
+    'xs[0] = 9;',
+    'xs[0]++;',
+    'xs.push(9);',
+    'xs.sort();',
+    'xs.length = 0;',
+    'xs = [1];',
+    'ps[0].x = 1;',
+    'for (var p of ps) { p.x = 1; }',
+    'function add(items: number[]) { items.push(1); } add(xs);'
+  ]) {
+    await assert.rejects(build(`
+      struct P { x: number }
+      const list xs = [1, 2];
+      const list ps: P[] = [{ x: 1 }];
+      ${change}
+    `), /cannot be (set|changed|reassigned)/, change);
+  }
+
+  await build(`
+    function* make() -> number[] {
+      list made = [];
+      made.push(1);
+      return made;
+    }
+    const list xs = make();
+    print(xs.map(x -> x + 1).indexOf(2));
+    make().push(2);
+  `);
+});
+
+test('list literals used as text just join their items', async () => {
+  const { blocks, lists } = sprite(await build(`
+    var a = 1;
+    var b = 2;
+    print([a, b]);
+    print(\`\${[a, b]}\`);
+  `));
+  const opcodes = Object.values(blocks).map(block => block.opcode);
+
+  assert.equal(Object.keys(lists).length, 0);
+  assert.equal(opcodes.filter(opcode => opcode === 'operator_join').length, 4);
+  assert.ok(!opcodes.includes('procedures_call'));
+
+  await assert.rejects(build('var x; x = [1, 2];'), /Use the list keyword/);
+});
+
+test('filter only saves items when its callback can change the list', async () => {
+  const cases = {
+    'v > xs.length': 'listFilter',
+    'v > 0 && read()': 'listFilter',
+    'edit()': 'listFilterCopy',
+    'deeper()': 'listFilterCopy'
+  };
+
+  for (const target of ['scratch', 'turbowarp'] as const) {
+    for (const [condition, helper] of Object.entries(cases)) {
+      const compiler = await build(`
+        list xs = [1, 2];
+        list other = [1];
+        function read() { other[0] = xs[0]; return other[0] > 0; }
+        function edit() { xs[0] = 5; return true; }
+        function deeper() { return edit(); }
+        print(xs.filter(v -> ${condition}));
+      `, target);
+
+      assert.equal(definitions(compiler, helper).length, 1, condition);
+    }
+  }
 });

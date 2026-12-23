@@ -70,6 +70,7 @@ test('compiles to one counter and one while loop', async () => {
 
   assert.deepEqual({ ...opcodes(blocks) }, {
     event_whenflagclicked: 1,
+    data_deletealloflist: 1,
     data_setvariableto: 2,
     control_while: 1,
     operator_lt: 1,
@@ -130,4 +131,20 @@ test('types loop names from the list and rejects bad loops', async () => {
     /cannot be set/
   );
   await compile('list a = [1]; for (var v, i of a) { var n: number = v + i; }');
+});
+
+test('struct loops only copy an item that gets used after the list moves', async () => {
+  const program = (body: string) => compile(`
+    struct P { x: number, y: number }
+    list ps: P[] = [{ x: 1, y: 2 }];
+    for (var p, i of ps) { ${body} }
+  `);
+  const copies = async (body: string) =>
+    Object.values(await program(body)).filter(({ opcode, fields }) =>
+      opcode === 'data_setvariableto' && String(fields.VARIABLE[0]).startsWith('p.')
+    ).length;
+
+  assert.equal(await copies('p.x++; if (p.x > 3) { ps.remove(i); }'), 0);
+  assert.equal(await copies('ps.push(p); ps[0].x = 2; print(p.x);'), 0);
+  assert.equal(await copies('ps.shift(); print(p.x);'), 1);
 });

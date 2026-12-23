@@ -1,4 +1,5 @@
 import { newBlock } from '../util/project-util.ts';
+import { listWrites } from './optimize.ts';
 import type {
   Adapter,
   BlockOptions,
@@ -118,6 +119,10 @@ export default class Blocks {
     const id = this.insertBlock(block);
     this.link(scope, id, id);
 
+    if (listWrites.includes(block.opcode)) {
+      scope.procedure?.writes.push(String(block.fields.LIST[1]));
+    }
+
     return id;
   }
 
@@ -163,6 +168,20 @@ export default class Blocks {
     }
 
     return id;
+  }
+
+  /**
+   * finds a broadcast by name, adding it to the project the first time.
+   * @param name - broadcast name.
+   * @returns the broadcast's field, which is its name and id.
+   */
+  broadcast (name: string): [string, string] {
+    const { broadcasts } = this.stage;
+    const id =
+      Object.keys(broadcasts).find(id => broadcasts[id] === name) ?? this.id();
+    broadcasts[id] = name;
+
+    return [name, id];
   }
 
   number (value: number): ScratchInput {
@@ -217,12 +236,19 @@ export default class Blocks {
    * allocates sprite storage and tracks it as a local when inside a procedure.
    * @param name - base name for the scratch variable.
    * @param [scope] - scope whose procedure owns the local.
+   * @param [named=false] - whether the scratch variable keeps its plain name.
+   * @param [sprite] - sprite that owns the variable.
    * @returns the variable binding with its storage field.
    */
-  variable (name: string, scope?: Scope): VariableBinding {
+  variable (
+    name: string,
+    scope?: Scope,
+    named = false,
+    sprite = this.root
+  ): VariableBinding {
     const id = this.id();
-    const label = `${name}@${id}`;
-    this.root.variables[id] = [label, ''];
+    const label = named ? name : `${name}@${id}`;
+    sprite.variables[id] = [label, ''];
 
     const variable: VariableBinding = {
       kind: 'variable',
@@ -311,7 +337,11 @@ export default class Blocks {
    */
   write (variable: VariableBinding, value: ScratchInput, scope: Scope) {
     if (variable.constant) {
-      throw new Error('This variable cannot be set.');
+      const name = variable.parameter?.split('@')[0];
+
+      throw new Error(
+        'This variable cannot be set.' + (name ? ` "${name}" is a parameter.` : '')
+      );
     }
 
     if (variable.store) {

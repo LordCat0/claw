@@ -86,6 +86,15 @@ test('string lengths are plain numbers', async () => {
   ]);
 });
 
+test('choosing between number literals still counts as a number', async () => {
+  const [sum] = await printed(`
+    var big = 1;
+    print((big > 0 ? 2 : 4) + 1);
+  `);
+
+  assert.match(sum, /^\(add /);
+});
+
 test('constant strings fold away completely', async () => {
   const blocks = await build(`
     const var WORD = "crab";

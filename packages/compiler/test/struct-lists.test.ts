@@ -206,6 +206,11 @@ test('indexes only get saved when they are asked for twice', async () => {
   assert.equal(await saves('ps[order[0]] = { x: 1, y: 2, vx: 3, vy: 4 };'), 0);
   assert.equal(await saves('print(ps[math.random(0, 1)].x);'), 1);
   assert.equal(await saves('ps[ps[0].x] = { x: 1, y: 2, vx: 3, vy: 4 };'), 1);
+  assert.equal(await saves('ps[0] = ps[ps.length - 1];'), 0);
+  assert.equal(await saves('ps[0] = ps[ps[0].vx];'), 1);
+  assert.equal(await saves('ps.push(ps[0]);'), 0);
+  assert.equal(await saves('ps.push({ x: ps.length, y: ps[0].y, vx: 0, vy: 0 });'), 0);
+  assert.equal(await saves('ps.push({ x: 0, y: ps.length, vx: 0, vy: 0 });'), 1);
 });
 
 for (const [source, message] of [

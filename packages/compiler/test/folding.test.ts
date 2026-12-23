@@ -368,6 +368,7 @@ test('drops dead branches and unused constants', async () => {
   assert.deepEqual(printed(compiler), ['16']);
   assert.deepEqual(opcodes(compiler).sort(), [
     'data_addtolist',
+    'data_deletealloflist',
     'event_whenflagclicked'
   ]);
 });
@@ -387,6 +388,41 @@ test('keeps constants that something still reads by name', async () => {
     .map(node => (node as { name: string }).name);
 
   assert.deepEqual(declared, ['LATE', 'EARLY']);
+});
+
+test('constant names work where blocks need a literal', async () => {
+  const compiler = await build(`
+    import { goToPart } from "faceSensing";
+    const var MSG = "go";
+    const var KEY = "space";
+    const var STYLE = "all around";
+    const var PART = "nose";
+    project.whenBroadcastReceived(MSG, function () { sprite.setRotationStyle(STYLE); });
+    project.whenKeyPressed(KEY, function () { project.broadcast(MSG); });
+    goToPart(PART);
+  `);
+  const fields = Object.values(compiler.root.blocks).flatMap(block =>
+    Object.values(block.fields).map(([value]) => value)
+  );
+
+  for (const value of ['go', 'space', 'all around', '2']) {
+    assert.ok(fields.includes(value), value);
+  }
+
+  assert.deepEqual(compiler.root.variables, {});
+});
+
+test('constants shown on screen keep their variable', async () => {
+  const compiler = await build(`
+    const var score = 5;
+    const var other = 6;
+    variables.show("score");
+    print(score + other);
+  `);
+  const names = Object.values(compiler.root.variables).map(([name]) => name);
+
+  assert.equal(names.length, 1);
+  assert.match(names[0], /^score$/);
 });
 
 test('folded nodes keep the position of the code they replace', async () => {

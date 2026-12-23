@@ -57,6 +57,30 @@ test('allows trailing commas and keyword names in struct properties', () => {
   assert.equal(program.body.length, 3);
 });
 
+test('equality binds looser than ordering', () => {
+  assert.deepEqual(parse('print(x > 1 == x < 10);'), parse('print((x > 1) == (x < 10));'));
+  assert.deepEqual(parse('print(a != b >= c + 1);'), parse('print(a != (b >= (c + 1)));'));
+  assert.notDeepEqual(parse('print((a == b) < c);'), parse('print(a == b < c);'));
+});
+
+test('an exported value reads like a declaration and an export', () => {
+  for (const [declaration, name] of [
+    ['function f() { return 1; }', 'f'],
+    ['function* g(n: number) -> number { return n; }', 'g'],
+    ['var count = 1;', 'count'],
+    ['const var LIMIT = 9;', 'LIMIT'],
+    ['list items: number[] = [1];', 'items'],
+    ['const list fixed = [7];', 'fixed']
+  ]) {
+    assert.deepEqual(
+      parse(`export ${declaration}`),
+      parse(`${declaration} export ${name};`)
+    );
+  }
+
+  assert.throws(() => parse('function f() { export var x = 1; }'), /Expected IDENTIFIER/);
+});
+
 test('source notes distinguish identical statements and stay out of JSON', () => {
   const [first, second] = parse('print(1);\nprint(1);').body;
   const start = sourceOf(first);

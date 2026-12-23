@@ -19,12 +19,14 @@ import {
 import {
   READ_ONLY_TEXT,
   isEnum,
+  isNumber,
   isText,
   structType,
   textMembers,
   type FunctionType,
   type EnumValue,
   type StructType,
+  type ThrowCheck,
   type ValueType
 } from './check/values.ts';
 
@@ -50,6 +52,12 @@ const Completion = {
 };
 
 class TypeChecker extends TypeEnvironment {
+  // calls in the current function or try block that could throw something back
+  private calls: ThrowCheck[] = [];
+
+  // run these after every module is checked, editors look up names on their own
+  readonly nameChecks: (() => void)[] = [];
+
   /**
    * checks parameter types and defers return inference until the body is needed.
    * @param node - function declaration or expression to check.
@@ -93,11 +101,20 @@ class TypeChecker extends TypeEnvironment {
     };
 
     let result: ValueType;
+    // assume the worst until the whole body has been read
+    let thrown = true;
+    const calls: ThrowCheck[] = [];
     const infer = () => {
       if (!result) {
         result = expected || 'any';
 
+        const outer = this.calls;
+        this.calls = calls;
+
         const completion = this.checkStatements(node.body.body, local, module);
+        this.calls = outer;
+        thrown = Boolean(completion & Completion.Throw);
+
         const { values } = local.returns;
 
         if (completion & Completion.Next) {
@@ -132,7 +149,7 @@ class TypeChecker extends TypeEnvironment {
         } else {
           result =
             expected ||
-            this.rules.union(values.map(value => this.rules.widen(value)));
+            this.rules.union(values);
         }
       }
 
@@ -140,10 +157,22 @@ class TypeChecker extends TypeEnvironment {
     };
     module.functions.push(infer);
 
+    const throws: ThrowCheck = (seen = []) => {
+      if (seen.includes(throws)) {
+        return false;
+      }
+
+      infer();
+      seen.push(throws);
+
+      return thrown || calls.some(call => call(seen));
+    };
+
     const type: FunctionType = {
       kind: 'function',
       params,
-      result: expected ? () => expected : infer
+      result: expected ? () => expected : infer,
+      throws
     };
     this.facts(node).procedure = type;
 
@@ -207,6 +236,45 @@ class TypeChecker extends TypeEnvironment {
         Boolean(value) && value !== '0' && String(value).toLowerCase() !== 'false'
       );
     }
+  }
+
+  /**
+   * widens plain literals, but keeps enums and types that came from a declaration.
+   * @param node - expression that made the value.
+   * @param type - checked type of the value.
+   * @returns the type to remember for the value.
+   */
+  private storedType (node: Expression, type: ValueType) {
+    const { enumType } = this.facts(node);
+
+    if (enumType) {
+      return enumType;
+    }
+
+    let root = node;
+
+    while ('object' in root || 'callee' in root) {
+      root = 'object' in root ? root.object : root.callee;
+    }
+
+    return root.type === NodeType.Identifier ? type : this.rules.widen(type);
+  }
+
+  /**
+   * picks the type of a variable without its own annotation.
+   * @param node - expression that made the value.
+   * @param type - checked type of the value.
+   * @param constant - whether the variable can never change.
+   * @returns the type to give the variable.
+   */
+  private variableType (node: Expression, type: ValueType, constant: boolean) {
+    const stored = this.storedType(node, type);
+    const counts = this.rules.members(this.rules.element(stored) || stored).some(
+      member => typeof member === 'object' && isNumber(member)
+    );
+
+    // people love counting with numbers, so let those grow past their first value
+    return counts && !constant ? this.rules.widen(stored) : stored;
   }
 
   /**
@@ -334,7 +402,8 @@ class TypeChecker extends TypeEnvironment {
           );
         }
 
-        const type = expected || this.rules.widen(actual);
+        const type =
+          expected || (init ? this.variableType(init, actual, node.constant) : actual);
 
         if (node.list) {
           this.listStruct(node, type, module);
@@ -436,7 +505,7 @@ class TypeChecker extends TypeEnvironment {
               node.value,
               scope,
               module,
-              structType(returns?.expected)
+              this.literalContext(returns?.expected)
             )
           : 'void';
 
@@ -451,7 +520,9 @@ class TypeChecker extends TypeEnvironment {
         }
 
         if (reachable) {
-          returns?.values.push(value);
+          returns?.values.push(
+            node.value ? this.storedType(node.value, value) : value
+          );
         }
 
         return Completion.Return;
@@ -565,10 +636,7 @@ class TypeChecker extends TypeEnvironment {
       }
 
       case NodeType.ForOfStatement: {
-        const list =
-          node.list.type === NodeType.ArrayExpression
-            ? this.listItems(node.list, scope, module)
-            : this.checkExpression(node.list, scope, module);
+        const list = this.checkExpression(node.list, scope, module);
         const element = this.rules.element(list);
         const local = this.child(scope);
 
@@ -581,7 +649,10 @@ class TypeChecker extends TypeEnvironment {
         }
 
         const names = node.index ? [node.name, node.index] : [node.name];
-        const types = [this.rules.widen(element || 'any'), 'number' as ValueType];
+        const types = [
+          this.variableType(node.list, element || 'any', node.constant),
+          'number' as ValueType
+        ];
 
         names.forEach((name, i) => {
           this.defineValue(
@@ -612,8 +683,17 @@ class TypeChecker extends TypeEnvironment {
           this.hover(this.nameToken(node), 'any');
         }
 
+        const outer = this.calls;
+        const calls: ThrowCheck[] = [];
+        this.calls = calls;
+
         const body = this.checkStatement(node.body, scope, module, reachable);
-        const handlerCanRun = Boolean(body & (Completion.Exit | Completion.Throw));
+        this.calls = outer;
+
+        // only functions care, since nothing returns from the top of a file
+        const handlerCanRun =
+          Boolean(body & (Completion.Exit | Completion.Throw)) ||
+          (!!scope.returns && calls.some(call => call()));
         const handlerCompletion = this.checkStatements(
           node.handler.body,
           handler,
@@ -832,6 +912,11 @@ class TypeChecker extends TypeEnvironment {
     };
   }
 
+  // struct literals need to know their struct, on their own or inside a list
+  private literalContext (type: ValueType | undefined) {
+    return structType(type) || structType(this.rules.element(type)) ? type : undefined;
+  }
+
   /**
    * remembers the struct each item of a list declaration holds.
    * @param node - list declaration.
@@ -863,7 +948,7 @@ class TypeChecker extends TypeEnvironment {
    * @param node - expression to check.
    * @param scope - scope containing referenced bindings.
    * @param module - module used for errors and editor hints.
-   * @param [expected] - expected type for function or struct literals.
+   * @param [expected] - expected type for function, struct, or list literals.
    * @returns the expression's type.
    */
   checkExpression (
@@ -881,6 +966,11 @@ class TypeChecker extends TypeEnvironment {
 
       case NodeType.StructLiteral:
         type = this.structLiteral(node, scope, module, structType(expected));
+        break;
+
+      case NodeType.ArrayExpression:
+        type = this.listItems(node, scope, module, this.rules.element(expected));
+        this.facts(node).itemStruct = structType(this.rules.element(type));
         break;
 
       default:
@@ -988,14 +1078,14 @@ class TypeChecker extends TypeEnvironment {
 
   /**
    * works out an expression's type from its inputs and bindings.
-   * @param node - expression other than a function or struct literal.
+   * @param node - expression other than a function, struct, or list literal.
    * @param scope - scope containing referenced bindings.
    * @param module - module used for errors and editor hints.
    * @param [expected] - expected struct type for conditional branches.
    * @returns the inferred expression type.
    */
   inferExpression (
-    node: Exclude<Expression, FunctionExpression | StructLiteral>,
+    node: Exclude<Expression, FunctionExpression | StructLiteral | ArrayExpression>,
     scope: TypeScope,
     module: CheckedModule,
     expected?: StructType
@@ -1027,6 +1117,13 @@ class TypeChecker extends TypeEnvironment {
             node,
             `Type '${node.name}' cannot be used as a value.`
           );
+        } else if (!value) {
+          // it might show up further down, so look again later
+          this.nameChecks.push(() => {
+            if (!this.lookup(scope, node.name, 'values')) {
+              this.report(module, node, `Unknown name "${node.name}".`);
+            }
+          });
         }
 
         return value || 'any';
@@ -1052,9 +1149,6 @@ class TypeChecker extends TypeEnvironment {
 
         return 'number';
       }
-
-      case NodeType.ArrayExpression:
-        return this.listItems(node, scope, module);
 
       case NodeType.TemplateLiteral:
         for (const expression of node.expressions) {
@@ -1161,6 +1255,9 @@ class TypeChecker extends TypeEnvironment {
             }
 
             this.facts(node).enumMember = literal;
+            this.facts(node).enumType = this.rules.literals(
+              Object.values(enumeration.members)
+            );
 
             return {
               kind: 'literal',
@@ -1258,6 +1355,19 @@ class TypeChecker extends TypeEnvironment {
   }
 
   /**
+   * remembers a called function in case it throws, trusting nothing it can't see into.
+   * @param type - type of the function being called.
+   * @returns {void}
+   */
+  private noteCall (type: ValueType) {
+    if (type === 'any') {
+      this.calls.push(() => true);
+    } else if (typeof type === 'object' && type.kind === 'function' && type.throws) {
+      this.calls.push(type.throws);
+    }
+  }
+
+  /**
    * checks calls against function parameters or list method rules.
    * @param node - function or list method call to check.
    * @param scope - scope containing the callee and argument bindings.
@@ -1319,6 +1429,11 @@ class TypeChecker extends TypeEnvironment {
 
           return this.checkExpression(argument, scope, module, context);
         });
+
+        if (transform && args.length) {
+          this.noteCall(args[0]);
+        }
+
         const result = this.rules.union(
           receivers.map(member =>
             this.listCall(member, node, callee.property, args, module)
@@ -1361,11 +1476,18 @@ class TypeChecker extends TypeEnvironment {
     const params =
       typeof type === 'object' && type.kind === 'function' ? type.params : [];
     const args = node.arguments.map((argument, index) =>
-      this.checkExpression(argument, scope, module, structType(params[index]?.type))
+      this.checkExpression(
+        argument,
+        scope,
+        module,
+        this.literalContext(params[index]?.type)
+      )
     );
 
     return this.rules.union(
       this.rules.members(type).map(member => {
+        this.noteCall(member);
+
         if (member === 'any' || member === 'never') {
           return member;
         }

@@ -260,3 +260,15 @@ test('lets for...of loops change struct list items unless they are const', async
     'Cannot assign to "hp".'
   ]);
 });
+
+test('understands exported declarations, even when they never run', async () => {
+  const source = 'export function f(a) { return a; }\nthrow "x";\nexport var x = 1;';
+  const analysis = await Analysis.create(source, false);
+  assert.deepEqual(analysis.syntax.errors, []);
+  assert.deepEqual(analysis.errors, []);
+  assert.deepEqual(analysis.unreachable, [{
+    start: source.indexOf('var x'),
+    end: source.length
+  }]);
+  assert.equal(analysis.symbolsAt(source.length).f.kind, 'function');
+});

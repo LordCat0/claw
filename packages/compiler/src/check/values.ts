@@ -64,6 +64,27 @@ export function isText (type: ValueType): boolean {
   return type.kind === 'union' && type.members.every(isText);
 }
 
+/**
+ * checks whether every member of a type is some kind of number.
+ * @param type - type to inspect.
+ * @returns whether the value is always a number.
+ */
+export function isNumber (type: ValueType): boolean {
+  if (type === 'number') {
+    return true;
+  }
+
+  if (typeof type !== 'object') {
+    return false;
+  }
+
+  if (type.kind === 'literal') {
+    return typeof type.value === 'number';
+  }
+
+  return type.kind === 'union' && type.members.every(isNumber);
+}
+
 export const READ_ONLY_TEXT = 'Strings are read-only, so build a new string instead.';
 
 export const textMembers: Record<string, ValueType> = {
@@ -107,7 +128,10 @@ export interface FunctionType {
     type: ValueType;
   }[];
   result: () => ValueType;
+  throws?: ThrowCheck;
 }
+
+export type ThrowCheck = (seen?: ThrowCheck[]) => boolean;
 
 export const primitives: Primitive[] = [
   'any',
@@ -303,6 +327,13 @@ export class TypeSystem {
     };
   }
 
+  literals (values: LiteralValue[]) {
+    return this.union(values.map(value => ({
+      kind: 'literal',
+      value
+    })));
+  }
+
   /**
    * replaces literal types with their primitive types, including inside arrays.
    * @param type - type whose literal members should be widened.
@@ -424,15 +455,7 @@ export class TypeSystem {
       return 'string';
     }
 
-    if (
-      [left, right].every(
-        type =>
-          type === 'number' ||
-          (typeof type === 'object' &&
-            type.kind === 'literal' &&
-            typeof type.value === 'number')
-      )
-    ) {
+    if (isNumber(left) && isNumber(right)) {
       return 'number';
     }
 

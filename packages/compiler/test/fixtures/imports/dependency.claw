@@ -1,3 +1,2 @@
-var shared = 'shared value';
+export var shared = 'shared value';
 sprite.say('dependency');
-export shared;

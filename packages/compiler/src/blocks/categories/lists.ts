@@ -35,6 +35,20 @@ const defaults: Record<string, ScratchInput[]> = {
 };
 const createsList = ['slice', 'copy', 'concat', 'splice', 'remove', 'map', 'filter'];
 export const returnsList = [...createsList, 'clear', 'fill', 'reverse', 'sort'];
+const changesList = [
+  'push',
+  'unshift',
+  'insert',
+  'splice',
+  'remove',
+  'pop',
+  'shift',
+  'clear',
+  'fill',
+  'reverse',
+  'sort'
+];
+export const CONST_LIST = 'A const list cannot be changed.';
 // these compare or join whole items, which structs can't do
 const scalarOnly = ['sort', 'join', 'indexOf', 'lastIndexOf', 'includes'];
 // where each method's whole-item arguments start (fill only takes one, up front)
@@ -139,16 +153,27 @@ class ListOperations {
    * @param name - base name for the scratch lists.
    * @param [constant=false] - whether the list binding is read-only.
    * @param [type] - struct held by each item, if any.
+   * @param [scope] - scope whose procedure owns the list.
+   * @param [sprite] - sprite that owns the scratch lists.
    * @returns the new list binding.
    * @throws {Error} when the struct has no fields to store.
    */
-  create (name: string, constant = false, type?: StructType): ListBinding {
+  create (
+    name: string,
+    constant = false,
+    type?: StructType,
+    scope?: Scope,
+    sprite = this.code.root
+  ): ListBinding {
     if (type) {
       if (!type.fields.length) {
         throw new Error(`A list of '${type.name}' needs a struct with fields.`);
       }
 
-      const fields = type.fields.map(field => this.create(`${name}.${field}`));
+      const fields = type.fields.map(field =>
+        this.create(`${name}.${field}`, false, undefined, undefined, sprite)
+      );
+      scope?.procedure?.lists.push(fields);
 
       return {
         kind: 'list',
@@ -163,13 +188,16 @@ class ListOperations {
 
     const id = this.code.id();
     const field: ListBinding['field'] = [`${name}@${id}`, id];
-    this.code.root.lists[id] = [field[0], []];
+    sprite.lists[id] = [field[0], []];
 
-    return {
+    const list: ListBinding = {
       kind: 'list',
       field,
       constant
     };
+    scope?.procedure?.lists.push([list]);
+
+    return list;
   }
 
   // a list of structs keeps one scratch list per field, everything else has just one
@@ -217,7 +245,8 @@ class ListOperations {
 
     // a literal with no list of its own borrows a spare one
     if (expression.type === NodeType.ArrayExpression) {
-      const list = this.code.spare(scope);
+      const { itemStruct } = this.code.types.facts(expression);
+      const list = this.code.spare(scope, itemStruct);
       this.assign(list, expression, scope, true);
 
       return list;
@@ -275,7 +304,7 @@ class ListOperations {
       return list;
     }
 
-    const copy = this.create('$list');
+    const copy = this.create('$list', false, undefined, scope);
     this.assign(copy, expression, scope, true);
 
     return copy;
@@ -379,6 +408,7 @@ class ListOperations {
   ): VariableBinding | ObjectBinding {
     const fields = this.columns(list).map((column): VariableBinding => ({
       kind: 'variable',
+      list: column.field[1],
       constant,
       pin,
       get: {
@@ -404,11 +434,12 @@ class ListOperations {
    * the index is only worked out once the binding gets used.
    * @param node - index expression that might point into a list.
    * @param scope - scope receiving the index evaluation.
-   * @param [compute=false] - whether the list itself may be a call that emits blocks.
+   * @param [reading=false] - whether the item only gets read, and just once.
+   * @param [calls=reading] - whether the list itself may be a call that emits blocks.
    * @returns the item binding, or undefined when the object is not a list.
    */
-  item (node: IndexExpression, scope: Scope, compute = false) {
-    const list = compute
+  item (node: IndexExpression, scope: Scope, reading = false, calls = reading) {
+    const list = calls
       ? this.resolve(node.object, scope)
       : this.named(node.object, scope);
 
@@ -418,14 +449,14 @@ class ListOperations {
 
     const code = this.code;
     // reading a plain item only asks for the index once, anything else may ask again
-    const reused = !compute || !!list.struct;
+    const reused = !reading || !!list.struct;
     let index: ScratchInput;
 
     const settle = () => {
       if (!index) {
         index = this.integer(code.value(node.index, scope), scope);
 
-        if (reused && !this.steady(index, compute ? undefined : list)) {
+        if (reused && !this.steady(index, reading ? undefined : list)) {
           index = code.capture(index, scope);
         }
       }
@@ -436,7 +467,7 @@ class ListOperations {
     return this.slot(
       list,
       () => this.offset(settle(), 1),
-      false,
+      list.frozen,
       target => {
         index = code.capture(settle(), target);
       },
@@ -571,6 +602,10 @@ class ListOperations {
       throw new Error(`Unknown list method "${name}".`);
     }
 
+    if (list.frozen && changesList.includes(name)) {
+      throw new Error(CONST_LIST);
+    }
+
     if (list.struct && scalarOnly.includes(name)) {
       throw new Error(`List method '${name}' doesn't work on lists of structs.`);
     }
@@ -584,7 +619,13 @@ class ListOperations {
     const compiler = this.code;
     const result =
       asValue && createsList.includes(name)
-        ? target || this.create('$list', false, this.made(list, name, expressions[0]))
+        ? target ||
+          this.create(
+            '$list',
+            false,
+            this.made(list, name, expressions[0]),
+            scope
+          )
         : null;
 
     if (name === 'map' || name === 'filter' || name === 'forEach') {
@@ -634,6 +675,12 @@ class ListOperations {
       mutates && expressions.length > 1,
       index => (name === 'fill' ? index === 0 : index >= firstItem[name])
     );
+
+    // each field lands in its own list, so save any that peek at an earlier one
+    if (mutates && rows.length === 1) {
+      const ids = this.columns(list).map(column => column.field[1]);
+      rows[0] = compiler.untangle(rows[0], ids, scope, true);
+    }
 
     for (const index of positions[name] ?? []) {
       if (rows[index]) {
@@ -1092,6 +1139,34 @@ class ListOperations {
   }
 
   /**
+   * moves items from the end of some lists onto the end of others, flipping their order.
+   * @param pairs - lists to take an item from and give it to, in order, every turn.
+   * @param count - number of turns.
+   * @param scope - scope receiving the loop.
+   * @returns {void}
+   */
+  move (pairs: [ListBinding, ListBinding][], count: ScratchInput, scope: Scope) {
+    const body = scope.createChild();
+
+    for (const [from, to] of pairs) {
+      this.emit(to, 'add', [], body, this.row(from, last));
+      this.emit(from, 'delete', [last], body);
+    }
+
+    const id = this.code.append(scope, {
+      opcode: 'control_repeat',
+      inputs: {
+        TIMES: count
+      }
+    });
+    this.code.attachSubstack(id, 'SUBSTACK', body);
+  }
+
+  clear (list: ListBinding, scope: Scope) {
+    return this.emit(list, 'clear', [], scope);
+  }
+
+  /**
    * clears the target and copies the source or a selected range into it.
    * @param source - list to read from.
    * @param target - list to clear and fill.
@@ -1217,10 +1292,16 @@ class ListOperations {
         binding = undefined;
       }
 
+      // looping over structs gives a live peek into the list
+      const field =
+        binding?.kind === 'object' ? binding.struct?.fields[0] : binding;
+
       // a user function could do anything, and the list itself is the whole problem
       if (
         (binding?.kind === 'function' && binding.procedure) ||
-        (binding?.kind === 'list' && binding.field[1] === list.field[1])
+        (binding?.kind === 'list' && binding.field[1] === list.field[1]) ||
+        (field?.kind === 'variable' &&
+          this.columns(list).some(column => column.field[1] === field.list))
       ) {
         return false;
       }
@@ -1303,6 +1384,12 @@ class ListOperations {
       callback = compiler.procedures.specialize(callback, scope, {
         2: source
       });
+    }
+
+    const ids = this.columns(source).map(column => column.field[1]);
+
+    if (name === 'listFilter' && compiler.procedures.changes(callback, ids, scope)) {
+      name = 'listFilterCopy';
     }
 
     this.load();

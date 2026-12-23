@@ -9,6 +9,7 @@ import turbowarp from './adapters/turbowarp.ts';
 import { Modules, type Module } from './modules.ts';
 import Generator from './emit/generator.ts';
 import Scope from './emit/scope.ts';
+import Sharing, { type Target } from './emit/sharing.ts';
 import { EMPTY_COSTUME_FILE, newSprite } from './util/project-util.ts';
 import { assetImport, AssetType } from './util/asset-import.ts';
 import { extensions, globals } from './blocks/index.ts';
@@ -17,6 +18,7 @@ import {
   type Adapter,
   type Bindings,
   type ImportStatement,
+  type Literal,
   type Monitor,
   type Sprite,
   type ZipOutputs
@@ -181,6 +183,8 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
 
     this.reset();
 
+    const targets: Target[] = [];
+
     for (const { name, costume, module } of entries) {
       this.root = this.stage;
 
@@ -201,7 +205,21 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
         this.asset(costume);
       }
 
-      const code = new Generator(
+      const ordered = modules.order(module);
+      targets.push({
+        sprite: this.root,
+        ordered,
+        visible: modules.visible(ordered),
+        start: new Scope(),
+        parts: []
+      });
+    }
+
+    const sharing = new Sharing(targets, this.stage);
+
+    for (const item of sharing.targets) {
+      this.root = item.sprite;
+      item.code = new Generator(
         this,
         modules.types,
         adapters[target],
@@ -209,7 +227,21 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
         debug,
         this.id
       );
-      this.emitTarget(modules, module, code, base);
+      this.emitTarget(modules, item, sharing, base);
+    }
+
+    sharing.finish();
+
+    for (const { code } of sharing.targets) {
+      code.finish();
+    }
+
+    this.storeInlined(entries);
+
+    const hasStage = entries.some(entry => entry.name === this.stage.name);
+
+    if (hasStage || this.printsAnything()) {
+      sharing.wipeConsole();
     }
 
     if (target === 'scratch' && Object.keys(this.extensionURLs).length) {
@@ -233,49 +265,79 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
   }
 
   /**
+   * gives constants that propertyOf asks for a variable with their value already in it.
+   * @param entries - sprites with their entry modules.
+   * @returns {void}
+   */
+  private storeInlined (entries: { name: string; module: Module }[]) {
+    const asked = this.targets
+      .flatMap(({ blocks }) => Object.values(blocks))
+      .filter(block => block.opcode === 'sensing_of')
+      .map(block => block.fields.PROPERTY[0]);
+
+    for (const { name, module } of entries) {
+      const { variables } = this.targets.find(target => target.name === name);
+
+      for (const { name, init } of module.program.inlined ?? []) {
+        if (asked.includes(name)) {
+          const { value } = init as Literal;
+          variables[this.id()] = [
+            name,
+            typeof value === 'number' ? String(value) : value
+          ];
+        }
+      }
+    }
+  }
+
+  private printsAnything () {
+    return this.targets.some(({ blocks }) =>
+      Object.values(blocks).some(block => block.fields.LIST?.[1] === this.consoleList)
+    );
+  }
+
+  /**
    * builds one sprite, running imports before the code that uses them.
    * @param modules - checked modules and their dependencies.
-   * @param entry - entry module for the current sprite.
-   * @param code - block generator for the current sprite.
+   * @param target - current sprite and its modules.
+   * @param sharing - modules that several sprites import.
    * @param root - folder that error locations are relative to.
    * @returns {void}
    */
   private emitTarget (
     modules: Modules,
-    entry: Module,
-    code: Generator,
+    target: Target,
+    sharing: Sharing,
     root: string
   ) {
+    const { code, ordered, visible, start, parts } = target;
     const exports: Record<string, Bindings> = Object.create(null);
     const global = new Scope();
     Object.assign(global.bindings, globals);
 
-    const start = global.createChild();
     code.append(start, {
       opcode: 'event_whenflagclicked',
       topLevel: true
     });
-
-    if (this.root.isStage) {
-      code.append(start, {
-        opcode: 'data_deletealloflist',
-        fields: {
-          LIST: ['console', this.consoleList]
-        }
-      });
-    }
-
-    const ordered = modules.order(entry);
 
     for (const module of ordered) {
       code.procedures.scan(module.program);
     }
 
     for (const module of ordered) {
+      const shared = sharing.shares(target, module);
       const scope = global.createChild();
+      scope.named = visible[module.file];
+      scope.topLevel = true;
       scope.source = {
+        path: module.file,
         file: path.relative(root, module.file).split(path.sep).join('/')
       };
+
+      if (shared) {
+        sharing.open(scope, module);
+      }
+
       const published: Bindings = Object.create(null);
       exports[module.file] = published;
 
@@ -287,11 +349,13 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
               ? exports[dependency.file]
               : this.external(module, node);
 
-            this.importNames(
-              node.source,
-              modules.names(node),
-              bindings,
-              scope
+            code.debug.at(node, scope, () =>
+              this.importNames(
+                node.source,
+                modules.names(node),
+                bindings,
+                scope
+              )
             );
           }
         } else if (node.type === NodeType.ExportStatement) {
@@ -300,16 +364,19 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
             scope,
             published
           );
+        } else if (shared) {
+          sharing.statement(node, scope, module, target);
         } else {
           code.statement(node, scope);
           scope.temporaries.next = 0;
         }
       }
 
-      code.extend(start, scope);
+      code.calls.finishEvents();
+      parts.push({
+        scope
+      });
     }
-
-    code.finish();
   }
 
   /**
@@ -430,6 +497,16 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
     const assetId = createHash('md5').update(data).digest('hex');
     const md5ext = `${assetId}.${dataFormat}`;
     const base = path.basename(file, path.extname(file));
+
+    // the blank stand-in can go home once a real costume shows up
+    if (
+      type === AssetType.Costume &&
+      this.root.costumes[0]?.name === '_empty' &&
+      this.root.costumes[0].md5ext === EMPTY_COSTUME_FILE
+    ) {
+      this.root.costumes = [];
+    }
+
     const assets =
       type === AssetType.Costume ? this.root.costumes : this.root.sounds;
     let name = base;

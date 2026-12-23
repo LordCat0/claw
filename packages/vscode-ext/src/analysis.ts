@@ -247,7 +247,8 @@ export class Analysis {
     }
     this.reachable = reachable;
     if (unreachable) {
-      this.markUnreachable(unreachable, body.at(-1));
+      // exports tucked behind a declaration have no text of their own
+      this.markUnreachable(unreachable, body.findLast(item => this.syntax.spans.has(item)));
     }
     return stopped;
   }

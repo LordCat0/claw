@@ -258,6 +258,11 @@ export default class Flow {
       }
     });
     code.attachSubstack(id, 'SUBSTACK', body);
+
+    if (node.type === NodeType.WhileStatement) {
+      code.openLoops.push(id);
+    }
+
     code.extend(outer, scope);
   }
 
@@ -290,17 +295,26 @@ export default class Flow {
       test = this.and(this.running(state), test);
     }
 
-    code.change(counter, code.number(1), body);
+    const first = code.change(counter, code.number(1), body);
 
     if (exits & Continue) {
       code.write(state, code.number(0), body);
     }
 
-    const item = code.lists.slot(list, () => code.read(counter), node.constant);
+    const constant = node.constant || list.frozen;
+    const index = code.read(counter);
+    const item = code.lists.slot(list, () => index, constant);
 
     if (item.kind === 'object') {
       // a struct stays in its list, so the loop reads and writes it right there
       scope.define(node.name, item);
+      code.moves.loops.push({
+        name: node.name,
+        list,
+        index,
+        scope,
+        first
+      });
     } else {
       this.name(node.name, node.constant, scope, body, code.read(item));
     }

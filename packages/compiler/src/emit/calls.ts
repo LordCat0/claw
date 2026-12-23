@@ -13,6 +13,7 @@ import type Generator from './generator.ts';
 
 export default class Calls {
   private code: Generator;
+  readonly waiting: (() => void)[] = [];
 
   constructor (code: Generator) {
     this.code = code;
@@ -50,7 +51,11 @@ export default class Calls {
     asValue = true,
     target?: ListBinding
   ): ScratchInput[] | ListBinding {
-    return this.code.debug.at(node, () => this.call(node, scope, asValue, target));
+    return this.code.debug.at(
+      node,
+      scope,
+      () => this.call(node, scope, asValue, target)
+    );
   }
 
   private call (
@@ -86,7 +91,7 @@ export default class Calls {
       }
     }
 
-    throw new Error('Expected a function.');
+    throw this.code.misuse('Expected a function.', callee, scope);
   }
 
   /**
@@ -108,9 +113,10 @@ export default class Calls {
   ): ScratchInput[] | ListBinding {
     const code = this.code;
 
-    if (fn.blockType === 'hat' && (scope.procedure || scope.inTry)) {
+    if (fn.blockType === 'hat' && !scope.topLevel) {
       throw new Error(
-        'Event handlers must be declared outside functions and try blocks.'
+        'Event handlers must be declared outside functions, try blocks, ' +
+        'loops and if or switch statements.'
       );
     }
 
@@ -135,6 +141,7 @@ export default class Calls {
       return code.lists.spread(fn, list, expressions.slice(1), scope);
     }
 
+    const before = scope.lastBlock;
     const args = this.arguments(fn, expressions, scope);
 
     if (fn.procedure) {
@@ -161,13 +168,26 @@ export default class Calls {
     }
 
     if (fn.blockType === 'hat') {
-      code.insertBlock(block);
+      const id = code.insertBlock(block);
+      const node = expressions[fn.args.indexOf('body')];
+      this.waiting.push(code.debug.later(scope, () => {
+        const body = this.callback(node, scope, new Scope(scope, new Script()));
+        code.root.blocks[id].next = body;
+
+        if (body) {
+          code.root.blocks[body].parent = id;
+        }
+      }));
       // hats can read these inputs later, so keep their temporaries out of the pool.
       scope.temporaries.values.splice(0, scope.temporaries.next);
       scope.temporaries.lists.splice(0, scope.temporaries.next);
       scope.temporaries.next = 0;
 
       return [scope.lastBlock];
+    }
+
+    if (block.opcode === 'control_wait_until' && scope.lastBlock !== before) {
+      return [this.waitLoop(fn, expressions, args.inputs[0], scope)];
     }
 
     if (fn.blockType === 'reporter') {
@@ -189,6 +209,95 @@ export default class Calls {
     }
 
     return [code.append(scope, block)];
+  }
+
+  /**
+   * waits for a condition that takes a few blocks to work out, checking it every tick.
+   * @param fn - wait until binding.
+   * @param expressions - call arguments holding the condition.
+   * @param first - condition as it was before waiting.
+   * @param scope - scope receiving the loop.
+   * @returns the loop block id.
+   */
+  private waitLoop (
+    fn: FunctionBinding,
+    expressions: Expression[],
+    first: ScratchInput,
+    scope: Scope
+  ) {
+    const code = this.code;
+    const body = scope.createChild();
+    const [again] = this.arguments(fn, expressions, body).inputs;
+    let ready = first;
+
+    // a plain function leaves its answer in the same variable every time
+    if (!Array.isArray(first[1]) || String(first) !== String(again)) {
+      const variable = code.temporary(scope);
+      code.write(variable, first, scope);
+      code.write(variable, again, body);
+      ready = code.read(variable);
+    }
+
+    const id = code.append(scope, {
+      opcode: 'control_while',
+      inputs: {
+        CONDITION: code.not(ready)
+      }
+    });
+    code.attachSubstack(id, 'SUBSTACK', body);
+    code.openLoops.push(id);
+
+    return id;
+  }
+
+  /**
+   * fills in event callbacks once every name in the file exists.
+   * @returns {void}
+   */
+  finishEvents () {
+    for (const finish of this.waiting.splice(0)) {
+      finish();
+    }
+  }
+
+  /**
+   * emits a callback's body into its own stack.
+   * @param node - function given as the callback.
+   * @param scope - scope of the call taking the callback.
+   * @param body - scope receiving the body.
+   * @returns the first block of the body.
+   * @throws {Error} when the callback is not a function without parameters.
+   */
+  private callback (node: Expression, scope: Scope, body: Scope) {
+    const callback = this.code.resolveBinding(node, scope);
+
+    if (
+      callback?.kind !== 'function' ||
+      callback.args.length ||
+      callback.blockType !== 'command'
+    ) {
+      throw new Error('Block bodies require a function without parameters.');
+    }
+
+    this.invoke(callback, [], body, false);
+
+    return body.firstBlock;
+  }
+
+  /**
+   * writes out a color in full, since projects only load with all six digits.
+   * @param text - color as written in the code.
+   * @returns the color as #rrggbb.
+   * @throws {Error} when the text is not a hex color.
+   */
+  private color (text: string) {
+    const full = text.replace(/^#(.)(.)(.)$/, '#$1$1$2$2$3$3');
+
+    if (!/^#[0-9a-f]{6}$/i.test(full)) {
+      throw new Error(`"${text}" is not a color, use hex like "#ff0000" or "#f00".`);
+    }
+
+    return full;
   }
 
   /**
@@ -237,7 +346,8 @@ export default class Calls {
           literal &&
           node.type !== NodeType.BooleanLiteral
         ) {
-          inputs[i + offset] = [1, [kind, String(node.value)]];
+          const text = String(node.value);
+          inputs[i + offset] = [1, [kind, kind === 9 ? this.color(text) : text]];
           continue;
         }
 
@@ -257,6 +367,13 @@ export default class Calls {
           }
         } else {
           values = [code.value(node, next)];
+
+          const [[mode, value]] = values;
+
+          // an imported asset's name is already plain text here
+          if (dynamicBroadcast && mode === 1 && Array.isArray(value)) {
+            values = [[1, [11, ...code.broadcast(String(value[1]))]]];
+          }
         }
 
         if (next.firstBlock) {
@@ -271,22 +388,10 @@ export default class Calls {
         });
         offset += values.length - 1;
       } else if (kind === 'body') {
-        const callback = code.resolveBinding(node, scope);
-
-        if (
-          callback?.kind !== 'function' ||
-          callback.args.length ||
-          callback.blockType !== 'command'
-        ) {
-          throw new Error('Block bodies require a function without parameters.');
+        // event bodies have to wait, they might use names from further down
+        if (fn.blockType !== 'hat') {
+          bodies[i] = this.callback(node, scope, scope.createChild());
         }
-
-        const body =
-          fn.blockType === 'hat'
-            ? new Scope(scope, new Script())
-            : scope.createChild();
-        this.invoke(callback, [], body, false);
-        bodies[i] = body.firstBlock;
       } else if (kind === 'list' && node.type === NodeType.Identifier) {
         const list = scope.resolve(node.name);
 
@@ -297,6 +402,8 @@ export default class Calls {
         fields[i] = list.field;
       } else if (!literal) {
         throw new Error('Block dropdowns and data names require a literal value.');
+      } else if (kind === 'field') {
+        fields[i] = [String(node.value), null];
       } else if (kind === 'variable') {
         const variable = scope.resolve(String(node.value));
 
@@ -306,13 +413,8 @@ export default class Calls {
 
         fields[i] = variable.storage;
       } else if (kind === 'broadcast') {
-        const name = String(node.value);
-        const broadcasts = code.stage.broadcasts;
-        const id =
-          Object.keys(broadcasts).find(id => broadcasts[id] === name) ?? code.id();
-        broadcasts[id] = name;
-        fields[i] = [name, id];
-        inputs[i] = [1, [11, name, id]];
+        fields[i] = code.broadcast(String(node.value));
+        inputs[i] = [1, [11, ...fields[i]]];
       }
     }
 

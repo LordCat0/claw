@@ -11,6 +11,56 @@ import { test } from 'node:test';
 import Runner from './runner.js';
 import Compiler from '../src/compiler.ts';
 
+/**
+ * runs a few targets at once, clicking the green flag twice.
+ * @param sources - claw sources keyed by target name.
+ * @param [modules] - claw sources that targets can import, keyed by file name.
+ * @returns the console lines left at the end.
+ */
+async function executeAll (sources, modules = {}) {
+  const directory = await realpath(await mkdtemp(join(tmpdir(), 'claw-test-')));
+  const runner = new Runner();
+
+  try {
+    const sprites = {};
+
+    for (const [name, source] of Object.entries(modules)) {
+      await writeFile(join(directory, `${name}.claw`), source);
+    }
+
+    for (const [name, source] of Object.entries(sources)) {
+      const script = join(directory, `${name}.claw`);
+      await writeFile(script, source);
+      sprites[name] = {
+        script
+      };
+    }
+
+    const compiler = new Compiler();
+    await compiler.compile(sprites);
+    await runner.load(
+      await compiler.generateZip('uint8array'),
+      compiler.consoleList
+    );
+    await runner.run();
+
+    // the runner empties the console by itself, so give it a decoy for the second go
+    const printed = runner.console;
+    runner.console = {
+      value: []
+    };
+    await runner.run();
+
+    return printed.value.map(String);
+  } finally {
+    runner.close();
+    await rm(directory, {
+      recursive: true,
+      force: true
+    });
+  }
+}
+
 async function execute (source, debug = false) {
   const directory = await realpath(await mkdtemp(join(tmpdir(), 'claw-test-')));
   const script = join(directory, 'main.claw');
@@ -59,6 +109,97 @@ test('recursion keeps locals and earlier operands', async () => {
     print(fib(9));
   `);
   assert.deepEqual(output, ['30', '34']);
+});
+
+test('recursion keeps local lists that are read later', async () => {
+  const source = `
+    struct P { x: number, y: number }
+    list data: number[] = [5, 3, 9, 1, 7, 2, 8, 4];
+    list path: number[] = [];
+
+    function* quick(lo: number, hi: number) {
+      if (lo >= hi) { return; }
+      const var pivot = data[lo];
+      const list rest: number[] = data.slice(lo + 1, hi + 1);
+      list small: number[] = rest.filter((v) -> v < pivot);
+      list big: number[] = rest.filter((v) -> v >= pivot);
+      for (const var v, i of small.concat(pivot, big)) { data[lo + i] = v; }
+      quick(lo, lo + small.length - 1);
+      quick(hi - big.length + 1, hi);
+    }
+    quick(0, data.length - 1);
+    print(data.join());
+
+    function perms(n: number) {
+      if (path.length == n) { print(path.join("")); return; }
+      list left: number[] = [];
+      for (var i = 1; i <= n; i++) { if (!path.includes(i)) { left.push(i); } }
+      left.forEach(function(v) { path.push(v); perms(n); path.pop(); });
+    }
+    perms(3);
+
+    function* even(n: number) {
+      list ps: P[] = [{ x: n, y: n * 2 }];
+      if (n > 0) { odd(n - 1); }
+      ps.push({ x: 0, y: 1 });
+      for (const var p of ps) { print(p.x + p.y); }
+    }
+    function* odd(n: number) { list o: number[] = [n]; even(n - 1); print(o.join()); }
+    even(2);
+
+    function* fill(n: number) -> number[] {
+      list out: number[] = [n];
+      if (n > 0) { use(n - 1); }
+      out.push(n * 10);
+      return out;
+    }
+    function* use(n: number) { list mine: number[] = fill(n); print(mine.join()); }
+    use(2);
+
+    function fails(n: number) {
+      list xs: number[] = [n];
+      try {
+        if (n == 0) { throw "deep"; }
+        fails(n - 1);
+      } catch (error) { print(xs.join() + error); }
+      if (n == 1) { throw "again"; }
+    }
+    fails(2);
+  `;
+  const expected = [
+    '1,2,3,4,5,7,8,9',
+    '123', '132', '213', '231', '312', '321',
+    '0', '1', '1', '6', '1',
+    '0,0', '1,10', '2,20',
+    '0deep', '2again'
+  ];
+
+  assert.deepEqual(await execute(source), expected);
+  assert.deepEqual(await execute(source, true), expected);
+});
+
+test('mutual recursion keeps locals in any call order', async () => {
+  const output = await execute(`
+    function visit(n) { if (n > 0) { step(n); twice(n); } }
+    function step(n) { visit(n - 1); }
+    function twice(n) { var saved = n; step(n); print(saved); }
+    visit(2);
+
+    function expr(n) {
+      if (n == 0) { return 1; }
+      var a = term(n);
+      var b = pair(n);
+      return a + b;
+    }
+    function term(n) { return expr(n - 1); }
+    function pair(n) {
+      var l = term(n) * 1;
+      var r = term(n) * 1;
+      return l * 100 + r;
+    }
+    print(expr(2));
+  `);
+  assert.deepEqual(output, ['1', '1', '2', '10404']);
 });
 
 test('broadcast handlers keep separate locals across a yield', async () => {
@@ -927,4 +1068,633 @@ test('functions can hand back lists of structs', async () => {
   `);
 
   assert.deepEqual(output, ['4', '2', '4', '2']);
+});
+
+test('number literal unions add up like numbers', async () => {
+  const output = await execute(`
+    function f(big: boolean) -> number { return (big ? 2 : 4) + 1; }
+    function g(n: 1 | 2) -> number { return n + 1; }
+    print(f(true));
+    print(f(false));
+    print(g(2));
+  `);
+
+  assert.deepEqual(output, ['3', '5', '3']);
+});
+
+test('catch runs when a called function throws', async () => {
+  const throwers = `
+    function risky(n: number) -> number {
+      if (n > 1) { throw "big"; }
+      return n;
+    }
+    function wrapped(n: number) -> number { return risky(n); }
+    function safe(n: number) -> number {
+      try { return risky(n); } catch { return 0; }
+    }
+    function sum(n: number) -> number {
+      if (n < 1) { return 0; }
+      return n + sum(n - 1);
+    }
+  `;
+  const output = await execute(`${throwers}
+    function either(n: number) {
+      try { return wrapped(n); } catch { return "err"; }
+    }
+    function fine() -> number {
+      try { return safe(5) + sum(3) + math.floor(1.5); } catch {}
+    }
+    print(either(1));
+    print(either(2));
+    print(fine());
+  `);
+
+  assert.deepEqual(output, ['1', 'err', '7']);
+
+  await assert.rejects(execute(`${throwers}
+    function either(n: number) {
+      try { return wrapped(n); } catch { return "err"; }
+    }
+    var value: number = either(2);
+  `), /Type 'number \| string' is not assignable/);
+
+  for (const body of ['return wrapped(2);', 'return [1, 2].map(risky)[0];']) {
+    await assert.rejects(execute(`${throwers}
+      function missing() -> number {
+        try { ${body} } catch { print("caught"); }
+      }
+      print(missing());
+    `), /can finish without returning a value/);
+  }
+});
+
+test('enum values keep their type in variables, loops and returns', async () => {
+  const output = await execute(`
+    enum Dir { Up = "up", Down = "down" }
+    enum Level { Low, High }
+    function go(dir: Dir) { print(dir); }
+    function flip(dir: Dir) {
+      if (dir == Dir.Up) { return Dir.Down; }
+      var other = dir;
+      other = Dir.Up;
+      return other;
+    }
+    var dir = Dir.Up;
+    dir = Dir.Down;
+    go(dir);
+    go(flip(dir));
+    list all: Dir[] = [Dir.Up, Dir.Down];
+    for (const var each of all) { go(each); }
+    var level = Level.Low;
+    level++;
+    level += 5;
+    print(level);
+    var text = "a";
+    text = "b";
+    print(text);
+  `);
+
+  assert.deepEqual(output, ['down', 'up', 'up', 'down', '6', 'b']);
+
+  await assert.rejects(execute(`
+    enum Dir { Up = "up", Down = "down" }
+    var dir = Dir.Up;
+    dir = "left";
+  `), /Type '"left"' is not assignable/);
+});
+
+test('copying a struct item keeps its fields together when the index reads the list', async () => {
+  const output = await execute(`
+    struct P { x: number, y: number }
+    list ps: P[] = [{ x: 1, y: 2 }, { x: 3, y: 4 }];
+    ps[0] = ps[ps[0].x];
+    print(\`\${ps[0].x},\${ps[0].y}\`);
+  `);
+  assert.deepEqual(output, ['3,4']);
+});
+
+test('adding one struct to a list reads every field before the list changes', async () => {
+  const output = await execute(`
+    struct P { x: number, y: number }
+    list ps: P[] = [];
+    ps.push({ x: 5, y: ps.length });
+    ps.push({ x: 6, y: ps.length });
+    ps.push(ps[ps.length - 1]);
+    ps.unshift({ x: ps[0].y, y: ps[0].x });
+    for (var p of ps) { print(\`\${p.x},\${p.y}\`); }
+  `);
+  assert.deepEqual(output, ['0,5', '5,0', '6,1', '6,1']);
+});
+
+test('filtering a list in place notices a loop variable looking into it', async () => {
+  const output = await execute(`
+    struct P { x: number, y: number }
+    list ps: P[] = [{ x: 1, y: 2 }, { x: 3, y: 4 }, { x: 3, y: 6 }];
+    function* go() {
+      for (var p of ps) {
+        ps = ps.filter(q -> q.x != p.x);
+        break;
+      }
+      print(ps.length);
+      for (var p of ps) {
+        ps = ps.filter(q -> q.y == p.y);
+        break;
+      }
+      print(ps[0].y);
+    }
+    go();
+  `);
+  assert.deepEqual(output, ['2', '4']);
+});
+
+test('struct list literals work as arguments, returns and loops', async () => {
+  const output = await execute(`
+    struct P { x: number, y: number }
+    function make(n: number) -> P[] { return [{ x: n, y: 1 }, { x: 2, y: 3 }]; }
+    function* total(ps: P[]) -> number {
+      var sum = 0;
+      for (var p of ps) { sum += p.x * p.y; }
+      return sum;
+    }
+    list ps: P[] = make(5);
+    print(total(ps));
+    print(total([{ x: 4, y: 2 }, ps[1]]));
+    print(total([]));
+    for (var p of [ps[1], ps[0]]) { print(p.x); }
+  `);
+  assert.deepEqual(output, ['11', '14', '0', '2', '5']);
+});
+
+test('list literals print just like list variables', async () => {
+  const output = await execute(`
+    var n = 1;
+    function next() { n++; return n; }
+    print([n, next(), "a"]);
+    print(\`<\${[1, 2]}>\`);
+    print([]);
+  `);
+  assert.deepEqual(output, ['1,2,a', '<1,2>', '']);
+});
+
+test('items of a returned list can be written', async () => {
+  const output = await execute(`
+    struct P { x: number, y: number }
+    list xs = [1, 2, 3];
+    list ps: P[] = [{ x: 1, y: 2 }];
+    var calls = 0;
+    var n = 0;
+    function numbers() -> number[] { calls++; return xs; }
+    function points() -> P[] { calls++; return ps; }
+    function next() -> number { n++; return n; }
+    numbers()[0] = 7;
+    numbers()[next()] += 5;
+    print(numbers()[2]++);
+    points()[0].x = 9;
+    points()[0] = { x: ps[0].y, y: ps[0].x };
+    print(xs);
+    print(\`\${ps[0].x},\${ps[0].y},\${calls}\`);
+  `);
+  assert.deepEqual(output, ['3', '7,7,4', '2,9,5']);
+});
+
+test('the console is wiped once, before any target prints', async () => {
+  assert.deepEqual(await executeAll({
+    Stage: 'print("stage");'
+  }), ['stage']);
+  assert.deepEqual(await executeAll({
+    Stage: 'print("stage");',
+    Cat: 'print("cat");',
+    Dog: 'print("dog");'
+  }), ['dog', 'cat', 'stage']);
+  assert.deepEqual(await executeAll({
+    Cat: 'print("cat");',
+    Stage: 'print("stage");',
+    Dog: 'var quiet = 1;'
+  }), ['cat', 'stage']);
+  assert.deepEqual(await executeAll({
+    Cat: 'print("cat");',
+    Dog: 'print("dog");'
+  }), ['dog', 'cat']);
+  assert.deepEqual(await executeAll({
+    Cat: 'print("cat");',
+    Dog: 'var quiet = 1;'
+  }), ['cat']);
+});
+
+test('propertyOf reads variables of sprites, in any compile order', async () => {
+  const reader = `
+    wait(0.05);
+    print(project.propertyOf("score", "Cat"));
+    print(project.propertyOf("spot.y", "Cat"));
+    print(project.propertyOf("x position", "Cat"));
+    var target = "Dog";
+    print(project.propertyOf("score", target));
+    print(project.propertyOf("score", "_stage_"));
+  `;
+  const cat = `
+    struct Point { x: number, y: number }
+    var spot: Point = { x: 1, y: 2 };
+    var score = 41;
+    score++;
+    sprite.x = 7;
+    function other() { var score = 5; score++; return score; }
+    other();
+    { var score = 6; score++; }
+  `;
+  const expected = ['42', '2', '7', '9', '3'];
+  const Stage = `var score = 3;\n${reader}`;
+  const Dog = 'var score = 9;';
+
+  assert.deepEqual(await executeAll({ Stage, Cat: cat, Dog }), expected);
+  assert.deepEqual(await executeAll({ Dog, Cat: cat, Stage }), expected);
+});
+
+test('propertyOf finds constants and imported variables', async () => {
+  const state = `
+    struct Point { x: number, y: number }
+    var score = 3;
+    const var LIMIT = 9;
+    var spot: Point = { x: 4, y: 8 };
+    function addScore() { score++; }
+    export { score, LIMIT, spot, addScore };
+  `;
+  const middle = `
+    import { score } from "./state.claw";
+    export { score };
+  `;
+  const cat = `
+    import { score } from "./middle.claw";
+    import { LIMIT, spot, addScore } from "./state.claw";
+    const var MAX = 2 + 3;
+    const var READY = true;
+    addScore();
+  `;
+  const dog = `
+    wait(0.05);
+    var target = "Cat";
+    print(project.propertyOf("MAX", "Cat"));
+    print(project.propertyOf("MAX", target));
+    print(project.propertyOf("READY", "Cat"));
+    print(project.propertyOf("score", "Cat"));
+    print(project.propertyOf("LIMIT", "Cat"));
+    print(project.propertyOf("spot.y", "Cat"));
+    print(project.propertyOf("missing", "Cat"));
+  `;
+  const expected = ['5', '5', 'true', '4', '9', '8', '0'];
+  const modules = { middle, state };
+
+  assert.deepEqual(await executeAll({ Cat: cat, Dog: dog }, modules), expected);
+  assert.deepEqual(await executeAll({ Dog: dog, Cat: cat }, modules), expected);
+});
+
+test('sprites share the variables of a module they all import', async () => {
+  const state = `
+    import { deep } from "./deep.claw";
+    struct Point { x: number, y: number }
+    var score = 1;
+    var seed = math.random(1, 1000000);
+    var spot: Point = { x: 1, y: 2 };
+    list cards = [];
+    list spots: Point[] = [{ x: 1, y: 2 }];
+    const list NAMES = ["a", "b"];
+    for (var i = 0; i < 5; i++) { cards.push(i); }
+    sprite.x = 7;
+    cards = cards.filter(card -> card != 2);
+    { var hits = 0; project.whenBroadcastReceived("hit", function() { hits++; score += hits; }); }
+    function visit(steps: number) {
+      list mine = [steps];
+      spots.push({ x: steps, y: 0 });
+      if (steps > 1) { visit(steps - 1); }
+      score += mine[0];
+    }
+    visit(2);
+    export { score, seed, spot, cards, spots, NAMES, visit, deep };
+  `;
+  const deep = 'var deep = 0; deep++; export { deep };';
+  const names = '{ score, seed, spot, cards, spots, NAMES, visit, deep }';
+  const cat = `
+    import ${names} from "./state.claw";
+    var early = cards.join() + NAMES.join("");
+    visit(1);
+    spot.x += 10;
+    deep += 10;
+    wait(0.1);
+    project.broadcastAndWait("hit");
+    print(early);
+    print(score);
+    print(spot.x + "," + spots.length + "," + deep);
+    print(seed == project.propertyOf("mine", "Dog"));
+    print(project.propertyOf("x position", "Cat") + project.propertyOf("x position", "Dog"));
+  `;
+  const dog = `
+    import ${names} from "./state.claw";
+    var mine = seed;
+    visit(1);
+    spot.x += 10;
+    deep += 10;
+  `;
+  const expected = ['0,1,3,4ab', '9', '21,5,21', 'true', '14'];
+  const modules = { deep, state };
+  const moves = 'wait(0.02); sprite.goToFront();';
+
+  for (const [Cat, Dog] of [[cat, dog], [cat, dog + moves], [cat + moves, dog]]) {
+    assert.deepEqual(await executeAll({ Cat, Dog }, modules), expected);
+    assert.deepEqual(await executeAll({ Dog, Cat }, modules), expected);
+  }
+});
+
+test('shared modules survive pauses and layer changes', async () => {
+  const modules = {
+    pause: 'var naps = 0; wait(0.02); naps++; export { naps };',
+    state: `
+      var score = 5;
+      sprite.x = 1;
+      wait(0.02);
+      score++;
+      export { score };
+    `
+  };
+  const Stage = `
+    import { score } from "./state.claw";
+    import { naps } from "./pause.claw";
+    var level = 1;
+    wait(0.1);
+    print(score + "," + naps + "," + level);
+  `;
+  const Cat = `
+    import { score } from "./state.claw";
+    import { naps } from "./pause.claw";
+    score += 10;
+  `;
+  const Dog = 'import { score } from "./state.claw"; score += 100; sprite.goToFront();';
+
+  assert.deepEqual(await executeAll({ Stage, Cat, Dog }, modules), ['116,1,1']);
+  assert.deepEqual(await executeAll({ Dog, Cat, Stage }, modules), ['116,1,1']);
+});
+
+test('the console is cleared before any sprite prints, whatever the layers are', async () => {
+  const modules = {
+    log: 'function log(text) { print("log " + text); } export { log };'
+  };
+  const Cat = 'import { log } from "./log.claw"; log("cat"); wait(0.05); sprite.goToFront();';
+  const Dog = 'print("dog");';
+  const Stage = 'print("stage");';
+
+  assert.deepEqual(await executeAll({ Cat, Dog }, modules), ['log cat', 'dog']);
+  assert.deepEqual(
+    await executeAll({ Cat, Dog, Stage }, modules),
+    ['log cat', 'dog', 'stage']
+  );
+  assert.deepEqual(
+    await executeAll({ Cat, Dog: 'sprite.x = 1;' }, modules),
+    ['log cat']
+  );
+  assert.deepEqual(
+    await executeAll({
+      Cat: 'print("cat"); sprite.goToFront();',
+      Dog,
+      Bird: 'project.stopAll();'
+    }),
+    ['cat', 'dog']
+  );
+});
+
+test('propertyOf finds shared variables next to others with the same name', async () => {
+  const modules = {
+    one: 'var score = 1; var size = 50; export { score, size };',
+    two: 'var score = 2; export { score };'
+  };
+  const one = 'import { score, size } from "./one.claw";';
+  const two = 'import { score } from "./two.claw";';
+  const Stage = `
+    var score = 3;
+    wait(0.05);
+    print(project.propertyOf("score", "A"));
+    print(project.propertyOf("score", "C"));
+    print(project.propertyOf("score", "_stage_"));
+    print(project.propertyOf("size", "A"));
+    for (const var name of ["A", "B"]) { print(project.propertyOf("spot", name)); }
+  `;
+  const spot = 'import { spot } from "./spot.claw";';
+  modules.spot = 'var spot = 8; export { spot };';
+
+  assert.deepEqual(
+    await executeAll({
+      A: one + spot,
+      B: one + spot,
+      C: two,
+      D: two,
+      Stage
+    }, modules),
+    ['1', '2', '3', '100', '8', '8']
+  );
+});
+
+test('arrows can run blocks that return nothing', async () => {
+  const output = await execute(`
+    list l = [1, 2];
+    l.forEach(v -> print(v));
+    project.whenBroadcastReceived("m", () -> print("x"));
+    project.broadcastAndWait("m");
+  `);
+
+  assert.deepEqual(output, ['1', '2', 'x']);
+  await assert.rejects(execute('var x = print(1);'), /does not return a value/);
+});
+
+test('functions can broadcast a name they are given', async () => {
+  const output = await execute(`
+    project.whenBroadcastReceived("hi", function() { print("got"); });
+    project.whenBroadcastReceived("yo", function() { print("waited"); });
+    function send(m) { project.broadcast(m); }
+    function sendAndWait(m) { project.broadcastAndWait(m); }
+    send("hi");
+    sendAndWait("yo");
+  `);
+
+  assert.deepEqual(output, ['got', 'waited']);
+});
+
+test('short colors load and broken ones get rejected', async () => {
+  const output = await execute(`
+    import pen from "pen";
+    pen.setPenColorToColor("#0F0");
+    print(sprite.touchingColor("#f00"));
+  `);
+
+  assert.deepEqual(output, ['false']);
+
+  for (const color of ['"red"', '"#ff00"', '255', '""']) {
+    await assert.rejects(
+      execute(`print(sprite.touchingColor(${color}));`),
+      /is not a color/
+    );
+  }
+});
+
+test('events only go where the code runs exactly once', async () => {
+  const event = 'project.whenBroadcastReceived("m", function() { print("m"); });';
+  const wrappers = [
+    `if (n == 1) { ${event} }`,
+    `if (n == 2) { } else { ${event} }`,
+    `while (n == 2) { ${event} }`,
+    `repeat (n) { ${event} }`,
+    `for (var i = 0; i < n; i++) { ${event} }`,
+    `for (var v of [1, 2]) { ${event} }`,
+    `switch (n) { case 1: ${event} }`,
+    `try { ${event} } catch { }`,
+    `function f() { ${event} } f();`
+  ];
+
+  for (const source of wrappers) {
+    await assert.rejects(
+      execute(`var n = 1; ${source}`),
+      /Event handlers must be declared outside/,
+      source
+    );
+  }
+
+  const output = await execute(`
+    { ${event} }
+    project.broadcastAndWait("m");
+  `);
+  assert.deepEqual(output, ['m']);
+});
+
+test('events can use names from further down', async () => {
+  const output = await execute(`
+    var x = 1;
+    project.whenBroadcastReceived("m", named);
+    project.whenBroadcastReceived("m2", function() { move(STEP); print(later); });
+    {
+      project.whenBroadcastReceived("m3", function() { print(x); });
+      var x = "inner";
+    }
+    const var STEP = 3;
+    var later = 7;
+    function named() { print("named"); }
+    function move(n) { print(10 * n); }
+    project.broadcastAndWait("m");
+    project.broadcastAndWait("m2");
+    project.broadcastAndWait("m3");
+  `);
+
+  assert.deepEqual(output, ['named', '30', '7', 'inner']);
+});
+
+test('waitUntil checks conditions with helpers every tick', async () => {
+  const output = await execute(`
+    var n = 0;
+    list l = [0];
+    project.whenBroadcastReceived("go", function() {
+      wait(0.02);
+      l[0] = 1;
+      n = 1;
+      wait(0.02);
+      n = 2;
+    });
+    function is(v) {
+      if (n == v) { return true; }
+      return false;
+    }
+    function* fast() { waitUntil(is(2)); return n; }
+    project.broadcast("go");
+    waitUntil(n == 1 && l[0] == 1);
+    print("ready");
+    print(fast());
+    waitUntil(is(2));
+    print("done");
+  `);
+
+  assert.deepEqual(output, ['ready', '2', 'done']);
+});
+
+test('filter keeps the item its callback judged even when the list changes', async () => {
+  const output = await execute(`
+    struct P { x: number, y: number }
+    list xs = [1, 2, -3, 4];
+    list ps: P[] = [{ x: 1, y: 2 }, { x: 3, y: 4 }, { x: 5, y: 6 }];
+    function edit(l: number[]) { l[0] = 9; }
+    function deeper() { edit(xs); return true; }
+    print(xs.filter(function(v) { xs[0] = 9; return v > 0; }).join());
+    xs[0] = 1;
+    print(xs.filter(v -> v > 0 && deeper()).join());
+    xs = xs.filter(function(v) { xs.shift(); return true; });
+    print(xs.join());
+    ps = ps.filter(function(p) { ps.shift(); return true; });
+    for (var p of ps) { print(p.x + "," + p.y); }
+  `);
+  assert.deepEqual(output, ['1,2,4', '1,2,4', '9,-3', '1,2', '5,6']);
+});
+
+test('struct loops keep their item when the list moves around', async () => {
+  const output = await execute(`
+    struct P { x: number, y: number }
+    list ps: P[] = [{ x: 1, y: 2 }, { x: 3, y: 4 }, { x: 5, y: 6 }];
+    function show(label: string) {
+      var text: string = label;
+      for (var p of ps) { text = \`\${text} \${p.x},\${p.y}\`; }
+      print(text);
+    }
+    function* drop(i: number) {
+      if (ps[i].x == 1) { ps[i].y = 7; ps.remove(i); }
+    }
+    for (var p of ps) { ps.shift(); print(p.x + "," + p.y); }
+    ps = [{ x: 1, y: 2 }, { x: 3, y: 4 }, { x: 5, y: 6 }];
+    for (var p, i of ps) {
+      p.x += 10;
+      if (i == 1) { ps.remove(0); ps.insert(0, { x: 8, y: 8 }, { x: 9, y: 9 }); ps.reverse(); }
+      p.y += 1;
+      if (i == 1) { break; }
+    }
+    show("moved");
+    ps = [{ x: 1, y: 2 }, { x: 3, y: 4 }, { x: 5, y: 6 }];
+    for (var p, i of ps) { drop(i); p.y++; print(p.y); }
+    show("called");
+    for (var p of ps) {
+      for (var q of ps) { if (q.x == 3) { q.y = 50; ps.unshift({ x: 0, y: 0 }); break; } }
+      print(p.y);
+      break;
+    }
+    show("nested");
+  `);
+  assert.deepEqual(output, [
+    '1,2',
+    '5,6',
+    'moved 5,6 13,4 9,9 8,8',
+    '8',
+    '7',
+    'called 3,4 5,7',
+    '50',
+    'nested 0,0 3,50 5,7'
+  ]);
+});
+
+test('struct loops can still change their item after removing a later one', async () => {
+  const output = await execute(`
+    struct P { x: number, y: number }
+    list ps: P[] = [{ x: 1, y: 1 }, { x: 2, y: 2 }, { x: 1, y: 3 }, { x: 4, y: 4 }];
+    for (var p, i of ps) {
+      for (var j = ps.length - 1; j > i; j--) {
+        if (ps[j].x == p.x) { ps.remove(j); p.y += 10; }
+      }
+    }
+    for (var p of ps) { print(p.x + "," + p.y); }
+  `);
+  assert.deepEqual(output, ['1,11', '2,2', '4,4']);
+});
+
+test('recursive struct loops never write to the wrong item', async () => {
+  const output = await execute(`
+    struct P { x: number, y: number }
+    list ps: P[] = [{ x: 1, y: 2 }, { x: 3, y: 4 }, { x: 5, y: 6 }];
+    function* visit(depth: number) {
+      for (var p of ps) {
+        if (depth < 2) { ps.shift(); visit(depth + 1); p.x += 100; print(p.x + "," + p.y); }
+      }
+    }
+    visit(0);
+    print(ps[0].x);
+  `);
+  assert.deepEqual(output, ['103,4', '101,2', '5']);
 });

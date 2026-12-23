@@ -178,6 +178,21 @@ test('leaves the inside of template strings alone', () => {
   );
 });
 
+test('keeps parentheses around comparisons', () => {
+  assert.equal(format('print((a==b)<c);print(a==(b<c));'), 'print((a == b) < c);\nprint(a == (b < c));\n');
+});
+
+test('formats exported functions and variables', () => {
+  const tidy = 'export function* f(a: number) -> number {\n  return a;\n}\n' +
+    'export const var x: number = 1;\nexport list y = [1, 2];\n';
+
+  assert.equal(
+    format('export function*f(a:number)->number{return a;}export const var x:number=1;export list y=[1,2];'),
+    tidy
+  );
+  assert.equal(format(tidy), tidy);
+});
+
 test('keeps line endings, blank lines and empty files tidy', () => {
   assert.equal(format(''), '');
   assert.equal(format('var a = 1;\r\n\r\n\r\n\r\nvar b = 2;   \r\n'), 'var a = 1;\n\nvar b = 2;\n');
