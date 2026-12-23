@@ -2206,3 +2206,128 @@ test('variables and lists can be shown, hidden and shown again', async () => {
     });
   }
 });
+
+test('functions can be passed to functions', async () => {
+  const source = `
+    struct P { x: number, y: number }
+    function dbl(x: number) -> number { return x * 2; }
+    function apply(f: (x: number) -> number, v: number) -> number { return f(v); }
+    function loose(f, v) { return f(v); }
+    function twice(f: (x: number) -> number, v: number) -> number { return apply(f, apply(f, v)); }
+    print(apply(dbl, 3));
+    print(apply(x -> x + 1, 3));
+    print(loose(dbl, 5) + loose(function(x) { return x + 1; }, 5));
+    print(twice(dbl, 3) + twice(x -> x + 1, 3) * 10);
+    print(apply(x -> twice(y -> apply(z -> x + y + z, 1), x), 3));
+    print(loose(math.abs, -4));
+
+    list nums: number[] = [1, 2, 3];
+    function each(l: number[], f: (v: number, i: number) -> void) {
+      for (const var v, i of l) { f(v, i); }
+    }
+    function mapped(l: number[], f: (v: number) -> number) -> number[] { return l.map(f); }
+    function pull(f) { return f(); }
+    each(nums, function(v, i) { if (v == 2) { each([5, 6], (w, j) -> print(\`\${v}\${i}\${w}\${j}\`)); } });
+    print(mapped(mapped(nums, dbl), x -> x + 1).join());
+    print(pull(() -> [4, 5]).join());
+
+    function swapped(f: (p: P) -> P, p: P) -> number { const var q: P = f(p); return q.x * 10 + q.y; }
+    print(swapped((p) -> { x: p.y, y: p.x }, { x: 1, y: 2 }));
+  `;
+  const expected = [
+    '6',
+    '4',
+    '16',
+    '62',
+    '11',
+    '4',
+    '2150',
+    '2161',
+    '3,5,7',
+    '4,5',
+    '21'
+  ];
+
+  assert.deepEqual(await execute(source), expected);
+  assert.deepEqual(await execute(source, true), expected);
+});
+
+test('passed functions keep the locals and parameters they captured', async () => {
+  const output = await execute(`
+    function apply(f: (x: number) -> number, v: number) -> number { return f(v); }
+    function times(n: number, f: () -> void) { repeat (n) { f(); } }
+    function count(step: number) -> number {
+      var total = 0;
+      times(4, function() { total += step; });
+      return total;
+    }
+    print(count(3));
+
+    function outer(n: number) -> number {
+      var k = n * 10;
+      function later(f: (x: number) -> number, m: number) -> number {
+        var mine = m;
+        var inner = 0;
+        if (m > 0) { inner = outer(m - 1); }
+        return f(inner) + mine;
+      }
+      return later(x -> x + k + n, n);
+    }
+    print(outer(3));
+
+    function fib(f: (n: number) -> number, n: number) -> number {
+      if (n < 2) { return f(n); }
+      return fib(f, n - 1) + fib(f, n - 2);
+    }
+    print(fib(x -> x * 10, 9));
+
+    function swap(f: () -> void, g: () -> void, n: number) {
+      if (n == 0) { return; }
+      f();
+      swap(g, f, n - 1);
+    }
+    swap(() -> print("a"), () -> print("b"), 3);
+  `);
+  assert.deepEqual(output, ['12', '72', '340', 'a', 'b', 'a']);
+});
+
+test('passed functions can wait, throw and stop the thread', async () => {
+  const output = await execute(`
+    function run(f: () -> void) { f(); print("ran"); }
+    function safe(f: (x: number) -> number, v: number) -> number {
+      try { return f(v); } catch (e) { print(\`caught \${e}\`); return -1; }
+    }
+    function picky(x: number) -> number { if (x > 2) { throw "big"; } return x; }
+    run(function() { wait(0.05); print("waited"); });
+    print(safe(picky, 1));
+    print(safe(picky, 9));
+    try { run(function() { throw "oops"; }); } catch (e) { print(e); }
+    run(() -> thread.stop());
+    print("never");
+  `);
+  assert.deepEqual(output, ['waited', 'ran', '1', 'caught big', '-1', 'oops']);
+});
+
+test('sprites can pass functions to a shared module', async () => {
+  const modules = {
+    tools: `
+      var calls = 0;
+      function apply(f: (x: number) -> number, v: number) -> number { calls += 1; return f(v); }
+      function triple(x: number) -> number { return x * 3; }
+      export { apply, triple, calls };
+    `
+  };
+  const output = await executeAll({
+    Cat: `
+      import { apply, triple } from "./tools.claw";
+      print(apply(triple, 2));
+    `,
+    Dog: `
+      import { apply, triple, calls } from "./tools.claw";
+      wait(0.1);
+      print(apply(triple, 3) + apply(x -> x + 1, 1));
+      print(calls);
+    `
+  }, modules);
+  assert.deepEqual(output, ['6', '11', '3']);
+});

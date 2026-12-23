@@ -792,3 +792,68 @@ test('hidden monitors stay on the stage without covering each other', async () =
     ));
   }
 });
+
+test('functions passed to a function get called directly, with one copy for each', async () => {
+  const { root } = await build(`
+    function dbl(x: number) -> number { return x * 2; }
+    function apply(f: (x: number) -> number, v: number) -> number { return f(v); }
+    function outer(n: number) -> number { return apply(x -> x + n, 1); }
+    const var again = dbl;
+    print(apply(dbl, 3));
+    print(apply(again, 4));
+    print(apply(x -> x + 1, 5));
+    print(outer(6));
+  `);
+  const copies = Object.values(root.blocks)
+    .filter(({ opcode }) => opcode === 'procedures_prototype')
+    .map(({ mutation }) => mutation.proccode.split('@')[0]);
+
+  assert.deepEqual(copies.sort(), ['apply', 'apply', 'apply', 'outer']);
+});
+
+test('rejects function uses that would need a choice or copies at runtime', async () => {
+  const apply = 'function apply(f: (x: number) -> number) -> number { return f(1); }';
+  const struct = 'struct P { x: number, y: number }';
+  const cases = [
+    ['3:7', 'Use an if statement to choose between functions.', `${apply}
+const var c = project.timer > 1;
+apply(c ? x -> x : x -> 2);`],
+    ['2:26', 'Use an if statement to choose between functions.', `function run(f) { f(); }
+function pick(c, f, g) { run(c ? f : g); }
+pick(project.timer > 1, () -> print(1), () -> print(2));`],
+    // nobody has to call these for them to be wrong
+    ['1:50', 'A function cannot return another function.',
+      'function pick(f: (x: number) -> number) { return f; }'],
+    ['1:20', 'A function cannot return another function.', `function pick(f) { return f; }
+pick(x -> x);`],
+    ['1:25', 'This variable cannot be set. "f" is a function.', `function change(f, g) { f = g; }
+change(x -> x, x -> x);`],
+    ['3:10', 'A recursive call cannot use a different list or function.', `function walk(n, f) {
+  if (n == 0) { return f(0); }
+  return walk(n - 1, x -> f(x) + n);
+}
+print(walk(3, x -> x));`],
+    ['2:20', 'A recursive call cannot use a different list or function.', `function ping(f) { pong(() -> f()); }
+function pong(f) { ping(() -> f()); }
+ping(() -> print(1));`],
+    ['2:7', "Argument 'f'. Type '(x: string) -> string' is not assignable", `${apply}
+apply((x: string) -> x);`],
+    ['1:28', 'Function expects 2 arguments, got 1.', `function loose(f) { return f(1); }
+loose((x, y) -> x);`],
+    ['2:28', "Expected a 'P' value.", `${struct}
+function loose(f) { return f(1); }
+loose((p: P) -> p.x);`],
+    ['3:28', "This function needs a type that says it returns a 'P'.", `${struct}
+function make() -> P { return { x: 1, y: 2 }; }
+function loose(f) { return f(); }
+loose(make);`]
+  ];
+
+  for (const [location, message, source] of cases) {
+    await assert.rejects(build(source), error => {
+      assert.ok(String(error).includes(`:${location}: ${message}`), `${location} ${error}`);
+
+      return true;
+    });
+  }
+});

@@ -522,8 +522,8 @@ export interface CallArguments {
   inputs: ScratchInput[];
   fields: ScratchBlock['fields'][string][];
   bodies: string[];
-  // lists passed to a claw function, by parameter index
-  lists?: ListArguments;
+  // lists and functions passed to a claw function, by parameter index
+  bound?: BoundArguments;
 }
 
 export interface FunctionBinding {
@@ -539,8 +539,8 @@ export interface FunctionBinding {
     id: symbol;
     node: FunctionDeclaration | FunctionExpression;
     scope: Scope;
-    lists?: ListArguments;
-    // copies of this function made for different lists
+    bound?: BoundArguments;
+    // copies of this function made for different lists and functions
     variants?: Record<string, FunctionBinding>;
     // the list a call hands back, or true when the caller picks which list gets filled
     handsBack?: ListBinding | boolean;
@@ -590,7 +590,8 @@ export interface ListBinding {
   };
 }
 
-export type ListArguments = Record<number, ListBinding>;
+// arguments that are known while compiling, so they never need a block
+export type BoundArguments = Record<number, ListBinding | FunctionBinding>;
 
 export function isList (value: unknown): value is ListBinding {
   return (

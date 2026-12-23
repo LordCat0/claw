@@ -8,6 +8,7 @@ import {
   type ListBinding,
   type ScratchInput
 } from '../types.ts';
+import { structType } from '../type-checker.ts';
 import Scope, { Script } from './scope.ts';
 import type Generator from './generator.ts';
 
@@ -68,6 +69,8 @@ export default class Calls {
     const binding = this.code.resolveBinding(callee, scope);
 
     if (binding?.kind === 'function') {
+      this.checkStruct(binding, node, scope, asValue);
+
       return this.invoke(binding, args, scope, asValue, target);
     }
 
@@ -92,6 +95,35 @@ export default class Calls {
     }
 
     throw this.code.misuse('Expected a function.', callee, scope);
+  }
+
+  /**
+   * checks that a call knows about the struct it gets, which untyped callbacks can hide.
+   * @param fn - function being called.
+   * @param node - call to check.
+   * @param scope - scope of the call.
+   * @param asValue - whether the result is needed.
+   * @returns {void}
+   * @throws {Error} when the function returns a struct that the call did not expect.
+   */
+  private checkStruct (
+    fn: FunctionBinding,
+    node: CallExpression,
+    scope: Scope,
+    asValue: boolean
+  ) {
+    if (!asValue || !fn.procedure || scope.internal) {
+      return;
+    }
+
+    const { types } = this.code;
+    const struct = structType(types.facts(fn.procedure.node).procedure?.result());
+
+    if (struct && struct !== types.facts(node).struct) {
+      throw new Error(
+        `This function needs a type that says it returns a '${struct.name}'.`
+      );
+    }
   }
 
   /**
@@ -145,7 +177,7 @@ export default class Calls {
     const args = this.arguments(fn, expressions, scope);
 
     if (fn.procedure) {
-      const variant = code.procedures.specialize(fn, scope, args.lists, target);
+      const variant = code.procedures.specialize(fn, scope, args.bound, target);
 
       return code.procedures.invoke(variant, args.inputs, scope, asValue);
     }
@@ -318,9 +350,9 @@ export default class Calls {
       inputs: [],
       fields: [],
       bodies: [],
-      lists: {}
+      bound: {}
     };
-    const { inputs, fields, bodies, lists } = args;
+    const { inputs, fields, bodies, bound } = args;
     let offset = 0;
 
     for (const [i, kind] of fn.args.entries()) {
@@ -329,6 +361,12 @@ export default class Calls {
         node.type === NodeType.NumberLiteral ||
         node.type === NodeType.StringLiteral ||
         node.type === NodeType.BooleanLiteral;
+      const struct = fn.structParams?.[i];
+
+      // calls through an untyped callback were not checked yet
+      if (struct && !scope.internal && code.types.facts(node).struct !== struct) {
+        throw new Error(`Expected a '${struct.name}' value.`);
+      }
 
       if (
         literal &&
@@ -352,15 +390,19 @@ export default class Calls {
         }
 
         const next = scope.createChild();
+        const callback = fn.procedure && code.callback(node, next);
         let values: ScratchInput[];
 
-        if (fn.structParams?.[i]) {
+        if (callback) {
+          bound[i] = callback;
+          values = [];
+        } else if (struct) {
           values = code.values(node, next);
         } else if (fn.procedure) {
           const operand = code.operand(node, next);
 
           if (isList(operand)) {
-            lists[i] = operand;
+            bound[i] = operand;
             values = [];
           } else {
             values = [operand];

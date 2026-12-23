@@ -6,12 +6,12 @@ import {
   NodeType,
   isList,
   type BlockOptions,
+  type BoundArguments,
   type Mutation,
   type FunctionBinding,
   type FunctionDeclaration,
   type FunctionExpression,
   type Expression,
-  type ListArguments,
   type ListBinding,
   type ReturnStatement,
   type ScratchInput,
@@ -37,6 +37,9 @@ const unbuilt: ListBinding = {
 
 export interface Procedure {
   node: FunctionDeclaration | FunctionExpression;
+  // the code this copy was made from, to notice copies that would never end
+  sources: number[];
+  shape: string;
   call: (inputs: ScratchInput[]) => BlockOptions;
   wrappers: Record<string, Procedure['call']>;
   script: Script;
@@ -66,6 +69,8 @@ export default class Procedures {
   private requiresCommands: Record<symbol, boolean> = Object.create(null);
   private active: Procedure[] = [];
   private scanning: object[] = [];
+  // everything that needed a number for its key so far
+  private numbered: object[] = [];
   readonly calls: {
     id: string;
     caller: Procedure;
@@ -131,18 +136,18 @@ export default class Procedures {
    * captures a function's scope and parameters for compilation when it is called.
    * @param node - function declaration or expression.
    * @param scope - scope captured by the function.
-   * @param [lists] - lists bound to some of the parameters.
+   * @param [bound] - lists and functions bound to some of the parameters.
    * @returns the deferred function binding.
    */
   bind (
     node: FunctionDeclaration | FunctionExpression,
     scope: Scope,
-    lists: ListArguments = {}
+    bound: BoundArguments = {}
   ) {
     const signature = this.code.types.facts(node).procedure;
     const params = node.params
       .map((_, i) => i)
-      .filter(i => !lists[i]);
+      .filter(i => !bound[i]);
     const binding: FunctionBinding = {
       kind: 'function',
       blockType: 'command',
@@ -155,11 +160,11 @@ export default class Procedures {
         id: Symbol(),
         node,
         scope,
-        lists
+        bound
       }
     };
 
-    if (!Object.keys(lists).length && node.type === NodeType.FunctionDeclaration) {
+    if (!Object.keys(bound).length && node.type === NodeType.FunctionDeclaration) {
       scope.define(node.name, binding);
     }
 
@@ -167,25 +172,25 @@ export default class Procedures {
   }
 
   /**
-   * gets the copy of a function made for some lists, making it if needed.
+   * gets the copy of a function made for some arguments, making it if needed.
    * @param binding - function being called.
    * @param scope - scope of the call, which lends a spare list for a returned one.
-   * @param [lists] - lists passed in, by parameter index.
+   * @param [bound] - lists and functions passed in, by parameter index.
    * @param [target] - list the caller wants a returned list built in.
-   * @returns a function binding with those lists baked in.
+   * @returns a function binding with those arguments baked in.
    */
   specialize (
     binding: FunctionBinding,
     scope: Scope,
-    lists: ListArguments = {},
+    bound: BoundArguments = {},
     target?: ListBinding
   ): FunctionBinding {
-    const variant = this.variant(binding, lists);
+    const variant = this.variant(binding, bound);
     const { procedure } = variant;
     procedure.handsBack ??= this.handsBack(
       procedure.node,
       procedure.scope,
-      procedure.lists
+      procedure.bound
     );
 
     if (procedure.handsBack !== true) {
@@ -198,47 +203,69 @@ export default class Procedures {
     const item = typeof result === 'object' && result.kind === 'array'
       ? structType(result.element)
       : undefined;
+    const list = target ?? this.code.spare(scope, item);
     const filled = this.variant(variant, {
-      [out]: target ?? this.code.spare(scope, item)
+      [out]: list
     });
-    filled.procedure.handsBack = filled.procedure.lists[out];
+    filled.procedure.handsBack = list;
 
     return filled;
   }
 
   /**
-   * finds or makes the copy of a function with some lists baked in.
-   * @param binding - function to copy.
-   * @param lists - lists to bake in, by parameter index.
-   * @returns the copy, or the same binding when there are no lists.
+   * numbers anything by identity, so it can be part of a key.
+   * @param item - object to look up.
+   * @returns the same number every time for the same object.
    */
-  private variant (binding: FunctionBinding, lists: ListArguments) {
-    if (!Object.keys(lists).length) {
+  private number (item: object) {
+    const index = this.numbered.indexOf(item);
+
+    return index < 0 ? this.numbered.push(item) - 1 : index;
+  }
+
+  /**
+   * finds or makes the copy of a function with some arguments baked in.
+   * @param binding - function to copy.
+   * @param bound - lists and functions to bake in, by parameter index.
+   * @returns the copy, or the same binding when there is nothing to bake in.
+   */
+  private variant (binding: FunctionBinding, bound: BoundArguments) {
+    if (!Object.keys(bound).length) {
       return binding;
     }
 
     const { procedure } = binding;
-    const merged: ListArguments = {
-      ...procedure.lists,
-      ...lists
+    const merged: BoundArguments = {
+      ...procedure.bound,
+      ...bound
     };
-    const key = Object.keys(merged)
-      .map(index => index + ':' + merged[Number(index)].field[1])
+    const key = Object.entries(merged)
+      .map(([index, value]) => {
+        const id = isList(value)
+          ? value.field[1]
+          : this.number(value.procedure ?? value);
+
+        return index + ':' + id;
+      })
       .join(',');
     const variants = (procedure.variants ??= Object.create(null));
 
     if (!variants[key]) {
-      for (const [index, list] of Object.entries(merged)) {
-        // params are read only, and that goes for list params too
-        if (!list.constant && Number(index) < procedure.node.params.length) {
+      let { scope } = procedure;
+
+      for (const [index, value] of Object.entries(merged)) {
+        if (!isList(value)) {
+          scope = this.capturing(scope, value);
+        } else if (!value.constant && Number(index) < procedure.node.params.length) {
+          // params are read only, and that goes for list params too
           merged[Number(index)] = {
-            ...list,
+            ...value,
             constant: true
           };
         }
       }
 
-      variants[key] = this.bind(procedure.node, procedure.scope, merged);
+      variants[key] = this.bind(procedure.node, scope, merged);
       variants[key].procedure.variants = variants;
     }
 
@@ -246,16 +273,37 @@ export default class Procedures {
   }
 
   /**
+   * lets a function pass along the parameters that its callback captured.
+   * @param scope - scope the function was declared in.
+   * @param callback - function it will be calling.
+   * @returns the same scope, or one with the missing parameters.
+   */
+  private capturing (scope: Scope, callback: FunctionBinding) {
+    const missing = callback.procedure?.scope.parameters.filter(
+      name => !scope.parameters.includes(name)
+    );
+
+    if (!missing?.length) {
+      return scope;
+    }
+
+    const wider = new Scope(scope);
+    wider.parameters = [...scope.parameters, ...missing];
+
+    return wider;
+  }
+
+  /**
    * works out which list a function hands back, before it gets compiled.
    * @param node - function to inspect.
    * @param scope - scope the function was declared in.
-   * @param [lists] - lists bound to its parameters.
+   * @param [bound] - lists and functions bound to its parameters.
    * @returns the list every return names, true when callers pick the list, or false.
    */
   private handsBack (
     node: FunctionDeclaration | FunctionExpression,
     scope: Scope,
-    lists: ListArguments = {}
+    bound: BoundArguments = {}
   ): ListBinding | boolean {
     if (scope.internal || this.scanning.includes(node)) {
       return false;
@@ -276,7 +324,7 @@ export default class Procedures {
     }
 
     node.params.forEach((name, i) => {
-      probe.bindings[name] = lists[i] ?? variable;
+      probe.bindings[name] = bound[i] ?? variable;
     });
 
     this.scanning.push(node);
@@ -342,18 +390,19 @@ export default class Procedures {
       return typed;
     }
 
-    const lists: ListArguments = {
-      ...fn.procedure.lists
+    const bound: BoundArguments = {
+      ...fn.procedure.bound
     };
     node.arguments.forEach((argument, i) => {
       const list = this.whichList(argument, scope);
+      const known = list === true ? unbuilt : list || this.code.callback(argument, scope);
 
-      if (list) {
-        lists[i] = list === true ? unbuilt : list;
+      if (known) {
+        bound[i] = known;
       }
     });
 
-    const result = this.handsBack(fn.procedure.node, fn.procedure.scope, lists);
+    const result = this.handsBack(fn.procedure.node, fn.procedure.scope, bound);
 
     return result === unbuilt || result || typed;
   }
@@ -416,29 +465,66 @@ export default class Procedures {
   /**
    * lists the names of parameters that take scalar or struct values.
    * @param binding - function binding to inspect.
-   * @returns the parameter names that are not bound to lists.
+   * @returns the parameter names that are not bound to lists or functions.
    */
   private scalarParams (binding: FunctionBinding) {
-    const { node, lists } = binding.procedure;
+    const { node, bound } = binding.procedure;
 
-    return node.params.filter((_, i) => !lists?.[i]);
+    return node.params.filter((_, i) => !bound?.[i]);
   }
 
   /**
-   * defines a function's list parameters in a scope.
-   * @param binding - function binding with its lists.
-   * @param scope - scope receiving the list bindings.
+   * defines a function's list and function parameters in a scope.
+   * @param binding - function binding with its arguments.
+   * @param scope - scope receiving the bindings.
    * @returns {void}
    */
-  private defineLists (binding: FunctionBinding, scope: Scope) {
-    const { node, lists } = binding.procedure;
+  private defineBound (binding: FunctionBinding, scope: Scope) {
+    const { node, bound } = binding.procedure;
 
-    for (const [index, list] of Object.entries(lists ?? {})) {
+    for (const [index, value] of Object.entries(bound ?? {})) {
       // the list being handed back has no name of its own
       if (Number(index) < node.params.length) {
-        scope.define(node.params[Number(index)], list);
+        scope.define(node.params[Number(index)], value);
       }
     }
+  }
+
+  /**
+   * finds all code that a function and its callbacks were made from.
+   * copies can go on forever, but there is only so much code to make them from.
+   * @param binding - function to inspect.
+   * @returns the numbers of its code and of its callbacks' code, in order.
+   */
+  private sources ({ procedure }: FunctionBinding): number[] {
+    if (!procedure) {
+      return [];
+    }
+
+    const found = [
+      this.number(procedure.node),
+      ...procedure.scope.procedure?.sources ?? [],
+      ...Object.values(procedure.bound ?? {}).flatMap(value =>
+        isList(value) ? [] : this.sources(value)
+      )
+    ];
+
+    return found
+      .filter((source, i) => found.indexOf(source) === i)
+      .sort((a, b) => a - b);
+  }
+
+  /**
+   * describes a copy by the code behind it and each of its callbacks.
+   * @param binding - function binding with its arguments.
+   * @returns text that repeats once copies start making more of themselves.
+   */
+  private shape ({ procedure: { scope, bound } }: FunctionBinding) {
+    const callbacks = Object.entries(bound ?? {}).flatMap(([index, value]) =>
+      isList(value) ? [] : [index + ':' + this.sources(value)]
+    );
+
+    return [scope.procedure?.sources ?? [], ...callbacks].join('|');
   }
 
   /**
@@ -554,7 +640,7 @@ export default class Procedures {
       }
     }
 
-    this.defineLists(binding, local);
+    this.defineBound(binding, local);
 
     local.parameters = [...parameters, ...scope.parameters];
 
@@ -569,7 +655,7 @@ export default class Procedures {
    * @returns the cached or newly compiled procedure.
    */
   private compile (binding: FunctionBinding, script: Script, callerWarp: boolean) {
-    const { node, scope, lists, handsBack } = binding.procedure;
+    const { node, scope, bound, handsBack } = binding.procedure;
     const arrow = node.type === NodeType.FunctionExpression && node.arrow;
     const warp = binding.procedure.warp ?? (arrow ? callerWarp : node.warp);
 
@@ -592,12 +678,15 @@ export default class Procedures {
       return existing;
     }
 
-    // a new list each time around would make copies forever
+    const shape = this.shape(binding);
+
+    // a new list or function each time around would make copies forever
     if (
-      Object.keys(lists ?? {}).length &&
-      this.active.some(procedure => procedure.node === node)
+      Object.keys(bound ?? {}).length &&
+      this.active.some(procedure => procedure.node === node && procedure.shape === shape)
     ) {
-      throw new Error('A recursive call cannot use a different list.');
+      const kind = Object.values(bound).every(isList) ? 'list' : 'list or function';
+      throw new Error(`A recursive call cannot use a different ${kind}.`);
     }
 
     const local = this.procedureScope(binding, script);
@@ -618,6 +707,8 @@ export default class Procedures {
     const list = typeof handsBack === 'object' ? handsBack : undefined;
     const procedure: Procedure = {
       node,
+      sources: this.sources(binding),
+      shape,
       call: this.define(local, name, local.parameters, warp),
       parameters: local.parameters,
       results: Array.from({
@@ -836,7 +927,12 @@ export default class Procedures {
       local.define(name, type ? this.code.struct(type, fields, true) : fields[0]);
     });
 
-    this.defineLists(binding, local);
+    this.defineBound(binding, local);
+
+    // compiling it properly gives an error at the return
+    if (this.code.callback(expression, local)) {
+      return;
+    }
 
     const value = this.code.value(expression, local);
     this.code.extend(scope, local);
@@ -865,12 +961,12 @@ export default class Procedures {
       return [inline];
     }
 
-    const { node, lists, handsBack } = binding.procedure;
+    const { node, bound, handsBack } = binding.procedure;
 
     // a function that only names a list has nothing to run
     if (
       typeof handsBack === 'object' &&
-      !lists?.[node.params.length] &&
+      !bound?.[node.params.length] &&
       node.body.body[0].type === NodeType.ReturnStatement &&
       node.body.body[0].value?.type === NodeType.Identifier
     ) {
@@ -1226,6 +1322,10 @@ export default class Procedures {
       code.value(value, scope, false);
 
       return this.returnValues([], scope);
+    }
+
+    if (code.callback(value, scope)) {
+      throw new Error('A function cannot return another function.');
     }
 
     const result = code.operand(value, scope);

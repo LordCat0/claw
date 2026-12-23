@@ -14,6 +14,7 @@ import {
   type Bindings,
   type ConditionalExpression,
   type Expression,
+  type FunctionBinding,
   type ListBinding,
   type ObjectBinding,
   type ScratchInput,
@@ -275,6 +276,26 @@ export default class Generator extends Blocks {
   }
 
   /**
+   * finds the function an expression names or writes out, without emitting anything.
+   * @param node - expression that might be a function.
+   * @param scope - scope used to look up names.
+   * @returns the function binding, or undefined.
+   */
+  callback (node: Expression, scope: Scope): FunctionBinding | undefined {
+    if (
+      node.type !== NodeType.Identifier &&
+      node.type !== NodeType.MemberExpression &&
+      node.type !== NodeType.FunctionExpression
+    ) {
+      return;
+    }
+
+    const binding = this.resolveBinding(node, scope);
+
+    return binding?.kind === 'function' ? binding : undefined;
+  }
+
+  /**
    * emits an expression that might be a list, like a function argument.
    * @param node - list or scalar expression.
    * @param scope - scope receiving evaluation blocks.
@@ -433,6 +454,10 @@ export default class Generator extends Blocks {
       return asValue
         ? this.values(selected, scope)
         : [this.value(selected, scope, false)];
+    }
+
+    if (this.callback(node.consequent, scope) || this.callback(node.alternate, scope)) {
+      throw new Error('Use an if statement to choose between functions.');
     }
 
     const test = this.boolean(this.value(node.test, scope));

@@ -502,7 +502,7 @@ class TypeChecker extends TypeEnvironment {
         return this.checkStatements(node.body, this.child(scope), module, reachable);
       case NodeType.ReturnStatement: {
         const returns = scope.returns;
-        const value = node.value
+        const value: ValueType = node.value
           ? this.checkExpression(
               node.value,
               scope,
@@ -510,6 +510,10 @@ class TypeChecker extends TypeEnvironment {
               this.literalContext(returns?.expected)
             )
           : 'void';
+
+        if (this.rules.members(value).some(member => this.isFunction(member))) {
+          this.report(module, node.value, 'A function cannot return another function.');
+        }
 
         if (returns?.expected) {
           this.requireAssignable(
@@ -914,9 +918,18 @@ class TypeChecker extends TypeEnvironment {
     };
   }
 
-  // struct literals need to know their struct, on their own or inside a list
+  // struct literals need to know their struct, on their own or inside a list,
+  // and inline functions borrow the types of their parameters
   private literalContext (type: ValueType | undefined) {
-    return structType(type) || structType(this.rules.element(type)) ? type : undefined;
+    return this.isFunction(type) ||
+      structType(type) ||
+      structType(this.rules.element(type))
+      ? type
+      : undefined;
+  }
+
+  private isFunction (type: ValueType | undefined) {
+    return typeof type === 'object' && type.kind === 'function';
   }
 
   /**
@@ -1204,15 +1217,17 @@ class TypeChecker extends TypeEnvironment {
         const truth = this.literalTruth(node.test);
 
         if (truth === undefined) {
-          const list = [consequent, alternate].some(side =>
-            this.rules.members(side).some(
-              member => typeof member === 'object' && member.kind === 'array'
-            )
-          );
+          const kinds = [consequent, alternate]
+            .flatMap(side => this.rules.members(side))
+            .map(member => typeof member === 'object' && member.kind);
 
-          // lists get picked while compiling, so a runtime choice can't work
-          if (list) {
+          // these get picked while compiling, so a runtime choice can't work
+          if (kinds.includes('array')) {
             this.report(module, node, 'Use an if statement to choose between lists.');
+          }
+
+          if (kinds.includes('function')) {
+            this.report(module, node, 'Use an if statement to choose between functions.');
           }
 
           const type = structType(consequent) || structType(alternate);
