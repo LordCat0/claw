@@ -425,3 +425,15 @@ test('reports a repeated name once, at the name itself', () => {
     "Type 'A' is already defined."
   ]);
 });
+
+test('reports chained comparisons once', () => {
+  for (const chain of ['0 <= a <= 3', '0 < a < 3 < 4 < 5', '0 < (a < 3)']) {
+    const before = 'function unused(a) { return ';
+    assert.deepEqual(new Analysis(`${before}${chain}; }`).errors, [{
+      message: "Comparisons cannot be chained. Use '&&' between them, like 'a < b && b < c'.",
+      start: before.length,
+      end: before.length + 1
+    }]);
+  }
+  assert.deepEqual(new Analysis('var a = 1; print(a < 2 == a > 0);').errors, []);
+});

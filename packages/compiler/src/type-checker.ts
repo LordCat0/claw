@@ -52,6 +52,27 @@ const Completion = {
   Throw: 32
 };
 
+/**
+ * checks whether an expression puts two values in order.
+ * @param node - expression to inspect.
+ * @returns whether it is a `<`, `>`, `<=` or `>=` comparison.
+ */
+function isOrdering (node: Expression): node is BinaryExpression {
+  return (
+    node.type === NodeType.BinaryExpression &&
+    ['<', '>', '<=', '>='].includes(node.operator)
+  );
+}
+
+/**
+ * finds comparisons like `a < b < c`, which would put a boolean in order.
+ * @param node - expression to inspect.
+ * @returns whether either side of an ordering comparison is another one.
+ */
+function isChained (node: Expression) {
+  return isOrdering(node) && [node.left, node.right].some(isOrdering);
+}
+
 class TypeChecker extends TypeEnvironment {
   // calls in the current function or try block that could throw something back
   private calls: ThrowCheck[] = [];
@@ -1194,6 +1215,15 @@ class TypeChecker extends TypeEnvironment {
 
         return 'string';
       case NodeType.BinaryExpression:
+        // longer chains only need one error
+        if (isChained(node) && ![node.left, node.right].some(isChained)) {
+          this.report(
+            module,
+            node,
+            "Comparisons cannot be chained. Use '&&' between them, like 'a < b && b < c'."
+          );
+        }
+
         return this.operation(
           node,
           this.checkExpression(node.left, scope, module),

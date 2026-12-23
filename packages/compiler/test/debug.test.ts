@@ -391,3 +391,37 @@ export half;
 `
   });
 });
+
+test('ordering comparisons cannot be chained', async () => {
+  const operators = ['<', '<=', '>', '>='];
+  const cases = operators.flatMap(first => operators.flatMap(second => [
+    [`var a = 5;\nprint(0 ${first} a ${second} 3);`, '2:7'],
+    [`var a = 5;\nprint((0 ${first} a) ${second} 3);`, '2:7'],
+    [`var a = 5;\nprint(0 ${first} (a ${second} 3));`, '2:7']
+  ]));
+  cases.push(
+    ['var a = 5;\nif (0 <= a <= 3) {\n  print(a);\n}', '2:5'],
+    ['var a = 5;\nprint(0 < a < 3 < 4 < 5);', '2:7'],
+    ['var a = 5;\nprint((0 < a) < (a < 3));', '2:7'],
+    ['var a = 5;\nprint(true && 0 < a + 1 < 3);', '2:15'],
+    ['function unused(a) {\n  return 0 < a < 3;\n}', '2:10'],
+    ['var f = a -> 0 < a < 3;', '1:14'],
+    ['if (false) {\n  print(1 < 2 < 3);\n}', '2:9'],
+    ['var a = 5;\nprint(`${0 < a < 3}`);', '2:10']
+  );
+
+  for (const [source, position] of cases) {
+    await assert.rejects(build({
+      'main.claw': source
+    }), error => {
+      assert.equal(
+        basename((error as Error).message),
+        `main.claw:${position}: Comparisons cannot be chained. ` +
+          "Use '&&' between them, like 'a < b && b < c'.",
+        source
+      );
+
+      return true;
+    });
+  }
+});

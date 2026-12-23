@@ -2563,3 +2563,38 @@ test('propertyOf still finds the right variable next to shown ones', async () =>
   });
   assert.deepEqual(output, ['10', '5', '1']);
 });
+
+test('comparison results can still be compared', async () => {
+  const output = await execute(`
+    var a = 5;
+    var b = 5;
+    var on = true;
+    function same(x, y) { return x < y == true; }
+    function under(x, y) { return x < y; }
+    print(a == b == true);
+    print((a > 1) == true);
+    print((a < b) != (1 < a));
+    print(a < b == b < a);
+    print(0 <= a && a <= 3);
+    print(on == a > 1);
+    print(same(1, 2));
+    print(under(a, 7) == on);
+    print((a > 1 ? 2 : 9) < 3);
+    print(on < 3 == on < 3);
+    print(under(on, 3) == under(on, 3));
+  `);
+
+  assert.deepEqual(output, [
+    'true',
+    'true',
+    'true',
+    'true',
+    'false',
+    'true',
+    'true',
+    'true',
+    'true',
+    'true',
+    'true'
+  ]);
+});
