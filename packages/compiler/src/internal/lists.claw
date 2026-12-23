@@ -63,6 +63,20 @@ function* listHelpers(source: Item[], target: Item[]) -> void {
     }
   }
 
+  // For callbacks that change the source, so the item they judged is the one kept.
+  function* listFilterCopy() -> void {
+    var index = 0;
+    repeat (source.length) {
+      if (index < source.length) {
+        index++;
+        var value: Item = lists.item(source, index);
+        if (callback(value, index - 1)) {
+          lists.add(target, value);
+        }
+      }
+    }
+  }
+
   // Filters the source in place by sliding the keepers forward, then trims the leftovers.
   function* listKeep() -> void {
     var from = 0;

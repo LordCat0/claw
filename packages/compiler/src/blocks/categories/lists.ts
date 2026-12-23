@@ -1338,6 +1338,12 @@ class ListOperations {
       });
     }
 
+    const ids = this.columns(source).map(column => column.field[1]);
+
+    if (name === 'listFilter' && compiler.procedures.changes(callback, ids, scope)) {
+      name = 'listFilterCopy';
+    }
+
     this.load();
 
     const helper = this.builtins.createChild();

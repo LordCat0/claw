@@ -44,6 +44,8 @@ export interface Procedure {
   effects: number;
   reporter: boolean;
   callees: Procedure[];
+  // ids of the scratch lists this function changes itself
+  writes: string[];
   warp: boolean;
   // the list a call hands back, if the function returns one
   list?: ListBinding;
@@ -614,6 +616,7 @@ export default class Procedures {
       effects: 0,
       reporter,
       callees: [],
+      writes: [],
       warp,
       list,
       local: list && this.returnedLocal(node)
@@ -751,6 +754,30 @@ export default class Procedures {
   }
 
   /**
+   * finds the return expression of a function small enough to go without a call.
+   * @param binding - function that may be small enough to inline.
+   * @returns the expression, or undefined when a call is needed.
+   */
+  private shortReturn (binding: FunctionBinding) {
+    const { node, scope, handsBack } = binding.procedure;
+    const [statement] = node.body.body;
+
+    if (
+      scope.internal ||
+      handsBack ||
+      node.body.body.length !== 1 ||
+      statement.type !== NodeType.ReturnStatement ||
+      !statement.value ||
+      this.code.types.facts(statement.value).struct ||
+      this.cost(statement.value) > 4
+    ) {
+      return;
+    }
+
+    return statement.value;
+  }
+
+  /**
    * expands a small return expression when its inputs are safe to reuse.
    * @param binding - function that may be small enough to inline.
    * @param inputs - evaluated call inputs.
@@ -758,19 +785,11 @@ export default class Procedures {
    * @returns the inlined value input, or undefined when a call is needed.
    */
   private inline (binding: FunctionBinding, inputs: ScratchInput[], scope: Scope) {
-    const { node, scope: parent } = binding.procedure;
-    const [statement] = node.body.body;
+    const { scope: parent } = binding.procedure;
+    const expression = this.shortReturn(binding);
     const names = this.scalarParams(binding);
 
-    if (
-      parent.internal ||
-      binding.procedure.handsBack ||
-      node.body.body.length !== 1 ||
-      statement.type !== NodeType.ReturnStatement ||
-      !statement.value ||
-      this.code.types.facts(statement.value).struct ||
-      this.cost(statement.value) > 4
-    ) {
+    if (!expression) {
       return;
     }
 
@@ -782,7 +801,7 @@ export default class Procedures {
 
     binding.structParams.forEach((type, i) => {
       const name = names[i];
-      const uses = this.uses(statement.value, name, type);
+      const uses = this.uses(expression, name, type);
       const fields = uses.map((count, field): VariableBinding => {
         const input = inputs[next + field];
 
@@ -801,7 +820,7 @@ export default class Procedures {
 
     this.defineLists(binding, local);
 
-    const value = this.code.value(statement.value, local);
+    const value = this.code.value(expression, local);
     this.code.extend(scope, local);
 
     return value;
@@ -847,6 +866,7 @@ export default class Procedures {
     }
 
     const call = procedure.call(inputs);
+    scope.procedure?.callees.push(procedure);
 
     if (asValue && procedure.reporter) {
       const block = code.adapter.procedureReturn.reporter(call);
@@ -865,7 +885,6 @@ export default class Procedures {
     const id = code.append(scope, call);
 
     if (scope.procedure) {
-      scope.procedure.callees.push(procedure);
       this.calls.push({
         id,
         caller: scope.procedure,
@@ -908,6 +927,26 @@ export default class Procedures {
     }
 
     return found;
+  }
+
+  /**
+   * checks whether calling a function can change a list, even through other functions.
+   * @param binding - function about to be called.
+   * @param ids - ids of the scratch lists that matter.
+   * @param scope - scope of the call.
+   * @returns whether any of the lists can change, which includes not knowing yet.
+   */
+  changes (binding: FunctionBinding, ids: string[], scope: Scope) {
+    if (!binding.procedure || this.shortReturn(binding)) {
+      return false;
+    }
+
+    const variant = this.specialize(binding, scope);
+    const start = this.compile(variant, scope.script, !!scope.procedure?.warp);
+
+    return this.reachable(start).some(procedure =>
+      this.active.includes(procedure) || procedure.writes.some(id => ids.includes(id))
+    );
   }
 
   /**

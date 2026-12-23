@@ -480,3 +480,27 @@ test('list literals used as text just join their items', async () => {
 
   await assert.rejects(build('var x; x = [1, 2];'), /Use the list keyword/);
 });
+
+test('filter only saves items when its callback can change the list', async () => {
+  const cases = {
+    'v > xs.length': 'listFilter',
+    'v > 0 && read()': 'listFilter',
+    'edit()': 'listFilterCopy',
+    'deeper()': 'listFilterCopy'
+  };
+
+  for (const target of ['scratch', 'turbowarp'] as const) {
+    for (const [condition, helper] of Object.entries(cases)) {
+      const compiler = await build(`
+        list xs = [1, 2];
+        list other = [1];
+        function read() { other[0] = xs[0]; return other[0] > 0; }
+        function edit() { xs[0] = 5; return true; }
+        function deeper() { return edit(); }
+        print(xs.filter(v -> ${condition}));
+      `, target);
+
+      assert.equal(definitions(compiler, helper).length, 1, condition);
+    }
+  }
+});

@@ -6,6 +6,14 @@ import type {
 
 type Blocks = Sprite['blocks'];
 
+export const listWrites = [
+  'data_addtolist',
+  'data_deleteoflist',
+  'data_deletealloflist',
+  'data_insertatlist',
+  'data_replaceitemoflist'
+];
+
 export default class Optimizer {
   private blocks: Blocks;
   private lists: Sprite['lists'];
@@ -68,17 +76,10 @@ export default class Optimizer {
    */
   private preloadLists () {
     const writes: Record<string, number> = Object.create(null);
-    const mutations = [
-      'data_addtolist',
-      'data_deleteoflist',
-      'data_deletealloflist',
-      'data_insertatlist',
-      'data_replaceitemoflist'
-    ];
     const blocks = Object.values(this.blocks);
 
     for (const block of blocks) {
-      if (!mutations.includes(block.opcode)) {
+      if (!listWrites.includes(block.opcode)) {
         continue;
       }
 

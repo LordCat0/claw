@@ -1347,3 +1347,21 @@ test('waitUntil checks conditions with helpers every tick', async () => {
 
   assert.deepEqual(output, ['ready', '2', 'done']);
 });
+
+test('filter keeps the item its callback judged even when the list changes', async () => {
+  const output = await execute(`
+    struct P { x: number, y: number }
+    list xs = [1, 2, -3, 4];
+    list ps: P[] = [{ x: 1, y: 2 }, { x: 3, y: 4 }, { x: 5, y: 6 }];
+    function edit(l: number[]) { l[0] = 9; }
+    function deeper() { edit(xs); return true; }
+    print(xs.filter(function(v) { xs[0] = 9; return v > 0; }).join());
+    xs[0] = 1;
+    print(xs.filter(v -> v > 0 && deeper()).join());
+    xs = xs.filter(function(v) { xs.shift(); return true; });
+    print(xs.join());
+    ps = ps.filter(function(p) { ps.shift(); return true; });
+    for (var p of ps) { print(p.x + "," + p.y); }
+  `);
+  assert.deepEqual(output, ['1,2,4', '1,2,4', '9,-3', '1,2', '5,6']);
+});

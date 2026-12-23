@@ -1,4 +1,5 @@
 import { newBlock } from '../util/project-util.ts';
+import { listWrites } from './optimize.ts';
 import type {
   Adapter,
   BlockOptions,
@@ -117,6 +118,10 @@ export default class Blocks {
   append (scope: Scope, block: BlockOptions) {
     const id = this.insertBlock(block);
     this.link(scope, id, id);
+
+    if (listWrites.includes(block.opcode)) {
+      scope.procedure?.writes.push(String(block.fields.LIST[1]));
+    }
 
     return id;
   }
