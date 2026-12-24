@@ -18,3 +18,5 @@ claw uninstall sample-math
 ```
 
 Import them into your project by using their name directly: `import { add } from 'sample-math';`.
+
+Want to make your own? See [Developing Packages](/docs/developing-packages).

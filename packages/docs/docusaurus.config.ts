@@ -43,6 +43,12 @@ const config: Config = {
       },
       items: [
         {
+          type: 'docSidebar',
+          sidebarId: 'packages',
+          label: 'Package development',
+          position: 'left',
+        },
+        {
           type: "html",
           position: "right",
           value: `<a class="navbar__item navbar__link" href="${playgroundUrl}">Playground</a>`,

@@ -31,7 +31,41 @@ const sidebars: SidebarsConfig = {
         'language/modules'
       ]
     },
-  ]
+  ],
+  packages: [
+    {
+      type: 'doc',
+      id: 'developing-packages/intro'
+    },
+    {
+      type: 'doc',
+      id: 'developing-packages/trying-it-out'
+    },
+    {
+      type: 'doc',
+      id: 'developing-packages/testing'
+    },
+    {
+      type: 'doc',
+      id: 'developing-packages/configuration'
+    },
+    {
+      type: 'doc',
+      id: 'developing-packages/dependencies'
+    },
+    {
+      type: 'doc',
+      id: 'developing-packages/versioning'
+    },
+    {
+      type: 'doc',
+      id: 'developing-packages/ignoring-files'
+    },
+    {
+      type: 'doc',
+      id: 'developing-packages/publishing'
+    }
+  ],
 };
 
 export default sidebars;
