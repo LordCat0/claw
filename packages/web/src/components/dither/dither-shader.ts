@@ -12,7 +12,8 @@ export const fragmentShader = `#version 300 es
 precision highp float;
 
 uniform float uHeight;
-uniform float uDotSize;
+uniform float uDotPixels;
+uniform float uPixelRatio;
 uniform float uTime;
 uniform float uIntensity;
 uniform vec3 uColors[${maxColors}];
@@ -65,12 +66,14 @@ float light(vec2 p) {
 }
 
 void main() {
-  float value = clamp(light(gl_FragCoord.xy * uDotSize) * uIntensity, 0.0, 1.0);
+  vec2 cell = floor(gl_FragCoord.xy / uDotPixels);
+  vec2 center = (cell + 0.5) * uDotPixels / uPixelRatio;
+  float value = clamp(light(center) * uIntensity, 0.0, 1.0);
 
   float position = value * float(uColorCount - 1);
   int index = int(min(floor(position), float(max(uColorCount - 2, 0))));
   int next = min(index + 1, uColorCount - 1);
   vec3 color = mix(uColors[index], uColors[next], position - float(index));
-  float visible = step(threshold(floor(gl_FragCoord.xy)), value);
+  float visible = step(threshold(cell), value);
   outColor = vec4(color, 1.0) * visible;
 }`;

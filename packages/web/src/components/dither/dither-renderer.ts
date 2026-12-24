@@ -45,7 +45,11 @@ export class DitherRenderer {
     this.reducedMotion.addEventListener('change', this.play);
     this.darkMode.addEventListener('change', this.updateColors);
     this.setup();
-    this.resizeObserver.observe(this.canvas);
+
+    const canMeasurePixels = 'devicePixelContentBoxSize' in ResizeObserverEntry.prototype;
+    this.resizeObserver.observe(this.canvas, {
+      box: canMeasurePixels ? 'device-pixel-content-box' : 'content-box'
+    });
   }
 
   stop() {
@@ -66,10 +70,9 @@ export class DitherRenderer {
     }
 
     this.gl.useProgram(this.program);
-    this.gl.uniform1f(this.uniform('uDotSize'), this.options.dotSize);
     this.gl.uniform1f(this.uniform('uIntensity'), this.options.intensity);
     this.updateColors();
-    this.resize();
+    this.updateSize();
     this.play();
   };
 
@@ -129,16 +132,27 @@ export class DitherRenderer {
     this.draw();
   };
 
-  private resize = () => {
-    const width = this.canvas.clientWidth;
-    const height = this.canvas.clientHeight;
+  private resize = ([entry]: ResizeObserverEntry[]) => {
+    const pixels = entry.devicePixelContentBoxSize?.[0];
+    const width = pixels?.inlineSize ?? entry.contentRect.width * window.devicePixelRatio;
+    const height = pixels?.blockSize ?? entry.contentRect.height * window.devicePixelRatio;
 
-    this.canvas.width = Math.max(1, Math.round(width / this.options.dotSize));
-    this.canvas.height = Math.max(1, Math.round(height / this.options.dotSize));
-    this.gl?.viewport(0, 0, this.canvas.width, this.canvas.height);
-    this.gl?.uniform1f(this.uniform('uHeight'), height);
-    this.draw();
+    this.canvas.width = Math.max(1, Math.round(width));
+    this.canvas.height = Math.max(1, Math.round(height));
+    this.updateSize();
   };
+
+  private updateSize() {
+    const pixelRatio = window.devicePixelRatio;
+
+    const dotPixels = Math.max(1, Math.round(this.options.dotSize * pixelRatio));
+
+    this.gl?.viewport(0, 0, this.canvas.width, this.canvas.height);
+    this.gl?.uniform1f(this.uniform('uDotPixels'), dotPixels);
+    this.gl?.uniform1f(this.uniform('uPixelRatio'), pixelRatio);
+    this.gl?.uniform1f(this.uniform('uHeight'), this.canvas.height / pixelRatio);
+    this.draw();
+  }
 
   private play = () => {
     cancelAnimationFrame(this.frame);
