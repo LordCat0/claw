@@ -50,6 +50,7 @@ export interface CompileOptions {
   testing?: boolean;
   // writes claw file locations into errors, costs a few blocks
   debug?: boolean;
+  showConsole?: boolean;
   // folder that error locations are relative to
   root?: string;
 }
@@ -121,7 +122,7 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
         LIST: 'console'
       },
       spriteName: null,
-      visible: true,
+      visible: false,
       width: 0,
       height: 0,
       x: 5,
@@ -173,6 +174,7 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
     const {
       testing = false,
       debug = false,
+      showConsole = false,
       root = process.cwd()
     } = options;
     const base = fs.realpathSync(root);
@@ -195,6 +197,7 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
     }
 
     this.reset();
+    this.monitors[0].visible = showConsole;
 
     const targets: Target[] = [];
 

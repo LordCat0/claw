@@ -19,9 +19,9 @@ const help = `
   Get the VSCode extension: ${chalk.underline('https://marketplace.visualstudio.com/items?itemName=lordcat.clawLanguage')}
 
   Usage
-    $ claw build
+    $ claw build [--debug]
     $ claw ci
-    $ claw dev [--port=1000] [--no-open]
+    $ claw dev [--port=1000] [--no-open] [--debug]
     $ claw format [file or folder] [--check]
     $ claw init [--package]
     $ claw install [package[@version] ...]
@@ -66,7 +66,7 @@ process.on('unhandledRejection', handleError);
 
 switch (cli.command) {
   case 'build':
-    await build();
+    await build(args);
     break;
   case 'ci':
     await ci();

@@ -46,7 +46,8 @@ async function compile ({ id, code }: CompileRequest): Promise<CompileResult> {
         costume: '/crab.svg'
       }
     }, 'turbowarp', {
-      root: '/'
+      root: '/',
+      showConsole: true
     });
 
     return {

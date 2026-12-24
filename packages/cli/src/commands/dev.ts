@@ -18,11 +18,12 @@ export default async function dev(args: string[] = []) {
     argv: args,
     help: `
       Usage
-        $ claw dev [--port=1000] [--no-open]
+        $ claw dev [--port=1000] [--no-open] [--debug]
 
       Options
         --port     Port to listen on, defaults to an available port
         --no-open  Do not open a browser
+        --debug    Show the console list
     `,
     flags: {
       port: {
@@ -32,17 +33,21 @@ export default async function dev(args: string[] = []) {
       open: {
         type: 'boolean',
         default: true
+      },
+      debug: {
+        type: 'boolean',
+        default: false
       }
     },
     allowUnknownFlags: false
   });
-  const { port, open } = cli.flags;
+  const { port, open, debug } = cli.flags;
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
     throw new Error('Port must be a whole number between 0 and 65535.');
   }
 
   if (cli.input.length) {
-    throw new Error('Run claw dev [--port=1000] [--no-open].');
+    throw new Error('Run claw dev [--port=1000] [--no-open] [--debug].');
   }
 
   if (getClawFile().type === 'package') {
@@ -110,7 +115,8 @@ export default async function dev(args: string[] = []) {
 
         const compiler = createCompiler();
         await compiler.compile(clawFile.sprites, clawFile.target, {
-          debug: true
+          debug: true,
+          showConsole: debug
         });
         update = await compiler.generateZip('nodebuffer');
         

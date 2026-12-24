@@ -14,6 +14,7 @@ import { buffer } from 'node:stream/consumers';
 import { test, type TestContext } from 'node:test';
 import { stripVTControlCharacters } from 'node:util';
 import { gzipSync } from 'node:zlib';
+import JSZip from 'jszip';
 import { pack } from 'tar-stream';
 import init from '../src/commands/init.ts';
 import { lockFileSchema } from '../src/schemas.ts';
@@ -401,6 +402,19 @@ test('login keeps waiting when no browser can be opened', {
     symlinkSync(opener, opener);
     return loginWithPath(t, path);
   });
+});
+
+test('build only shows the console list with --debug', async t => {
+  initFolder(t);
+  await init([]);
+
+  for (const args of [[], ['--debug']]) {
+    runCommand('build', args);
+    const zip = await JSZip.loadAsync(readFileSync('project.sb3'));
+    const { monitors } = JSON.parse(await zip.file('project.json')!.async('string'));
+    assert.equal(monitors[0].params.LIST, 'console');
+    assert.equal(monitors[0].visible, args.length > 0);
+  }
 });
 
 test('dependencies of local packages are installed and compile', async t => {
