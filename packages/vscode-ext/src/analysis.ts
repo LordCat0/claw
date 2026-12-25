@@ -184,7 +184,7 @@ export class Analysis {
   importTokens: { token: SourceToken; kind: Symbol['kind'] }[] = [];
   scopes: Scope[];
   errors: Problem[] = [];
-  private repeats: Problem[] = [];
+  private hidden: Problem[] = [];
   unreachable: Range[] = [];
   private internal: boolean;
   private builtins: Symbols;
@@ -194,6 +194,7 @@ export class Analysis {
   private reachable = true;
   private foldedCalls: Record<symbol, CallExpression>;
   private nestedCalls: Record<symbol, boolean> = Object.create(null);
+  private built: Record<symbol, boolean> = Object.create(null);
 
   static async create (
     source: string,
@@ -248,20 +249,24 @@ export class Analysis {
       // whatever was found before the crash is still worth showing
       onCrash(error);
     }
-    this.errors = this.errors.filter(error => !this.repeats.includes(error));
+    this.errors = this.errors.filter(error => !this.hidden.includes(error));
   }
 
   private check (file: string, root: Scope) {
     this.types.check(this.syntax);
-    for (const problem of this.types.problems) {
-      if (problem.file === file) {
-        this.report(problem.message, (problem.name ?? problem.token) as SourceToken);
-      }
+    const problems = this.types.problems.filter(problem => problem.file === file);
+    for (const problem of problems) {
+      this.report(problem.message, (problem.name ?? problem.token) as SourceToken);
     }
     this.visitBody(this.syntax.program.body, root);
     for (const visit of this.waiting) {
       visit();
     }
+    problems.forEach((problem, index) => {
+      if (problem.builtOnly && !this.isBuilt(problem.clash ?? [[problem.node]])) {
+        this.hidden.push(this.errors[index]);
+      }
+    });
   }
 
   private importSymbol (
@@ -407,7 +412,7 @@ export class Analysis {
       };
       this.errors.push(error);
       if (node && this.alreadyReported(node)) {
-        this.repeats.push(error);
+        this.hidden.push(error);
       }
     }
   }
@@ -916,11 +921,15 @@ export class Analysis {
   }
 
   // runs the compiler's folding on a copy, where code that never runs is gone
-  private foldedCall (call: CallExpression) {
+  private fold () {
     if (!this.foldedCalls) {
       this.foldedCalls = Object.create(null);
       const collect = (node: object, nested = false) => {
         if ('type' in node) {
+          const { reported = { node }, misuse = { node } } = this.types.facts(node);
+          for (const part of [node, reported.node, misuse.node]) {
+            this.built[sourceOf(part).id] = true;
+          }
           if (node.type === NodeType.CallExpression) {
             this.foldedCalls[sourceOf(node).id] = node as CallExpression;
             this.nestedCalls[sourceOf(node).id] = nested;
@@ -935,11 +944,20 @@ export class Analysis {
       };
       collect(new Folder(this.types).fold(copy(this.syntax.program)).body);
     }
+  }
+
+  private isBuilt (groups: object[][]) {
+    this.fold();
+    return groups.every(group => group.some(node => this.built[sourceOf(node).id]));
+  }
+
+  private foldedCall (call: CallExpression) {
+    this.fold();
     return this.foldedCalls[sourceOf(call).id];
   }
 
   private isNested (call: CallExpression) {
-    this.foldedCall(call);
+    this.fold();
     return !!this.nestedCalls[sourceOf(call).id];
   }
 

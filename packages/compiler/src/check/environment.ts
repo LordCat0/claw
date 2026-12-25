@@ -53,7 +53,8 @@ export interface TypeScope {
     expected?: ValueType;
     values: ValueType[];
     use: ResultUse;
-    plain?: Statement;
+    plain: Statement[];
+    lists: Statement[];
   };
 }
 
@@ -93,6 +94,7 @@ interface TypeProblem {
   name?: Token;
   // code that never gets built can still compile with this
   builtOnly?: boolean;
+  clash?: object[][];
 }
 
 const utilityArity: Record<string, number> = {

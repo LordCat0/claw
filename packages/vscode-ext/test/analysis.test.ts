@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import Folder from '../../compiler/src/folding.ts';
 import { Analysis } from '../src/analysis.ts';
 import { Imports } from '../src/imports.ts';
 import { parse } from '../src/parser.ts';
@@ -1038,6 +1039,64 @@ test('reports changes to const lists once, but not to copies of them', () => {
   ]) {
     assert.deepEqual(new Analysis(lists + allowed).errors, [], allowed);
   }
+});
+
+test('ignores mistakes in code that folding removes, but not in code that still runs', () => {
+  const setup = `
+    struct P { x: number }
+    var p: P = { x: 1 }; var q: P = { x: 1 };
+    const list xs = [1]; const var never = false; const var always = true;
+  `;
+  const set = 'This variable cannot be set.';
+  const changed = 'A const list cannot be changed.';
+  const compared = "Struct 'P' cannot be compared. Compare its fields instead.";
+  const plain = "Struct 'P' cannot be used as a plain value. Use its fields instead.";
+  const mixed = 'A function cannot return both lists and values.';
+  const keyword = 'Use the list keyword to declare a list.';
+
+  for (const code of [
+    'if (false) { xs[0] = 9; xs.push(1); }',
+    'if (never) { var x; x = [1]; }',
+    'while (never) { print(p == q); }',
+    'print(always ? 1 : p + 1); print(never && p == q);',
+    'function f() { return 1; print(p + 1); } print(f());',
+    'function f() { if (never) { return [1]; } return 1; } print(f());',
+    'function f() { if (never) { return 1; } return [1]; } f();',
+    'function f() { if (always) { return 1; } return [1]; } print(f());'
+  ]) {
+    assert.deepEqual(new Analysis(setup + code).errors, [], code);
+  }
+
+  for (const [code, message] of [
+    ['if (always) { xs[0] = 9; }', set],
+    ['if (never) {} else { xs.push(1); }', changed],
+    ['if (always) { var x; x = [1]; }', keyword],
+    ['print(always && p == q);', compared],
+    ['print((always ? p : q) == q);', compared],
+    ['print((never && p) || q);', plain],
+    ['switch (never && p) { case q: print(1); }', plain],
+    ['print(`${always}${xs[0]++}`);', set],
+    ['function unused() { print(p + 1); }', plain],
+    ['function f(x) { if (never) { return 1; } if (x) { return [1]; } return 2; } print(f(1));', mixed]
+  ]) {
+    const { errors } = new Analysis(setup + code);
+    assert.deepEqual(errors.map(error => error.message), [message], code);
+  }
+});
+
+test('folds only for mistakes that can be fine, and keeps them when folding crashes', t => {
+  const fold = t.mock.method(Folder.prototype, 'fold', () => {
+    throw new Error('oh no');
+  });
+  const wrong = 'var x: number = "a";';
+  assert.equal(new Analysis(wrong).errors.length, 1);
+  assert.equal(fold.mock.callCount(), 0);
+
+  const crashes: unknown[] = [];
+  const source = `${wrong} const list xs = [1]; if (false) { xs[0] = 9; } nope();`;
+  const { errors } = new Analysis(source, false, '', undefined, error => crashes.push(error));
+  assert.equal(crashes.length, 1);
+  assert.equal(errors.length, 3);
 });
 
 test('reports mistakes the type checker already found once', () => {

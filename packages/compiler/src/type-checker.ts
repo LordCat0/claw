@@ -141,6 +141,8 @@ class TypeChecker extends TypeEnvironment {
     local.returns = {
       expected,
       values: [],
+      plain: [],
+      lists: [],
       // arrows always return something, even when nobody asked for it
       use: !arrow ? 'return' : signature?.needsResult ? 'value' : 'none'
     };
@@ -160,7 +162,7 @@ class TypeChecker extends TypeEnvironment {
         this.calls = outer;
         thrown = Boolean(completion & Completion.Throw);
 
-        const { values, plain } = local.returns;
+        const { values, plain, lists } = local.returns;
 
         if (completion & Completion.Next) {
           this.facts(node).mayFallThrough = true;
@@ -196,11 +198,10 @@ class TypeChecker extends TypeEnvironment {
             expected ||
             this.rules.union(values);
 
-          const lists = values.some(value => value !== 'any' && this.rules.element(value));
-
-          if (!expected && plain && lists) {
+          if (!expected && plain.length && lists.length) {
             const message = 'A function cannot return both lists and values.';
-            this.report(module, plain, message, undefined, undefined, true);
+            const problem = this.report(module, plain[0], message, undefined, undefined, true);
+            problem.clash = [plain, lists];
           }
         }
       }
@@ -745,8 +746,12 @@ class TypeChecker extends TypeEnvironment {
               : 'void'
           );
 
-          if (returns && node.value && value !== 'any' && this.rules.isScalar(value)) {
-            returns.plain ??= node;
+          if (returns && node.value && value !== 'any') {
+            if (this.rules.isScalar(value)) {
+              returns.plain.push(node);
+            } else if (this.rules.element(value)) {
+              returns.lists.push(node);
+            }
           }
         }
 
@@ -787,6 +792,7 @@ class TypeChecker extends TypeEnvironment {
       case NodeType.SwitchStatement: {
         const subject = this.checkExpression(node.discriminant, scope, module);
         const refused = this.refuseStruct(node.discriminant, subject, module, true);
+        this.facts(node).reported = this.facts(node.discriminant).reported;
         const local = this.child(scope);
         const clauses = node.cases.map(({ test, body }) => {
           if (test) {
