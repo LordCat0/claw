@@ -479,6 +479,42 @@ test('treats arrows in variables as functions', () => {
   assert.ok(invalid.errors.some(error => error.message === '"f" expects 1 argument, got 2.'));
 });
 
+test('accepts functions as arguments', () => {
+  const sources = [
+    'function f(cb: () -> void) { cb(); } f(() -> print(1));',
+    'function g(callback) { return callback(1); } function h(x) { return x; } print(g(h));',
+    `function dbl(x: number) -> number { return x * 2; }
+const var again = dbl;
+function typed(f: (x: number) -> number) -> number { return f(1); }
+function loose(f) { return f(1); }
+print(typed(dbl) + typed(again) + typed(x -> x + 1));
+print(loose(dbl) + loose(again) + loose(x -> x + 1) + loose(math.abs));`,
+    'function inner(f) { f(); } function outer(f) { inner(f); } outer(() -> print(1));',
+    'function g(cb) { const var run = cb; run(); } g(() -> print(1));',
+    'function g(cb) { list a = [1]; a.forEach(cb); print(a.map(cb)[0]); } g(x -> x);',
+    'function g(cb) { return cb(1); } print(g(true ? x -> x : x -> 2));',
+    'function unused(cb) { cb(); }'
+  ];
+  for (const source of sources) {
+    assert.deepEqual(new Analysis(source).errors, [], source);
+  }
+});
+
+test('reports functions used as values', () => {
+  const cases = [
+    ['function h(x) { return x; } print(h);', '"h" cannot be used as a value.', 'h'],
+    ['print(math.abs(x -> x));', '"Anonymous function" cannot be used as a value.', 'x -> x'],
+    ['function g(cb) { cb(); } g(sprite);', '"sprite" cannot be used as a value.', 'sprite'],
+    ['try { throw "a"; } catch (e) { e(); }', '"e" is not a function.', 'e'],
+    ['function g(cb: number) { cb(); } g(1);', "Type 'number' is not callable.", 'cb']
+  ];
+  for (const [source, message, text] of cases) {
+    const { errors } = new Analysis(source);
+    assert.deepEqual(errors.map(error => [error.message, source.slice(error.start, error.end)]),
+      [[message, text]], source);
+  }
+});
+
 test('lets arrows run calls that return nothing', () => {
   const analysis = new Analysis(`
     list a = [1];

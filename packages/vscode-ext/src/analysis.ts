@@ -30,6 +30,7 @@ interface Symbol {
   args?: FunctionBinding['args'];
   arity?: [number, number];
   readOnly?: boolean;
+  callable?: boolean;
   procedure?: Procedure;
   type?: ValueType;
   members?: Symbols;
@@ -43,7 +44,7 @@ interface Definition {
 }
 
 type Symbols = Record<string, Symbol>;
-type ExpressionUse = 'value' | 'statement' | 'binding' | 'call' | 'assign' | 'increment' | 'decrement';
+type ExpressionUse = 'value' | 'argument' | 'statement' | 'binding' | 'call' | 'assign' | 'increment' | 'decrement';
 
 interface Scope extends Range {
   parent?: Scope;
@@ -423,6 +424,7 @@ export class Analysis {
     for (const parameter of sourceOf<SourceToken>(body).names) {
       this.define(scope, parameter, {
         kind: 'parameter',
+        callable: true,
         ...this.typed(this.types.facts(parameter).hover)
       });
     }
@@ -452,6 +454,7 @@ export class Analysis {
         } else {
           this.define(scope, token, {
             kind: node.constant ? 'constant' : 'variable',
+            callable: !node.list && value?.callable,
             ...this.typed(this.types.facts(token).hover)
           });
         }
@@ -788,7 +791,7 @@ export class Analysis {
         );
         break;
       case NodeType.ConditionalExpression: {
-        const branchUse = use === 'statement' ? 'statement' : 'value';
+        const branchUse = use === 'statement' || use === 'argument' ? use : 'value';
         this.visitExpression(node.test, scope);
         const test = this.types.facts(node.test).enumMember || node.test;
         if (test.type === NodeType.BooleanLiteral || test.type === NodeType.NumberLiteral ||
@@ -831,15 +834,15 @@ export class Analysis {
       return use === 'binding' ? symbol : undefined;
     }
 
-    if (use === 'call' && symbol.kind !== 'function') {
+    if (use === 'call' && symbol.kind !== 'function' && !symbol.callable) {
       this.report(`"${symbol.name}" is not a function.`, range);
     } else if ((use === 'assign' || use === 'increment' || use === 'decrement') &&
         (symbol.kind !== 'variable' || symbol.readOnly)) {
       const operation = use === 'assign' ? 'assign to' : use;
       const target = symbol.kind === 'constant' ? `constant "${symbol.name}"` : `"${symbol.name}"`;
       this.report(`Cannot ${operation} ${target}.`, range);
-    } else if ((use === 'value' || use === 'statement') &&
-        (symbol.kind === 'function' || symbol.kind === 'object')) {
+    } else if (use !== 'binding' && use !== 'call' &&
+        (symbol.kind === 'object' || (symbol.kind === 'function' && use !== 'argument'))) {
       this.report(`"${symbol.name}" cannot be used as a value.`, range);
     } else {
       return symbol;
@@ -909,7 +912,7 @@ export class Analysis {
       const disallowed = listCallback ? 'command' : 'reporter';
 
       if (this.errors.length === errorCount && callback?.kind !== 'import' &&
-          !this.types.facts(argument).noResult &&
+          !callback?.callable && !this.types.facts(argument).noResult &&
           (callback?.kind !== 'function' || callback.blockType === 'hat' ||
             (callee.name !== 'forEach' && callback.blockType === disallowed) ||
             callback.parameters.length > max ||
@@ -945,7 +948,9 @@ export class Analysis {
     } else if (kind === 'list' && literal && (!this.internal || !String(literal.value).startsWith('$'))) {
       this.report('Expected a list binding or an internal list name.', this.syntax.expressions.get(argument));
     } else {
-      this.visitExpression(argument, scope, callee?.kind === 'function' ? 'value' : 'binding');
+      const builtin = callee?.kind === 'function' && (callee.blockType || callee.arity);
+      const use = callee ? 'argument' : 'binding';
+      this.visitExpression(argument, scope, builtin ? 'value' : use);
     }
 
     if (isColor && literal && literal.type !== NodeType.BooleanLiteral) {
