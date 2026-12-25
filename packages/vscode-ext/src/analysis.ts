@@ -172,7 +172,7 @@ export class Analysis {
   private builtins: Symbols;
   private definitions: { source: Range; target: Definition }[] = [];
   private dependencies: Record<string, Imports['entry']> = Object.create(null);
-  private functions: Procedure[] = [];
+  private waiting: (() => void)[] = [];
   private reachable = true;
   private foldedCalls: Record<symbol, CallExpression>;
 
@@ -239,8 +239,8 @@ export class Analysis {
       }
     }
     this.visitBody(this.syntax.program.body, root);
-    for (const procedure of this.functions) {
-      this.visitProcedure(procedure);
+    for (const visit of this.waiting) {
+      visit();
     }
   }
 
@@ -403,7 +403,7 @@ export class Analysis {
       scope,
       visited: false
     };
-    this.functions.push(procedure);
+    this.waiting.push(() => this.visitProcedure(procedure));
     return procedure;
   }
 
@@ -733,7 +733,12 @@ export class Analysis {
           );
         }
         for (const index of node.arguments.keys()) {
-          this.visitArgument(node, scope, callee, index);
+          const visit = () => this.visitArgument(node, scope, callee, index);
+          if (callee?.blockType === 'hat' && callee.args[index] === 'body') {
+            this.waiting.push(visit);
+          } else {
+            visit();
+          }
         }
         break;
       }

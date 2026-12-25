@@ -177,6 +177,57 @@ test('resolves a shadowed name to the declaration visible at each use', () => {
   assert.equal(variable.declaration?.start, source.indexOf('value'));
 });
 
+test('lets events use names from further down', () => {
+  for (const source of [
+    'project.whenBroadcastReceived("m", f); function f() { print(x); } var x = 1;',
+    'function f() { print(x); } project.whenBroadcastReceived("m", f); var x = 1;',
+    'project.whenBroadcastReceived("m", f); const var f = () -> print(1);',
+    'project.whenBroadcastReceived("m", function() { x = 2; g(); }); function g() { print(x); } var x = 1;',
+    '{ project.whenBroadcastReceived("m", () -> print(xs[0])); } list xs = [1];'
+  ]) {
+    assert.deepEqual(new Analysis(source).errors, [], source);
+  }
+});
+
+test('reports names that events still cannot use once', () => {
+  for (const [before, name, after, message] of [
+    ['project.whenBroadcastReceived("m", ', 'nope', ');', 'Unknown name "nope".'],
+    ['project.whenBroadcastReceived("m", () -> ', 'nope', '());', 'Unknown function "nope".'],
+    ['project.whenBroadcastReceived("m", ', 'f', '); { function f() {} }', 'Unknown name "f".'],
+    [
+      'project.whenBroadcastReceived("m", f); function f() { print(',
+      'x',
+      '); } f(); var x = 1;',
+      'Unknown name "x".'
+    ],
+    [
+      'project.whenBroadcastReceived("m", function() { print(',
+      'x',
+      '); var x = 1; });',
+      'Unknown name "x".'
+    ],
+    [
+      'project.whenBroadcastReceived("m", ',
+      'f',
+      '); var f = 1;',
+      'Block bodies need a command or function without parameters.'
+    ],
+    [
+      'function unused() { project.',
+      'whenBroadcastReceived',
+      '("m", f); } function f() {}',
+      'Event handlers must be declared outside functions.'
+    ]
+  ]) {
+    const source = before + name + after;
+    assert.deepEqual(new Analysis(source).errors, [{
+      message,
+      start: before.length,
+      end: before.length + name.length
+    }], source);
+  }
+});
+
 test('marks only the statements after a return in the same function', () => {
   const source = 'function pick() {\n  return 1;\n  sprite.say(2);\n  sprite.say(3);\n}\nsprite.say(4);';
   const analysis = new Analysis(source);
