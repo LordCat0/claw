@@ -406,10 +406,14 @@ export class Analysis {
         end: range.end
       };
       this.errors.push(error);
-      if (node && this.types.problems.some(problem => problem.node === node)) {
+      if (node && this.alreadyReported(node)) {
         this.repeats.push(error);
       }
     }
+  }
+
+  private alreadyReported (node: Expression) {
+    return this.types.problems.some(problem => problem.node === node);
   }
 
   lookup (name: string, scope: Scope) {
@@ -810,7 +814,10 @@ export class Analysis {
         );
         break;
       case NodeType.ConditionalExpression: {
-        const branchUse = use === 'statement' || use === 'argument' ? use : 'value';
+        let branchUse: ExpressionUse = use === 'statement' || use === 'argument' ? use : 'value';
+        if (branchUse === 'value' && this.alreadyReported(node)) {
+          branchUse = 'argument';
+        }
         this.visitExpression(node.test, scope);
         const test = this.types.facts(node.test).enumMember || node.test;
         if (test.type === NodeType.BooleanLiteral || test.type === NodeType.NumberLiteral ||
@@ -818,8 +825,16 @@ export class Analysis {
           const truthy = Boolean(test.value) && test.value !== '0' && String(test.value).toLowerCase() !== 'false';
           this.visitExpression(truthy ? node.consequent : node.alternate, scope, branchUse);
         } else {
-          this.visitExpression(node.consequent, scope, branchUse);
-          this.visitExpression(node.alternate, scope, branchUse);
+          const sides = [node.consequent, node.alternate].map(side => {
+            return this.visitExpression(side, scope, branchUse);
+          });
+          if (use === 'binding' && sides.every(side => side?.kind === 'function')) {
+            return {
+              name: '',
+              kind: 'variable',
+              callable: true
+            };
+          }
         }
         break;
       }

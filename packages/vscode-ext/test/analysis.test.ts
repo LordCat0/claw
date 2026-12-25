@@ -1046,7 +1046,12 @@ test('reports mistakes the type checker already found once', () => {
     ['list a = [1]; a.nope();', "List has no method 'nope'."],
     ['var x = 1; x();', "Type 'number' is not callable."],
     ['var w = "a"; print(w.show());', "Type 'string' has no property 'show'."],
-    ['var x = 1; print(x.y.z);', "Type 'number' has no property 'y'."]
+    ['var x = 1; print(x.y.z);', "Type 'number' has no property 'y'."],
+    ['math.random = 1;', "Type '1' is not assignable to type '(arg1: any, arg2: any) -> number'."],
+    ['list a = [1]; a.contents = 0;', "Type '0' is not assignable to type 'string'."],
+    ['function f() { print(1); } f = 2;', "Type '2' is not assignable to type '() -> void'."],
+    ['var f = sprite.x > 1 ? (x -> x) : (x -> x + 1); print(f(1));',
+      'Use an if statement to choose between functions.']
   ]) {
     const { errors } = new Analysis(source);
     assert.deepEqual(errors.map(error => error.message), [message], source);
@@ -1058,7 +1063,18 @@ test('still reports different mistakes in the same place', () => {
     ['list a = [1]; print(a.show(1));',
       '"show" does not return a value.', '"show" expects 0 arguments, got 1.'],
     ['function f(a) { return a; } f()();',
-      'Function expects 1 arguments, got 0.', 'Expected a function to call.']
+      'Function expects 1 arguments, got 0.', 'Expected a function to call.'],
+    ['math.random = "a".nope;',
+      "Type 'string' has no property 'nope'.", 'Cannot assign to "random".'],
+    ['const var x = 1; x = () -> 2;',
+      'This variable cannot be set.', '"Anonymous function" cannot be used as a value.'],
+    ['var f = sprite.x > 1 ? (x -> x) : sprite;',
+      'Use an if statement to choose between functions.', '"sprite" cannot be used as a value.'],
+    ['var f = sprite.x > 1 ? (x -> x) : 2; print(f(1));',
+      'Use an if statement to choose between functions.', "Type 'number' is not callable."],
+    ['var f: number = "a"; list a = [1]; a.forEach(f);', 'Type \'"a"\' is not assignable to type \'number\'.',
+      'List callbacks need a function accepting up to three value parameters.'],
+    ['var g: any = x -> x; print(sprite.x > 1 ? g : 1);', '"g" cannot be used as a value.']
   ]) {
     const { errors } = new Analysis(source);
     assert.deepEqual(errors.map(error => error.message), messages, source);

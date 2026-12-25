@@ -688,7 +688,13 @@ class TypeChecker extends TypeEnvironment {
           this.report(module, node, message, undefined, undefined, true);
         }
 
+        const errorCount = this.problems.length;
         this.requireAssignable(assigned, type, node.value, module);
+
+        if (this.problems.length > errorCount) {
+          this.facts(node.target).readOnly = true;
+        }
+
         break;
       }
 
