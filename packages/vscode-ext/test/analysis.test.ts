@@ -385,6 +385,30 @@ test('explains structs used as plain values', async () => {
   }));
 });
 
+test('reports list mistakes that are easy to see', () => {
+  const mixed = 'A function cannot return both lists and values.';
+  const keyword = 'Use the list keyword to declare a list.';
+
+  for (const [source, start, message] of [
+    ['function f(x) { if (x) { return [1]; } return 1; } print(f(1));', 'return 1', mixed],
+    ['function f(x) { if (x) { return 1; } return [1]; }', 'return 1', mixed],
+    ['var x; x = [1, 2];', 'x =', keyword]
+  ]) {
+    const { errors } = new Analysis(source);
+    assert.deepEqual(errors.map(error => error.message), [message], source);
+    assert.equal(errors[0].start, source.indexOf(start), source);
+  }
+
+  for (const source of [
+    'function f(x) { if (x) { return [1]; } return; } f(1);',
+    'function f(x) { if (x) { return [1]; } return x; } f(1);',
+    'function f(x) { if (x) { return [1]; } return [2]; } f(1);',
+    'list a; a = [1];'
+  ]) {
+    assert.deepEqual(new Analysis(source).errors, [], source);
+  }
+});
+
 test('lets for...of loops change struct list items unless they are const', async () => {
   const analysis = await Analysis.create(`
     struct V { x: number, y: number }

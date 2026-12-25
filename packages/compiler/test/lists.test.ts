@@ -414,6 +414,16 @@ test('rejects list uses that would need copies at runtime', async () => {
   }
 });
 
+test('list mistakes only matter in code that gets built', async () => {
+  await build(`
+    const var never = false;
+    function unused(x) { if (x) { return [1]; } return 1; }
+    function f() { if (never) { return [1]; } return 1; }
+    print(f());
+    if (never) { var x; x = [1]; }
+  `);
+});
+
 test('recursion cannot park its result in a spare list', async () => {
   await assert.rejects(build(`
     function* flat(n: number) -> number[] {

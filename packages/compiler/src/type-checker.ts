@@ -155,7 +155,7 @@ class TypeChecker extends TypeEnvironment {
         this.calls = outer;
         thrown = Boolean(completion & Completion.Throw);
 
-        const { values } = local.returns;
+        const { values, plain } = local.returns;
 
         if (completion & Completion.Next) {
           this.facts(node).mayFallThrough = true;
@@ -190,6 +190,13 @@ class TypeChecker extends TypeEnvironment {
           result =
             expected ||
             this.rules.union(values);
+
+          const lists = values.some(value => value !== 'any' && this.rules.element(value));
+
+          if (!expected && plain && lists) {
+            const message = 'A function cannot return both lists and values.';
+            this.report(module, plain, message, undefined, undefined, true);
+          }
         }
       }
 
@@ -663,6 +670,18 @@ class TypeChecker extends TypeEnvironment {
         }
 
         this.refuseListChange(node, node.target, scope, module);
+
+        if (
+          !node.operator &&
+          node.value.type === NodeType.ArrayExpression &&
+          node.target.type === NodeType.Identifier &&
+          this.lookup(scope, node.target.name, 'values') === 'any' &&
+          !this.acceptsListItems(node.target, scope)
+        ) {
+          const message = 'Use the list keyword to declare a list.';
+          this.report(module, node, message, undefined, undefined, true);
+        }
+
         this.requireAssignable(assigned, type, node.value, module);
         break;
       }
@@ -713,6 +732,10 @@ class TypeChecker extends TypeEnvironment {
               ? this.storedType(node.value, value)
               : 'void'
           );
+
+          if (returns && node.value && value !== 'any' && this.rules.isScalar(value)) {
+            returns.plain ??= node;
+          }
         }
 
         return Completion.Return;

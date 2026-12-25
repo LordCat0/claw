@@ -52,6 +52,7 @@ export interface TypeScope {
     expected?: ValueType;
     values: ValueType[];
     use: ResultUse;
+    plain?: Statement;
   };
 }
 
