@@ -44,7 +44,7 @@ export interface TypeScope {
   values: Record<string, ValueType>;
   scalarVariables: string[];
   // names that can't be set, and whether that is because they are parameters
-  readOnly: Record<string, 'constant' | 'parameter'>;
+  readOnly: Record<string, 'constant' | 'parameter' | 'item'>;
   aliases: Record<string, TypeAlias>;
   // everything that gets declared here, even if it hasn't been yet
   body?: Statement[];

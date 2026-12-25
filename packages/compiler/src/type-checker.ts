@@ -33,7 +33,7 @@ import {
   type ThrowCheck,
   type ValueType
 } from './check/values.ts';
-import { listMethods } from './blocks/categories/list-bindings.ts';
+import { CONST_LIST, changesList, listMethods } from './blocks/categories/list-bindings.ts';
 import { suggest } from './util/suggest.ts';
 
 export {
@@ -662,6 +662,7 @@ class TypeChecker extends TypeEnvironment {
           break;
         }
 
+        this.refuseListChange(node, node.target, scope, module);
         this.requireAssignable(assigned, type, node.value, module);
         break;
       }
@@ -860,6 +861,8 @@ class TypeChecker extends TypeEnvironment {
 
           if (node.constant) {
             local.readOnly[name] = 'constant';
+          } else if (i === 0 && structType(element) && this.isConstList(node.list, scope)) {
+            local.readOnly[name] = 'item';
           }
 
           this.hover(this.nameToken(node, i), types[i]);
@@ -1731,6 +1734,7 @@ class TypeChecker extends TypeEnvironment {
           !this.refuseWrite(node, node.argument, scope, module) &&
           !(structType(type) && this.refuseStruct(node.argument, type, module, false, false))
         ) {
+          this.refuseListChange(node, node.argument, scope, module);
           this.requireAssignable('number', type, node.argument, module);
         }
 
@@ -1771,14 +1775,9 @@ class TypeChecker extends TypeEnvironment {
     }
 
     const { name } = root;
+    const reason = this.readOnlyReason(root, scope);
 
-    while (scope && !Object.hasOwn(scope.values, name)) {
-      scope = scope.parent;
-    }
-
-    const reason = scope?.readOnly[name];
-
-    if (!reason) {
+    if (!reason || reason === 'item') {
       return false;
     }
 
@@ -1793,6 +1792,85 @@ class TypeChecker extends TypeEnvironment {
     this.facts(target).readOnly = true;
 
     return true;
+  }
+
+  /**
+   * finds out why a name can't be set.
+   * @param node - expression that may be a name.
+   * @param scope - scope the name is used in.
+   * @returns the reason, or undefined when it can be set.
+   */
+  private readOnlyReason (node: Expression, scope: TypeScope) {
+    if (node.type !== NodeType.Identifier) {
+      return;
+    }
+
+    while (scope && !Object.hasOwn(scope.values, node.name)) {
+      scope = scope.parent;
+    }
+
+    return scope?.readOnly[node.name];
+  }
+
+  /**
+   * checks whether an expression names a const list.
+   * @param node - expression to inspect, after its type was checked.
+   * @param scope - scope the expression is used in.
+   * @returns whether its items can never change.
+   */
+  private isConstList (node: Expression, scope: TypeScope) {
+    const { expressionType: type } = this.facts(node);
+
+    return (
+      typeof type === 'object' &&
+      type.kind === 'array' &&
+      this.readOnlyReason(node, scope) === 'constant'
+    );
+  }
+
+  /**
+   * reports setting the length of a const list, one of its items, or a field of one.
+   * functions that never get called may still do this, so building decides if it matters.
+   * @param node - assignment or update to report.
+   * @param target - expression being written to.
+   * @param scope - scope of the write.
+   * @param module - module used for the error.
+   * @returns {void}
+   */
+  private refuseListChange (
+    node: object,
+    target: Expression,
+    scope: TypeScope,
+    module: CheckedModule
+  ) {
+    let root = target;
+
+    while (root.type === NodeType.MemberExpression && this.facts(root.object).struct) {
+      root = root.object;
+    }
+
+    const resized = root.type === NodeType.MemberExpression && root.property === 'length';
+    const refused =
+      'object' in root
+        ? (resized || root.type === NodeType.IndexExpression) &&
+          this.isConstList(root.object, scope)
+        : this.readOnlyReason(root, scope) === 'item';
+
+    if (!refused) {
+      return;
+    }
+
+    const message = structType(this.facts(target).expressionType)
+      ? 'This struct cannot be reassigned.'
+      : 'This variable cannot be set.';
+    this.report(
+      module,
+      node,
+      resized ? CONST_LIST : message,
+      undefined,
+      sourceOf(target).location,
+      true
+    );
   }
 
   /**
@@ -1936,6 +2014,10 @@ class TypeChecker extends TypeEnvironment {
 
         if (transform && args.length) {
           this.noteCall(args[0]);
+        }
+
+        if (changesList.includes(callee.property) && this.isConstList(callee.object, scope)) {
+          this.report(module, callee, CONST_LIST, undefined, undefined, true);
         }
 
         let result = this.rules.union(

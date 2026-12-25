@@ -487,6 +487,19 @@ test('const lists cannot be changed, not even through a function', async () => {
     print(xs.map(x -> x + 1).indexOf(2));
     make().push(2);
   `);
+
+  await build(`
+    struct P { x: number }
+    const list xs = [1, 2];
+    const list ps: P[] = [{ x: 1 }];
+    function unused() {
+      xs.push(9);
+      xs[0]++;
+      xs.length = 0;
+      for (var p of ps) { p.x = 1; }
+    }
+    if (false) { xs[0] = 9; }
+  `);
 });
 
 test('list literals used as text just join their items', async () => {

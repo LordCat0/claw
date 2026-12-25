@@ -57,3 +57,18 @@ export const listMethods: Record<string, [minimum: number, maximum: number]> = {
   map: [1, 1],
   filter: [1, 1]
 };
+
+export const changesList = [
+  'push',
+  'unshift',
+  'insert',
+  'splice',
+  'remove',
+  'pop',
+  'shift',
+  'clear',
+  'fill',
+  'reverse',
+  'sort'
+];
+export const CONST_LIST = 'A const list cannot be changed.';

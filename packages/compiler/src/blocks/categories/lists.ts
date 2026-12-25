@@ -4,7 +4,7 @@ import ASTBuilder from '../../ast.ts';
 import Tokenizer from '../../tokenizer.ts';
 import { structType, type StructType } from '../../check/values.ts';
 import { globals } from '../index.ts';
-import { internals, listMethods } from './list-bindings.ts';
+import { CONST_LIST, changesList, internals, listMethods } from './list-bindings.ts';
 import data from './data.ts';
 import {
   NodeType,
@@ -35,20 +35,6 @@ const defaults: Record<string, ScratchInput[]> = {
 };
 const createsList = ['slice', 'copy', 'concat', 'splice', 'remove', 'map', 'filter'];
 export const returnsList = [...createsList, 'clear', 'fill', 'reverse', 'sort'];
-const changesList = [
-  'push',
-  'unshift',
-  'insert',
-  'splice',
-  'remove',
-  'pop',
-  'shift',
-  'clear',
-  'fill',
-  'reverse',
-  'sort'
-];
-export const CONST_LIST = 'A const list cannot be changed.';
 // these compare or join whole items, which structs can't do
 const scalarOnly = ['sort', 'join', 'indexOf', 'lastIndexOf', 'includes'];
 // where each method's whole-item arguments start (fill only takes one, up front)

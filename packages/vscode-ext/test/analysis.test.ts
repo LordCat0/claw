@@ -644,6 +644,43 @@ test('reports writes to parameters and constants once', () => {
   }
 });
 
+test('reports changes to const lists once, but not to copies of them', () => {
+  const lists = 'struct P { x: number } const list xs = [1, 2]; const list ps: P[] = [{ x: 1 }];\n';
+  const changed = 'A const list cannot be changed.';
+  const set = 'This variable cannot be set.';
+
+  for (const [change, message, name] of [
+    ['xs.push(9);', changed, 'push'],
+    ['xs.sort();', changed, 'sort'],
+    ['xs.length = 0;', changed, 'length'],
+    ['xs[0] = 9;', set, 'xs'],
+    ['xs[0]++;', set, 'xs'],
+    ['ps[0].x = 1;', set, 'x'],
+    ['ps[0] = { x: 2 };', 'This struct cannot be reassigned.', 'ps'],
+    ['for (var p of ps) { p.x = 1; }', set, 'x'],
+    ['function f() { xs.push(9); } f();', changed, 'push']
+  ]) {
+    const source = lists + change;
+    const { errors } = new Analysis(source);
+    assert.deepEqual(
+      errors.map(error => [error.message, source.slice(error.start, error.end)]),
+      [[message, name]],
+      change
+    );
+  }
+
+  for (const allowed of [
+    'print(xs[0] + xs.length + ps[0].x); print(xs.indexOf(2));',
+    'list copied = xs; copied.push(1); copied[0] = 2;',
+    'xs.copy().push(1); xs.slice(1).sort(); xs.map(x -> x + 1).reverse();',
+    'var p: P = ps[0]; p.x = 2;',
+    'for (var x, i of xs) { x = i; }',
+    'function f(xs: number[]) { xs.push(1); } f([1]);'
+  ]) {
+    assert.deepEqual(new Analysis(lists + allowed).errors, [], allowed);
+  }
+});
+
 test('resolves bare imports to installed packages before local files', t => {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'claw-imports-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));

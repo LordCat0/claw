@@ -24,7 +24,8 @@ import {
   type VarDeclaration,
   type VariableBinding
 } from '../types.ts';
-import ListOperations, { CONST_LIST } from '../blocks/categories/lists.ts';
+import ListOperations from '../blocks/categories/lists.ts';
+import { CONST_LIST } from '../blocks/categories/list-bindings.ts';
 import Blocks from './blocks.ts';
 import Calls from './calls.ts';
 import Debug from './debug.ts';
