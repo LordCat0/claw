@@ -56,7 +56,7 @@ export default async function dev(args: string[] = []) {
 
   const page = await readFile(new URL('../assets/dev.html', import.meta.url));
   const server = createServer((request, response) => {
-    if ('http://' + request.headers.host !== url) {
+    if (!origins.includes('http://' + request.headers.host)) {
       response.writeHead(403).end('Forbidden');
       return;
     }
@@ -77,9 +77,10 @@ export default async function dev(args: string[] = []) {
   await once(server, 'listening');
   const address = server.address() as AddressInfo;
   const url = 'http://127.0.0.1:' + address.port;
+  const origins = [url, 'http://localhost:' + address.port];
   const sockets = new WebSocketServer({
     server,
-    verifyClient: (info: { origin: string }) => info.origin === url
+    verifyClient: (info: { origin: string }) => origins.includes(info.origin)
   });
   let update: Buffer | string = 'Compiling project...';
   let building = false;
