@@ -24,7 +24,7 @@
     "@base-ui/react": "^1.9.0",
     "@clerk/localizations": "^4.29.5",
     "@clerk/react": "^6.22.2",
-    "@tanstack/react-query": "^5.108.7",
+    "@tanstack/react-query": "^5.108.9",
     "@vanilla-extract/css": "^1.21.3",
     "gt-react": "^11.4.24",
     "lucide-preact": "^1.92.0",
