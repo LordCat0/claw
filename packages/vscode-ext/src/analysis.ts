@@ -46,7 +46,7 @@ type ExpressionUse = 'value' | 'statement' | 'binding' | 'call' | 'assign' | 'in
 
 interface Scope extends Range {
   parent?: Scope;
-  kind: 'module' | 'block' | 'function' | 'loop' | 'switch' | 'try';
+  kind: 'module' | 'block' | 'function' | 'loop' | 'switch';
   symbols: Symbol[];
   types?: Symbol[];
 }
@@ -175,6 +175,7 @@ export class Analysis {
   private waiting: (() => void)[] = [];
   private reachable = true;
   private foldedCalls: Record<symbol, CallExpression>;
+  private nestedCalls: Record<symbol, boolean> = Object.create(null);
 
   static async create (
     source: string,
@@ -551,7 +552,7 @@ export class Analysis {
       case NodeType.Block:
         return this.visitBody(node.body, this.addScope(node, scope));
       case NodeType.TryStatement: {
-        const bodyScope = this.addScope(node.body, scope, 'try');
+        const bodyScope = this.addScope(node.body, scope);
         const stopped = this.visitBody(node.body.body, bodyScope);
         const handlerScope = this.addScope(node.handler, scope);
         if (node.parameter) {
@@ -727,7 +728,7 @@ export class Analysis {
           this.checkCall(
             callee,
             node.arguments.length,
-            scope,
+            callee.blockType === 'hat' && !noResult && this.isNested(node),
             noResult ? 'statement' : use,
             expressions.get(node.callee) || range
           );
@@ -812,7 +813,7 @@ export class Analysis {
     }
   }
 
-  checkCall (callee: Symbol, count: number, scope: Scope, use: ExpressionUse, range: Range) {
+  checkCall (callee: Symbol, count: number, nested: boolean, use: ExpressionUse, range: Range) {
     const [min, max] = callee.arity || [callee.parameters.length, callee.parameters.length];
     if (count < min || count > max) {
       let expected = String(min);
@@ -821,10 +822,12 @@ export class Analysis {
       }
       const unit = min === 1 && max === 1 ? 'argument' : 'arguments';
       this.report(`"${callee.name}" expects ${expected} ${unit}, got ${count}.`, range);
-    } else if (callee.blockType === 'hat' && this.inside(scope, 'function')) {
-      this.report('Event handlers must be declared outside functions.', range);
-    } else if (callee.blockType === 'hat' && this.inside(scope, 'try')) {
-      this.report('Event handlers must be declared outside try blocks.', range);
+    } else if (nested) {
+      this.report(
+        'Event handlers must be declared outside functions, try blocks, ' +
+        'loops and if or switch statements.',
+        range
+      );
     } else if (use !== 'statement' && (callee.blockType === 'command' || callee.blockType === 'hat')) {
       this.report(`"${callee.name}" does not return a value.`, range);
     } else if (callee.procedure && this.reachable) {
@@ -837,19 +840,28 @@ export class Analysis {
   private foldedCall (call: CallExpression) {
     if (!this.foldedCalls) {
       this.foldedCalls = Object.create(null);
-      const collect = (node: object) => {
-        if ('type' in node && node.type === NodeType.CallExpression) {
-          this.foldedCalls[sourceOf(node).id] = node as CallExpression;
+      const collect = (node: object, nested = false) => {
+        if ('type' in node) {
+          if (node.type === NodeType.CallExpression) {
+            this.foldedCalls[sourceOf(node).id] = node as CallExpression;
+            this.nestedCalls[sourceOf(node).id] = nested;
+          }
+          nested ||= node.type !== NodeType.Block && node.type !== NodeType.ExpressionStatement;
         }
         for (const child of Object.values(node)) {
           if (child && typeof child === 'object') {
-            collect(child);
+            collect(child, nested);
           }
         }
       };
       collect(new Folder(this.types).fold(copy(this.syntax.program)).body);
     }
     return this.foldedCalls[sourceOf(call).id];
+  }
+
+  private isNested (call: CallExpression) {
+    this.foldedCall(call);
+    return !!this.nestedCalls[sourceOf(call).id];
   }
 
   visitArgument (call: CallExpression, scope: Scope, callee: Symbol | undefined, index: number) {

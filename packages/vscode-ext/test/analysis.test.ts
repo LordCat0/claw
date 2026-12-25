@@ -216,7 +216,7 @@ test('reports names that events still cannot use once', () => {
       'function unused() { project.',
       'whenBroadcastReceived',
       '("m", f); } function f() {}',
-      'Event handlers must be declared outside functions.'
+      'Event handlers must be declared outside functions, try blocks, loops and if or switch statements.'
     ]
   ]) {
     const source = before + name + after;
@@ -649,6 +649,37 @@ test('reports broken colors like the compiler does', () => {
     const { errors } = new Analysis(source);
     assert.deepEqual(errors.map(error => [error.message, source.slice(error.start, error.end)]),
       [[`"${color}" is not a color, use hex like "#ff0000" or "#f00".`, value]], call);
+  }
+});
+
+test('reports events inside loops and conditions', () => {
+  const event = 'project.whenKeyPressed("a", () -> print("x"))';
+  const message = 'Event handlers must be declared outside functions, try blocks, ' +
+    'loops and if or switch statements.';
+
+  for (const source of [
+    `if (sprite.x > 1) { ${event}; }`,
+    `while (sprite.x > 1) { ${event}; }`,
+    `switch (sprite.x) { case 1: ${event}; }`,
+    `try { ${event}; } catch { }`,
+    `try { throw 1; } catch { ${event}; }`,
+    `function f() { ${event}; } f();`,
+    `sprite.x > 1 ? ${event} : print(1);`
+  ]) {
+    const start = source.indexOf('whenKeyPressed');
+    const { errors } = new Analysis(source);
+    assert.deepEqual(errors.map(error => error.message), [message], source);
+    assert.ok(errors[0].start <= start && errors[0].end > start, source);
+  }
+
+  for (const source of [
+    `${event};`,
+    `{ { ${event}; } }`,
+    `if (true) { ${event}; }`,
+    `const var DEBUG = true; if (DEBUG) { ${event}; }`,
+    `if (sprite.x > 1) { if (false) { ${event}; } }`
+  ]) {
+    assert.deepEqual(new Analysis(source).errors, [], source);
   }
 });
 
