@@ -9,6 +9,7 @@ import {
   type ScratchInput
 } from '../types.ts';
 import { structType } from '../type-checker.ts';
+import { colorError } from '../util/color.ts';
 import Scope, { Script } from './scope.ts';
 import type Generator from './generator.ts';
 
@@ -323,13 +324,13 @@ export default class Calls {
    * @throws {Error} when the text is not a hex color.
    */
   private color (text: string) {
-    const full = text.replace(/^#(.)(.)(.)$/, '#$1$1$2$2$3$3');
+    const error = colorError(text);
 
-    if (!/^#[0-9a-f]{6}$/i.test(full)) {
-      throw new Error(`"${text}" is not a color, use hex like "#ff0000" or "#f00".`);
+    if (error) {
+      throw new Error(error);
     }
 
-    return full;
+    return text.replace(/^#(.)(.)(.)$/, '#$1$1$2$2$3$3');
   }
 
   /**

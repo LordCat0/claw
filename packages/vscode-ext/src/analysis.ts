@@ -5,6 +5,7 @@ import Folder from '../../compiler/src/folding.ts';
 import TypeChecker, { type ValueType } from '../../compiler/src/type-checker.ts';
 import { isText } from '../../compiler/src/check/values.ts';
 import { assetImport } from '../../compiler/src/util/asset-import.ts';
+import { colorError } from '../../compiler/src/util/color.ts';
 import {
   NodeType,
   TokenType,
@@ -878,7 +879,8 @@ export class Analysis {
     const listName = kind === 'list' && argument.type === NodeType.Identifier;
     const needsLiteral = typeof kind === 'string' && !listName &&
       (kind !== 'broadcast' || callee.blockType === 'hat');
-    if (needsLiteral && !isLiteral(value)) {
+    const isColor = kind === 9;
+    if (isColor || (needsLiteral && !isLiteral(value))) {
       value = this.foldedCall(call)?.arguments[index];
     }
     const literal = value && isLiteral(value) ? value : undefined;
@@ -894,6 +896,13 @@ export class Analysis {
       this.report('Expected a list binding or an internal list name.', this.syntax.expressions.get(argument));
     } else {
       this.visitExpression(argument, scope, callee?.kind === 'function' ? 'value' : 'binding');
+    }
+
+    if (isColor && literal && literal.type !== NodeType.BooleanLiteral) {
+      const error = colorError(String(literal.value));
+      if (error) {
+        this.report(error, this.syntax.expressions.get(argument));
+      }
     }
   }
 

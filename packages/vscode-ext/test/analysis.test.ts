@@ -554,6 +554,53 @@ test('accepts dropdown values that the compiler folds into literals', () => {
   assert.deepEqual(missing.errors.map(error => error.message), ['"nope" is not a variable.']);
 });
 
+test('reports broken colors like the compiler does', () => {
+  const setup = `
+    import pen from "pen";
+    import { setPenColorToColor } from "pen";
+    enum Colors { Red = "#f00", Bad = "red" }
+    const var GOOD = "#0F0";
+    const var BAD = "nope";
+    var live = "nope";
+  `;
+  const accepted = [
+    'print(sprite.touchingColor("#f00"));',
+    'print(sprite.touchingColor("#FF00aa"));',
+    'print(sprite.touchingColor(GOOD));',
+    'print(sprite.touchingColor(Colors.Red));',
+    'print(sprite.touchingColor("#" + "f00"));',
+    'print(sprite.touchingColor(live));',
+    'print(sprite.touchingColor(sprite.x > 1 ? "nope" : "#f00"));',
+    'pen.setPenColorToColor(live);',
+    'if (false) { pen.setPenColorToColor("nope"); }',
+    'function f() { return 1; pen.setPenColorToColor("nope"); } print(f());'
+  ];
+  for (const call of accepted) {
+    assert.deepEqual(new Analysis(setup + call).errors, [], call);
+  }
+
+  const rejected = [
+    ['print(sprite.touchingColor("nope"));', '"nope"', 'nope'],
+    ['print(sprite.touchingColor("#zzz"));', '"#zzz"', '#zzz'],
+    ['print(sprite.touchingColor("#ff00"));', '"#ff00"', '#ff00'],
+    ['print(sprite.touchingColor(""));', '""', ''],
+    ['print(sprite.touchingColor(255));', '255', '255'],
+    ['print(sprite.touchingColor(BAD));', 'BAD', 'nope'],
+    ['print(sprite.touchingColor(Colors.Bad));', 'Bad', 'red'],
+    ['print(sprite.touchingColor("no" + "pe"));', '"no" + "pe"', 'nope'],
+    ['print(sprite.colorTouchingColor("#f00", BAD));', 'BAD', 'nope'],
+    ['pen.setPenColorToColor("nope");', '"nope"', 'nope'],
+    ['setPenColorToColor("nope");', '"nope"', 'nope'],
+    ['function f() { pen.setPenColorToColor("nope"); } f(); f();', '"nope"', 'nope']
+  ];
+  for (const [call, value, color] of rejected) {
+    const source = setup + call;
+    const { errors } = new Analysis(source);
+    assert.deepEqual(errors.map(error => [error.message, source.slice(error.start, error.end)]),
+      [[`"${color}" is not a color, use hex like "#ff0000" or "#f00".`, value]], call);
+  }
+});
+
 test('rejects imported constants in dropdowns like the compiler does', async () => {
   const file = fileURLToPath(new URL('main.claw', import.meta.url));
   const source = `
