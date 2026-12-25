@@ -135,7 +135,7 @@ export default class Tokenizer {
   }
 
   // the editor swaps in its own tokenizer here
-  protected nested () {
+  protected nested (_start: number) {
     return new Tokenizer();
   }
 
@@ -287,7 +287,7 @@ export default class Tokenizer {
 
       if (char === '$' && this.source[end + 1] === '{') {
         // a tiny tokenizer walks the inside and stops at the matching brace
-        const inner = this.nested();
+        const inner = this.nested(end + 2);
         inner.source = this.source;
         inner.pos = this.pos;
         inner.line = this.line;

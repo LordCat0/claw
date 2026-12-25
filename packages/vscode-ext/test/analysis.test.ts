@@ -566,6 +566,74 @@ test('accepts arrows inside template strings', () => {
   assert.deepEqual(analysis.errors, []);
 });
 
+test('resolves names inside template strings', () => {
+  const start = 'list words = ["crab"];\nvar word = "crab";\nfunction f(a, b) { return a; }\n';
+  const cases: [string, string, string?][] = [
+    ['print(`a ${|word} b`);', 'variable', 'string'],
+    ['print(`${1} ${|f(word, 2)}`);', 'function'],
+    ['print(`${word.|length}`);', 'variable'],
+    ['print(`${words.map(function(x) { return |x; })[0]}`);', 'parameter', 'string'],
+    ['print(`${`${|word}`}` + word);', 'variable', 'string'],
+    ['print(`${word}` + |word);', 'variable', 'string']
+  ];
+  for (const [marked, kind, type] of cases) {
+    const { analysis, symbol, hover } = atCursor(start + marked);
+    assert.deepEqual([...analysis.syntax.errors, ...analysis.errors], [], marked);
+    assert.equal(symbol?.kind, kind, marked);
+    if (type) {
+      assert.equal(hover, type, marked);
+    }
+  }
+
+  const { analysis } = atCursor('enum E { A }\nprint(`${|E.A}`);');
+  const enums = analysis.syntax.tokens.filter(token => analysis.types.facts(token).enumToken);
+  assert.deepEqual(enums.map(token => token.value), ['E', 'A', 'E', 'A']);
+});
+
+test('keeps template tokens in order and apart from the code around them', () => {
+  const source = 'var word = "a";\nprint(`${word.} ${`${word}`} b`.length);';
+  const analysis = new Analysis(source);
+  const { tokens } = analysis.syntax;
+  const starts = tokens.map(token => token.start);
+  assert.deepEqual(starts, starts.toSorted((a, b) => a - b));
+
+  const symbols = analysis.symbolsAt(source.length);
+  const dots = [...tokens.keys()].filter(index => tokens[index].value === '.');
+  assert.deepEqual(dots.map(index => Object.keys(analysis.resolve(index - 1, symbols)?.members || {})),
+    [['length', 'contains'], []]);
+});
+
+test('ignores the text of a template string but not its parts', () => {
+  const isIgnored = (marked: string) => {
+    const offset = marked.indexOf('|');
+    return parse(marked.replace('|', '')).ignored.some(range => range.start < offset && offset <= range.end);
+  };
+  for (const text of [
+    'print(`a.|b`);',
+    'print(`a.| ${b} c`);',
+    'print(`${a}| b`);',
+    'print(`${a} b.| ${c}`);',
+    'print(`\\${a|}`);',
+    'print(`${"a.|"}`);',
+    'print(`${/* a.| */ b}`);',
+    'print(`${`a.| ${b}`}`);',
+    'print(`${a} b.|'
+  ]) {
+    assert.equal(isIgnored(text), true, text);
+  }
+  for (const code of [
+    'print(|`a`);',
+    'print(`a ${|b}`);',
+    'print(`a ${ | b}`);',
+    'print(`a ${b|} c`);',
+    'print(`${a} b ${c.|}`);',
+    'print(`${`a ${b.|}`}`);',
+    'print(`a ${b}` + |c);'
+  ]) {
+    assert.equal(isIgnored(code), false, code);
+  }
+});
+
 test('places syntax errors in the editor', () => {
   const cases: [string, string, number][] = [
     ['var b = 2\nprint(b);', "Expected SEMICOLON but got IDENTIFIER 'print'", 10],

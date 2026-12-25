@@ -38,11 +38,37 @@ class SourceTokenizer extends Tokenizer {
   ignored: Range[] = [];
   errors: Problem[] = [];
   private inTemplate = false;
+  private parts: { start: number; inner: SourceTokenizer }[] = [];
 
-  nested () {
+  nested (start: number) {
     const inner = new SourceTokenizer();
     inner.inTemplate = true;
+    inner.ignored = this.ignored;
+    this.parts.push({ start, inner });
     return inner;
+  }
+
+  readTemplate () {
+    const { pos, source } = this;
+    this.parts = [];
+    try {
+      super.readTemplate();
+    } finally {
+      let start = pos;
+      for (const part of this.parts) {
+        this.ignored.push({
+          start,
+          end: part.start - 1
+        });
+        start = part.inner.pos;
+      }
+      if (start === pos || source[start] === '}') {
+        this.ignored.push({
+          start,
+          end: this.pos === pos ? source.length : this.pos
+        });
+      }
+    }
   }
 
   readString (quote: string) {
@@ -344,6 +370,13 @@ class EditorParser extends ASTBuilder {
   }
 }
 
+function flatten (tokens: SourceToken[]): SourceToken[] {
+  return tokens.flatMap(token => {
+    const parts = (token.template?.expressions || []) as SourceToken[][];
+    return [token, ...parts.flatMap(flatten)];
+  });
+}
+
 export function parse (source: string) {
   const tokenizer = new SourceTokenizer();
   const parser = new EditorParser();
@@ -397,7 +430,7 @@ export function parse (source: string) {
   return {
     program,
     errors,
-    tokens,
+    tokens: flatten(tokens),
     ignored: tokenizer.ignored,
     spans: parser.spans,
     expressions: parser.expressions,

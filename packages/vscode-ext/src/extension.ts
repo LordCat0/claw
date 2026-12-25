@@ -346,7 +346,7 @@ export function activate (context: vscode.ExtensionContext) {
         if (!importContext) {
           const wordStart = word ? document.offsetAt(word.start) : offset;
           const previous = tokens.findLastIndex(token =>
-            token.type !== TokenType.EOF && token.end <= wordStart
+            token.start < wordStart && token.end <= wordStart
           );
           if (tokens[previous]?.type === TokenType.DOT) {
             const members = analysis.resolve(previous - 1, visible)?.members;
@@ -450,6 +450,21 @@ export function activate (context: vscode.ExtensionContext) {
                 argument: 0
               });
               break;
+            case TokenType.TEMPLATE:
+              for (const _ of token.template.expressions) {
+                frames.push({
+                  close: TokenType.EOF,
+                  argument: 0
+                });
+              }
+              break;
+            case TokenType.EOF: {
+              const part = frames.findLastIndex(({ close }) => close === TokenType.EOF);
+              if (part !== -1) {
+                frames.length = part;
+              }
+              break;
+            }
             case TokenType.COMMA:
               if (frame) {
                 frame.argument++;
