@@ -421,6 +421,8 @@ test('list mistakes only matter in code that gets built', async () => {
     function f() { if (never) { return [1]; } return 1; }
     print(f());
     if (never) { var x; x = [1]; }
+    function again(l) { if (never) { again(l.slice(1)); } }
+    again([1]);
   `);
 });
 

@@ -49,6 +49,7 @@ export interface TypeScope {
   // everything that gets declared here, even if it hasn't been yet
   body?: Statement[];
   returns?: {
+    from?: FunctionType;
     expected?: ValueType;
     values: ValueType[];
     use: ResultUse;

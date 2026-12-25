@@ -33,7 +33,12 @@ import {
   type ThrowCheck,
   type ValueType
 } from './check/values.ts';
-import { CONST_LIST, changesList, listMethods } from './blocks/categories/list-bindings.ts';
+import {
+  CONST_LIST,
+  changesList,
+  createsList,
+  listMethods
+} from './blocks/categories/list-bindings.ts';
 import { suggest } from './util/suggest.ts';
 
 export {
@@ -221,6 +226,7 @@ class TypeChecker extends TypeEnvironment {
       result: expected ? () => expected : infer,
       throws
     };
+    local.returns.from = type;
     this.facts(node).procedure = type;
 
     return type;
@@ -1967,6 +1973,29 @@ class TypeChecker extends TypeEnvironment {
   }
 
   /**
+   * checks whether an expression always makes a new list, instead of naming one.
+   * @param node - expression to inspect, after its type was checked.
+   * @param scope - scope the expression is used in.
+   * @returns whether it is a list literal or a list method that makes a copy.
+   */
+  private makesList (node: Expression, scope: TypeScope) {
+    if (
+      node.type !== NodeType.CallExpression ||
+      node.callee.type !== NodeType.MemberExpression
+    ) {
+      return node.type === NodeType.ArrayExpression;
+    }
+
+    const { object, property } = node.callee;
+    const { expressionType: type } = this.facts(object);
+    const list = type === 'any'
+      ? this.readOnlyReason(object, scope) === 'parameter'
+      : this.rules.element(type);
+
+    return !!list && createsList.includes(property);
+  }
+
+  /**
    * checks calls against function parameters or list method rules.
    * @param node - function or list method call to check.
    * @param scope - scope containing the callee and argument bindings.
@@ -2125,6 +2154,8 @@ class TypeChecker extends TypeEnvironment {
           return 'any';
         }
 
+        const problems = this.problems.length;
+
         if (args.length !== member.params.length) {
           this.report(
             module,
@@ -2154,6 +2185,15 @@ class TypeChecker extends TypeEnvironment {
             );
           }
         });
+
+        if (
+          member === scope.returns?.from &&
+          this.problems.length === problems &&
+          node.arguments.some(argument => this.makesList(argument, scope))
+        ) {
+          const message = 'A recursive call cannot use a different list.';
+          this.report(module, node, message, undefined, undefined, true);
+        }
 
         return member.result();
       })

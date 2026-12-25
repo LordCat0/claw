@@ -71,4 +71,5 @@ export const changesList = [
   'reverse',
   'sort'
 ];
+export const createsList = ['slice', 'copy', 'concat', 'splice', 'remove', 'map', 'filter'];
 export const CONST_LIST = 'A const list cannot be changed.';

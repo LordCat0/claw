@@ -409,6 +409,38 @@ test('reports list mistakes that are easy to see', () => {
   }
 });
 
+test('reports functions that call themselves with a new list', () => {
+  const message = 'A recursive call cannot use a different list.';
+
+  for (const star of ['', '*']) {
+    for (const type of ['', ': any[]']) {
+      for (const list of ['[1]', 'l.slice(1)', 'a.copy()', 'a.slice(1).map(x -> x)']) {
+        const source =
+          `list a = [1]; function${star} f(l${type}) { if (l.length > 1) { f(${list}); } } f(a);`;
+        const { errors } = new Analysis(source);
+        assert.deepEqual(errors.map(error => error.message), [message], source);
+        assert.equal(errors[0].start, source.indexOf(`f(${list})`), source);
+      }
+    }
+  }
+
+  for (const source of [
+    'function f(l) { if (l.length > 1) { l.pop(); f(l); } } f([1, 2]);',
+    'function f(l) { if (l.length > 1) { l.pop(); f(l.reverse()); } } f([1, 2]);',
+    'function f(l) { g([1]); } function g(l) { print(l); } f([2]);',
+    'function f(l) { function f(l) { print(l); } f([1]); } f([2]);',
+    'import tools from "tools"; function f(l) { if (l) { f(tools.copy()); } } f(1);'
+  ]) {
+    const { errors } = new Analysis(source);
+    assert.ok(errors.every(error => error.message !== message), source);
+  }
+
+  const { errors } = new Analysis('function f(l: number) { if (l > 1) { f([1]); } } f(2);');
+  assert.deepEqual(errors.map(error => error.message), [
+    "Argument 'l'. Type '1[]' is not assignable to type 'number'."
+  ]);
+});
+
 test('lets for...of loops change struct list items unless they are const', async () => {
   const analysis = await Analysis.create(`
     struct V { x: number, y: number }

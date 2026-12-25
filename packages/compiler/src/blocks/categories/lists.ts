@@ -4,7 +4,13 @@ import ASTBuilder from '../../ast.ts';
 import Tokenizer from '../../tokenizer.ts';
 import { structType, type StructType } from '../../check/values.ts';
 import { globals } from '../index.ts';
-import { CONST_LIST, changesList, internals, listMethods } from './list-bindings.ts';
+import {
+  CONST_LIST,
+  changesList,
+  createsList,
+  internals,
+  listMethods
+} from './list-bindings.ts';
 import data from './data.ts';
 import {
   NodeType,
@@ -33,7 +39,6 @@ const defaults: Record<string, ScratchInput[]> = {
   lastIndexOf: [end],
   join: [[1, [10, ',']]]
 };
-const createsList = ['slice', 'copy', 'concat', 'splice', 'remove', 'map', 'filter'];
 export const returnsList = [...createsList, 'clear', 'fill', 'reverse', 'sort'];
 // these compare or join whole items, which structs can't do
 const scalarOnly = ['sort', 'join', 'indexOf', 'lastIndexOf', 'includes'];
