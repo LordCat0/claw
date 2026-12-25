@@ -62,7 +62,7 @@
     { "match": "\\bfrom\\b(?=\\s*['\"])", "name": "keyword.control.from.js" },
     { "match": "\\btrue\\b", "name": "constant.language.boolean.true.js" },
     { "match": "\\bfalse\\b", "name": "constant.language.boolean.false.js" },
-    { "match": "(?<!\\w)(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)", "name": "constant.numeric.decimal.js" },
+    { "match": "(?<!\\w)(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?", "name": "constant.numeric.decimal.js" },
     { "match": "\\b[a-zA-Z_]\\w*(?=\\s*\\()", "name": "meta.function-call.js entity.name.function.js" },
     {
       "match": "(\\.)\\s*([a-zA-Z_]\\w*)(?=\\s*\\()",
