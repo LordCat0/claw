@@ -476,7 +476,7 @@ test('treats arrows in variables as functions', () => {
   assert.deepEqual(visible.seven.parameters, []);
 
   const invalid = new Analysis('var f = x -> x + 1;\nprint(f(2, 3));');
-  assert.ok(invalid.errors.some(error => error.message === '"f" expects 1 argument, got 2.'));
+  assert.ok(invalid.errors.some(error => error.message === 'Function expects 1 arguments, got 2.'));
 });
 
 test('accepts functions as arguments', () => {
@@ -962,6 +962,31 @@ test('reports changes to const lists once, but not to copies of them', () => {
     'function f(xs: number[]) { xs.push(1); } f([1]);'
   ]) {
     assert.deepEqual(new Analysis(lists + allowed).errors, [], allowed);
+  }
+});
+
+test('reports mistakes the type checker already found once', () => {
+  for (const [source, message] of [
+    ['function f(a, b) { return a; } print(f(1));', 'Function expects 2 arguments, got 1.'],
+    ['list a = [1]; a.nope();', "List has no method 'nope'."],
+    ['var x = 1; x();', "Type 'number' is not callable."],
+    ['var w = "a"; print(w.show());', "Type 'string' has no property 'show'."],
+    ['var x = 1; print(x.y.z);', "Type 'number' has no property 'y'."]
+  ]) {
+    const { errors } = new Analysis(source);
+    assert.deepEqual(errors.map(error => error.message), [message], source);
+  }
+});
+
+test('still reports different mistakes in the same place', () => {
+  for (const [source, ...messages] of [
+    ['list a = [1]; print(a.show(1));',
+      '"show" does not return a value.', '"show" expects 0 arguments, got 1.'],
+    ['function f(a) { return a; } f()();',
+      'Function expects 1 arguments, got 0.', 'Expected a function to call.']
+  ]) {
+    const { errors } = new Analysis(source);
+    assert.deepEqual(errors.map(error => error.message), messages, source);
   }
 });
 

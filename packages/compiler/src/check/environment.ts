@@ -85,6 +85,7 @@ export interface CheckedModule {
 interface TypeProblem {
   file: string;
   token: Token;
+  node: object;
   message: string;
   // the name to underline in editors, when the token only starts its statement
   name?: Token;
@@ -374,6 +375,7 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
       const problem: TypeProblem = {
         file: module.source.file,
         token,
+        node,
         message,
         name,
         builtOnly

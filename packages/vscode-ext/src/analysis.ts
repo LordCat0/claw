@@ -173,6 +173,7 @@ export class Analysis {
   importTokens: { token: SourceToken; kind: Symbol['kind'] }[] = [];
   scopes: Scope[];
   errors: Problem[] = [];
+  private repeats: Problem[] = [];
   unreachable: Range[] = [];
   private internal: boolean;
   private builtins: Symbols;
@@ -236,6 +237,7 @@ export class Analysis {
       // whatever was found before the crash is still worth showing
       onCrash(error);
     }
+    this.errors = this.errors.filter(error => !this.repeats.includes(error));
   }
 
   private check (file: string, root: Scope) {
@@ -385,13 +387,17 @@ export class Analysis {
     });
   }
 
-  report (message: string, range: Range) {
+  report (message: string, range: Range, node?: Expression) {
     if (range) {
-      this.errors.push({
+      const error: Problem = {
         message,
         start: range.start,
         end: range.end
-      });
+      };
+      this.errors.push(error);
+      if (node && this.types.problems.some(problem => problem.node === node)) {
+        this.repeats.push(error);
+      }
     }
   }
 
@@ -701,7 +707,7 @@ export class Analysis {
           this.report(`Unknown ${kind} "${node.name}".`, range);
           return;
         }
-        return this.checkUse(symbol, use, range);
+        return this.checkUse(symbol, use, range, node);
       }
       case NodeType.MemberExpression: {
         const errorCount = this.errors.length;
@@ -717,7 +723,7 @@ export class Analysis {
               kind: 'variable',
               readOnly: !item && (!object || object.readOnly ||
                 object.kind === 'constant' || object.kind === 'parameter')
-            }, use, range);
+            }, use, range, node);
           }
           return;
         }
@@ -734,14 +740,14 @@ export class Analysis {
         }
         const member = Object.hasOwn(members, node.property) ? members[node.property] : undefined;
         if (!member || (object?.kind !== 'object' && member.kind === 'function' && use !== 'call')) {
-          this.report(`Unknown ${use === 'call' ? 'method' : 'property'} "${node.property}".`, range);
+          this.report(`Unknown ${use === 'call' ? 'method' : 'property'} "${node.property}".`, range, node);
           return;
         }
         if (object?.kind === 'function') {
-          this.report(`"${object.name}" cannot be used as a list.`, expressions.get(node.object));
+          this.report(`"${object.name}" cannot be used as a list.`, expressions.get(node.object), node);
           return;
         }
-        return this.checkUse(member, use, range);
+        return this.checkUse(member, use, range, node);
       }
       case NodeType.StructLiteral:
         for (const property of node.properties) {
@@ -755,7 +761,7 @@ export class Analysis {
           kind: 'function',
           parameters: node.params,
           procedure: this.addProcedure(node.body, scope)
-        }, use, range);
+        }, use, range, node);
       case NodeType.CallExpression: {
         const callee = this.visitExpression(node.callee, scope, 'call');
         if (callee?.kind === 'function') {
@@ -766,7 +772,8 @@ export class Analysis {
             node.arguments.length,
             callee.blockType === 'hat' && !noResult && this.isNested(node),
             noResult ? 'statement' : use,
-            expressions.get(node.callee) || range
+            expressions.get(node.callee) || range,
+            node.callee
           );
         }
         for (const index of node.arguments.keys()) {
@@ -813,7 +820,7 @@ export class Analysis {
     }
 
     if (use === 'call') {
-      this.report('Expected a function to call.', range);
+      this.report('Expected a function to call.', range, node);
     }
     if ((use === 'assign' || use === 'increment' || use === 'decrement') &&
         node.type !== NodeType.IndexExpression) {
@@ -826,7 +833,7 @@ export class Analysis {
     return this.types.facts(target).readOnly ? 'binding' : use;
   }
 
-  checkUse (symbol: Symbol, use: ExpressionUse, range: Range) {
+  checkUse (symbol: Symbol, use: ExpressionUse, range: Range, node: Expression) {
     if (symbol.kind === 'import') {
       return symbol;
     }
@@ -835,21 +842,28 @@ export class Analysis {
     }
 
     if (use === 'call' && symbol.kind !== 'function' && !symbol.callable) {
-      this.report(`"${symbol.name}" is not a function.`, range);
+      this.report(`"${symbol.name}" is not a function.`, range, node);
     } else if ((use === 'assign' || use === 'increment' || use === 'decrement') &&
         (symbol.kind !== 'variable' || symbol.readOnly)) {
       const operation = use === 'assign' ? 'assign to' : use;
       const target = symbol.kind === 'constant' ? `constant "${symbol.name}"` : `"${symbol.name}"`;
-      this.report(`Cannot ${operation} ${target}.`, range);
+      this.report(`Cannot ${operation} ${target}.`, range, node);
     } else if (use !== 'binding' && use !== 'call' &&
         (symbol.kind === 'object' || (symbol.kind === 'function' && use !== 'argument'))) {
-      this.report(`"${symbol.name}" cannot be used as a value.`, range);
+      this.report(`"${symbol.name}" cannot be used as a value.`, range, node);
     } else {
       return symbol;
     }
   }
 
-  checkCall (callee: Symbol, count: number, nested: boolean, use: ExpressionUse, range: Range) {
+  checkCall (
+    callee: Symbol,
+    count: number,
+    nested: boolean,
+    use: ExpressionUse,
+    range: Range,
+    node: Expression
+  ) {
     const [min, max] = callee.arity || [callee.parameters.length, callee.parameters.length];
     if (count < min || count > max) {
       let expected = String(min);
@@ -857,7 +871,8 @@ export class Analysis {
         expected = Number.isFinite(max) ? `${min} to ${max}` : `at least ${min}`;
       }
       const unit = min === 1 && max === 1 ? 'argument' : 'arguments';
-      this.report(`"${callee.name}" expects ${expected} ${unit}, got ${count}.`, range);
+      const message = `"${callee.name}" expects ${expected} ${unit}, got ${count}.`;
+      this.report(message, range, callee.arity ? undefined : node);
     } else if (nested) {
       this.report(
         'Event handlers must be declared outside functions, try blocks, ' +
