@@ -113,6 +113,57 @@ test('offers string members and hover types', () => {
   assert.ok(invalid.errors.some(error => /has no property 'show'/.test(error.message)));
 });
 
+test('offers the members of a value from its type', () => {
+  const membersAt = (marked: string) => {
+    const offset = marked.indexOf('|');
+    const analysis = new Analysis(marked.replace('|', ''));
+    const dot = analysis.syntax.tokens.findIndex(token => token.end === offset);
+    return Object.keys(analysis.resolve(dot - 1, analysis.symbolsAt(offset))?.members || {});
+  };
+  const listMembers = membersAt('list a = [1]; a.|;');
+  assert.ok(listMembers.includes('push') && listMembers.includes('contents'));
+  for (const source of [
+    'function f(items: number[]) { items.|; }',
+    'var a = [1]; a.|;',
+    'function g() -> number[] { return [1]; } var a = g(); a.|;'
+  ]) {
+    assert.deepEqual(membersAt(source), listMembers, source);
+  }
+
+  for (const source of [
+    'list a = ["x"]; for (var v of a) { v.|; }',
+    'list a = ["x"]; a[0].|;',
+    'list a = ["x"]; list b = [1]; a[b[0]].|;',
+    'var word = "crab"; word[0].|;',
+    'try { throw "a"; } catch (e) { e.|; }',
+    'function f(value) { value.|; }'
+  ]) {
+    assert.deepEqual(membersAt(source), ['length', 'contains'], source);
+  }
+
+  for (const source of [
+    'list a = [1]; for (var v of a) { v.|; }',
+    'list a = [1]; a[0].|;',
+    'list a = [[1]]; for (var v of a) { v.|; }',
+    'list a = [[1]]; a[0].|;'
+  ]) {
+    assert.deepEqual(membersAt(source), [], source);
+  }
+
+  const structs = 'struct I { z: string } struct P { x: number, y: I } ';
+  const value = '{ x: 1, y: { z: "a" } }';
+  const list = `${structs}list ps: P[] = [${value}]; `;
+  assert.deepEqual(membersAt(`${structs}var p: P = ${value}; p.|;`), ['x', 'y']);
+  assert.deepEqual(membersAt(`${structs}var p: P = ${value}; p.y.|;`), ['z']);
+  assert.deepEqual(membersAt(`${structs}function f(p: P) { p.|; }`), ['x', 'y']);
+  assert.deepEqual(membersAt(`${list}for (var q of ps) { q.|; }`), ['x', 'y']);
+  assert.deepEqual(membersAt(`${list}ps[0].|;`), ['x', 'y']);
+  assert.deepEqual(membersAt(`${list}ps[0].y.z.|;`), ['length', 'contains']);
+
+  const blocked = ['contents', 'sort', 'join', 'indexOf', 'lastIndexOf', 'includes'];
+  assert.deepEqual(membersAt(`${list}ps.|;`), listMembers.filter(name => !blocked.includes(name)));
+});
+
 test('recovers from invalid syntax and reports errors in later statements', () => {
   const source = 'var before = 1;\nvar broken = ;\nvar after = missing;';
   const analysis = new Analysis(source);

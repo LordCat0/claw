@@ -2,7 +2,7 @@ import { sourceOf } from '../../compiler/src/ast.ts';
 import { extensions, globals } from '../../compiler/src/blocks/index.ts';
 import { internals, listMethods } from '../../compiler/src/blocks/categories/list-bindings.ts';
 import Folder from '../../compiler/src/folding.ts';
-import TypeChecker, { type ValueType } from '../../compiler/src/type-checker.ts';
+import TypeChecker, { structListBlocked, structType, type ValueType } from '../../compiler/src/type-checker.ts';
 import { isText } from '../../compiler/src/check/values.ts';
 import { assetImport } from '../../compiler/src/util/asset-import.ts';
 import { colorError } from '../../compiler/src/util/color.ts';
@@ -31,6 +31,7 @@ interface Symbol {
   arity?: [number, number];
   readOnly?: boolean;
   procedure?: Procedure;
+  type?: ValueType;
   members?: Symbols;
   declaration?: Range;
   definition?: Definition;
@@ -124,6 +125,10 @@ const listMembers: Symbols = {
     }];
   }))
 };
+
+const structListMembers: Symbols = Object.fromEntries(Object.entries(listMembers).filter(([name]) => {
+  return name !== 'contents' && !structListBlocked.includes(name);
+}));
 
 const stringMembers: Symbols = {
   length: {
@@ -253,15 +258,12 @@ export class Analysis {
     const symbol: Omit<Symbol, 'name'> = {
       kind: 'import',
       origin: `Import from '${source}'`,
+      type,
       definition
     };
     if (typeof type === 'object' && type.kind === 'function') {
       symbol.kind = 'function';
       symbol.parameters = type.params.map(parameter => parameter.name);
-    } else if (typeof type === 'object' && type.kind === 'array') {
-      symbol.members = listMembers;
-    } else if (type && isText(type)) {
-      symbol.members = stringMembers;
     } else if (typeof type === 'object' && (type.kind === 'object' || type.kind === 'struct')) {
       const members = type.kind === 'object' ? type.members : Object.fromEntries(
         Object.entries(type.properties).map(([name, property]) => [name, property.type])
@@ -273,13 +275,38 @@ export class Analysis {
           ...this.importSymbol(source, member)
         }];
       }));
+    } else {
+      symbol.members = this.membersOf(type);
     }
     return symbol;
   }
 
-  private stringMembersOf (token: SourceToken) {
-    const type = this.types.facts(token).hover;
-    return type && isText(type) ? stringMembers : undefined;
+  private membersOf (type: ValueType | undefined): Symbols | undefined {
+    if (type === 'any' || (type && isText(type))) {
+      return stringMembers;
+    }
+    if (typeof type === 'object' && type.kind === 'array') {
+      return structType(type.element) ? structListMembers : listMembers;
+    }
+    const struct = structType(type);
+    return struct && Object.fromEntries(Object.entries(struct.properties).map(([name, { type }]) => {
+      return [name, {
+        name,
+        kind: 'variable',
+        ...this.typed(type)
+      }];
+    }));
+  }
+
+  private typed (type: ValueType | undefined): Pick<Symbol, 'type' | 'members'> {
+    return {
+      type,
+      members: this.membersOf(type)
+    };
+  }
+
+  private typedItem (type: ValueType | undefined) {
+    return this.typed(typeof type === 'object' && type.kind === 'array' ? undefined : type);
   }
 
   visitBody (body: Statement[], scope: Scope) {
@@ -396,7 +423,7 @@ export class Analysis {
     for (const parameter of sourceOf<SourceToken>(body).names) {
       this.define(scope, parameter, {
         kind: 'parameter',
-        members: this.stringMembersOf(parameter)
+        ...this.typed(this.types.facts(parameter).hover)
       });
     }
     const procedure: Procedure = {
@@ -425,7 +452,7 @@ export class Analysis {
         } else {
           this.define(scope, token, {
             kind: node.constant ? 'constant' : 'variable',
-            members: node.list ? listMembers : value?.members ?? this.stringMembersOf(token)
+            ...this.typed(this.types.facts(token).hover)
           });
         }
         return false;
@@ -558,7 +585,10 @@ export class Analysis {
         if (node.parameter) {
           const [parameter] = sourceOf<SourceToken>(node).names;
           handlerScope.start = parameter.start;
-          this.define(handlerScope, parameter, { kind: 'variable' });
+          this.define(handlerScope, parameter, {
+            kind: 'variable',
+            ...this.typed(this.types.facts(parameter).hover)
+          });
         }
         const handlerStopped = this.visitBody(node.handler.body, handlerScope);
         return stopped && handlerStopped;
@@ -609,7 +639,10 @@ export class Analysis {
         forScope.start = names[0].start;
         this.visitExpression(node.list, scope);
         for (const token of names) {
-          this.define(forScope, token, { kind: node.constant ? 'constant' : 'variable' });
+          this.define(forScope, token, {
+            kind: node.constant ? 'constant' : 'variable',
+            ...this.typedItem(this.types.facts(token).hover)
+          });
         }
         this.visitBody(node.body.body, this.addScope(node.body, forScope, 'loop'));
         return false;
@@ -1024,6 +1057,9 @@ export class Analysis {
   resolve (index: number, symbols: Symbols): Symbol | undefined {
     const { tokens } = this.syntax;
     const type = tokens[index]?.type;
+    if (type === TokenType.RBRACKET) {
+      return this.resolveItem(index, symbols);
+    }
     if (type !== TokenType.IDENTIFIER && type !== TokenType.KEYWORD) {
       return;
     }
@@ -1035,5 +1071,32 @@ export class Analysis {
     if (members && Object.hasOwn(members, name)) {
       return members[name];
     }
+  }
+
+  private resolveItem (index: number, symbols: Symbols): Symbol | undefined {
+    const { tokens } = this.syntax;
+    let open = index;
+    for (let depth = 1; depth && open > 0;) {
+      open--;
+      if (tokens[open].type === TokenType.RBRACKET) {
+        depth++;
+      } else if (tokens[open].type === TokenType.LBRACKET) {
+        depth--;
+      }
+    }
+
+    const list = this.resolve(open - 1, symbols);
+    const type = list?.type;
+    let item: ValueType | undefined;
+    if (typeof type === 'object' && type.kind === 'array') {
+      item = type.element;
+    } else if (type === 'any' || (type && isText(type))) {
+      item = type;
+    }
+    return item && {
+      name: list.name,
+      kind: 'variable',
+      ...this.typedItem(item)
+    };
   }
 }

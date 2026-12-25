@@ -227,7 +227,11 @@ export function activate (context: vscode.ExtensionContext) {
   }
 
   function symbolAt (analysis: Analysis, offset: number) {
-    const index = analysis.syntax.tokens.findIndex(token => token.start <= offset && offset < token.end);
+    const { tokens } = analysis.syntax;
+    const index = tokens.findIndex(token => token.start <= offset && offset < token.end);
+    if (tokens[index]?.type === TokenType.RBRACKET) {
+      return;
+    }
     return analysis.resolve(index, analysis.symbolsAt(offset));
   }
 

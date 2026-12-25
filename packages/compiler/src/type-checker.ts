@@ -45,7 +45,7 @@ export {
 export type { TypeModule } from './check/environment.ts';
 
 // these need to compare or join whole items, which structs can't do
-const structListBlocked = ['sort', 'join', 'indexOf', 'lastIndexOf', 'includes'];
+export const structListBlocked = ['sort', 'join', 'indexOf', 'lastIndexOf', 'includes'];
 
 // where the items start in the arguments of methods that add some
 const itemStart: Record<string, number> = {
