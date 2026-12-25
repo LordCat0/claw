@@ -20,7 +20,7 @@ The folder should now have two files in it:
 
 Anything you export from `index.claw` can be imported by other people (See [Modules](/docs/language/modules)). For example:
 ```claw
-function add(a: number, b: number): number {
+function add(a: number, b: number) -> number {
   return a + b;
 }
 
