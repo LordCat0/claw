@@ -165,6 +165,17 @@ function isLiteral (node: Expression): node is Literal {
     node.type === NodeType.BooleanLiteral;
 }
 
+function isFunction (type: ValueType | undefined) {
+  return typeof type === 'object' && type.kind === 'function';
+}
+
+function isCallable (type: ValueType = 'any'): boolean {
+  if (typeof type === 'object' && type.kind === 'union') {
+    return type.members.some(isCallable);
+  }
+  return type === 'any' || type === 'unknown' || isFunction(type);
+}
+
 export class Analysis {
   readonly imports: Imports;
   syntax: Imports['entry'];
@@ -428,10 +439,11 @@ export class Analysis {
   addProcedure (body: Block, parent: Scope) {
     const scope = this.addScope(body, parent, 'function');
     for (const parameter of sourceOf<SourceToken>(body).names) {
+      const { hover } = this.types.facts(parameter);
       this.define(scope, parameter, {
         kind: 'parameter',
-        callable: true,
-        ...this.typed(this.types.facts(parameter).hover)
+        callable: isCallable(hover),
+        ...this.typed(hover)
       });
     }
     const procedure: Procedure = {
@@ -849,7 +861,8 @@ export class Analysis {
       const target = symbol.kind === 'constant' ? `constant "${symbol.name}"` : `"${symbol.name}"`;
       this.report(`Cannot ${operation} ${target}.`, range, node);
     } else if (use !== 'binding' && use !== 'call' &&
-        (symbol.kind === 'object' || (symbol.kind === 'function' && use !== 'argument'))) {
+        (symbol.kind === 'object' ||
+          (use !== 'argument' && (symbol.kind === 'function' || isFunction(symbol.type))))) {
       this.report(`"${symbol.name}" cannot be used as a value.`, range, node);
     } else {
       return symbol;

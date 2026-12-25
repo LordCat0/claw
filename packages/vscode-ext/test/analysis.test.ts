@@ -517,6 +517,10 @@ print(loose(dbl) + loose(again) + loose(x -> x + 1) + loose(math.abs));`,
     'function g(cb) { const var run = cb; run(); } g(() -> print(1));',
     'function g(cb) { list a = [1]; a.forEach(cb); print(a.map(cb)[0]); } g(x -> x);',
     'function g(cb) { return cb(1); } print(g(true ? x -> x : x -> 2));',
+    'function g(cb: unknown) { list a = [1]; a.forEach(cb); } g(x -> print(x));',
+    'function g(cb: (() -> void) | number) { list a = [1]; a.forEach(cb); } g(() -> print(1));',
+    'function h(f) { f(); } function g(cb: () -> void) { const var run = cb; h(run); } g(() -> print(1));',
+    'function g(cb) { cb(); } function h(cb) { print(cb); } g(() -> print(1)); h(1);',
     'function unused(cb) { cb(); }'
   ];
   for (const source of sources) {
@@ -530,12 +534,27 @@ test('reports functions used as values', () => {
     ['print(math.abs(x -> x));', '"Anonymous function" cannot be used as a value.', 'x -> x'],
     ['function g(cb) { cb(); } g(sprite);', '"sprite" cannot be used as a value.', 'sprite'],
     ['try { throw "a"; } catch (e) { e(); }', '"e" is not a function.', 'e'],
-    ['function g(cb: number) { cb(); } g(1);', "Type 'number' is not callable.", 'cb']
+    ['function g(cb: number) { cb(); } g(1);', "Type 'number' is not callable.", 'cb'],
+    ['function g(cb: () -> number) { print(cb); } g(() -> 1);', '"cb" cannot be used as a value.', 'cb'],
+    ['function g(cb: () -> number) { var x = cb; print(x); } g(() -> 1);', '"x" cannot be used as a value.', 'x'],
+    ['function g(cb: () -> number) { return cb; } g(() -> 1);', 'A function cannot return another function.', 'cb']
   ];
   for (const [source, message, text] of cases) {
     const { errors } = new Analysis(source);
     assert.deepEqual(errors.map(error => [error.message, source.slice(error.start, error.end)]),
       [[message, text]], source);
+  }
+});
+
+test('reports parameters that can never be list callbacks', () => {
+  const message = 'List callbacks need a function accepting up to three value parameters.';
+  for (const source of [
+    'function g(cb: number) { list a = [1]; a.forEach(cb); } g(1);',
+    'function g(cb: number | string) { list a = [1]; print(a.map(cb)[0]); } g(1);',
+    'function g(cb: string) { const var run = cb; list a = [1]; print(a.filter(run)[0]); } g("a");',
+    'list a = [1]; a.forEach(x -> a.forEach(x));'
+  ]) {
+    assert.deepEqual(new Analysis(source).errors.map(error => error.message), [message], source);
   }
 });
 
