@@ -2,6 +2,7 @@ import {
   Keyword,
   NodeType,
   TokenType,
+  reserved,
   type Block,
   type EnumDeclaration,
   type Expression,
@@ -148,7 +149,22 @@ export default class ASTBuilder {
   }
 
   private fail (message: string, token = this.current()): never {
+    // the usual message would be pretty confusing for a word that does nothing yet
+    this.rejectReserved(token);
+
     throw new ClawSyntaxError(message, token);
+  }
+
+  /**
+   * complains about words that are being saved for later.
+   * @param token - token that is about to be used as a name or statement.
+   * @returns {void}
+   * @throws {Error} when the token is a reserved word.
+   */
+  private rejectReserved (token: Token) {
+    if (token.type === TokenType.KEYWORD && reserved.includes(String(token.value))) {
+      throw new ClawSyntaxError(`'${token.value}' is reserved for future use`, token);
+    }
   }
 
   /**
@@ -1257,6 +1273,7 @@ export default class ASTBuilder {
           if (this.take(TokenType.COLON)) {
             value = this.parseExpression();
           } else {
+            this.rejectReserved(key);
             value = this.locate({
               type: NodeType.Identifier,
               name

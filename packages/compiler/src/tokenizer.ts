@@ -1,6 +1,7 @@
 import {
   Keyword,
   TokenType,
+  reserved,
   type Token
 } from './types.ts';
 import ClawSyntaxError from './util/syntax-error.ts';
@@ -219,7 +220,9 @@ export default class Tokenizer {
    */
   readIdentifier () {
     const word = this.match(/function\*|\w+/y);
-    const keyword = !contextual.includes(word) && Object.hasOwn(Keyword, word);
+    const keyword =
+      reserved.includes(word) ||
+      (!contextual.includes(word) && Object.hasOwn(Keyword, word));
     this.push(keyword ? TokenType.KEYWORD : TokenType.IDENTIFIER, word);
     this.skip(word.length);
   }

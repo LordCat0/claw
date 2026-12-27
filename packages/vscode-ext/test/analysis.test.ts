@@ -183,6 +183,23 @@ test('recovers from invalid syntax and reports errors in later statements', () =
   }]);
 });
 
+test('points at reserved words but leaves them alone as properties', () => {
+  for (const source of ['var cloud = 1;', 'print({ cloud });']) {
+    const start = source.indexOf('cloud');
+    assert.deepEqual(new Analysis(source).syntax.errors[0], {
+      message: "'cloud' is reserved for future use",
+      start,
+      end: start + 'cloud'.length
+    });
+  }
+
+  const { errors, syntax } = new Analysis(
+    'struct Job { do: number }\nvar job: Job = { do: 1 };\nprint(job.do);'
+  );
+  assert.deepEqual(syntax.errors, []);
+  assert.deepEqual(errors, []);
+});
+
 test('recovers after an unterminated string on either line ending', () => {
   const broken = 'var broken = "unfinished\\';
   for (const newline of ['\n', '\r\n']) {

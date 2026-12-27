@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import ASTBuilder, { sourceOf } from '../src/ast.ts';
 import Tokenizer from '../src/tokenizer.ts';
-import { NodeType } from '../src/types.ts';
+import { NodeType, reserved } from '../src/types.ts';
 import ClawSyntaxError from '../src/util/syntax-error.ts';
 
 function parse (source: string) {
@@ -78,6 +78,42 @@ test('allows trailing commas and keyword names in struct properties', () => {
     print(result.default,);
   `);
   assert.equal(program.body.length, 3);
+});
+
+test('reserved words are off limits as names but fine as properties', () => {
+  for (const word of reserved) {
+    const message = new RegExp(`'${word}' is reserved for future use at line 1`);
+
+    for (const source of [
+      `var ${word} = 1;`,
+      `list ${word};`,
+      `function ${word}() {}`,
+      `function f(${word}) {}`,
+      `var f = ${word} -> 1;`,
+      `for (var ${word} of items) {}`,
+      `try {} catch (${word}) {}`,
+      `struct ${word} { x: number }`,
+      `enum ${word} { A }`,
+      `type ${word} = number;`,
+      `var x: ${word};`,
+      `import ${word} from "x";`,
+      `import { a as ${word} } from "x";`,
+      `export ${word};`,
+      `${word} { print(1); }`,
+      `print(${word});`,
+      `print({ ${word} });`
+    ]) {
+      assert.throws(() => parse(source), message, source);
+    }
+
+    parse(`
+      struct Thing { ${word}: number }
+      enum Kind { ${word} }
+      var thing: Thing = { ${word}: 1 };
+      thing.${word} = Kind.${word};
+      var ${word}s = thing.${word};
+    `);
+  }
 });
 
 test('equality binds looser than ordering', () => {

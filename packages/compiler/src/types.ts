@@ -60,6 +60,25 @@ export const Keyword = {
 } as const;
 export type Keyword = (typeof Keyword)[keyof typeof Keyword];
 
+// these do nothing yet, we're just calling dibs on them for later
+export const reserved: string[] = [
+  'async',
+  'await',
+  'class',
+  'cloud',
+  'do',
+  'extends',
+  'finally',
+  'in',
+  'new',
+  'null',
+  'static',
+  'super',
+  'this',
+  'until',
+  'yield'
+];
+
 export interface Token {
   type: TokenType;
   value: string | number | null;
