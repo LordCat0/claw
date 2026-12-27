@@ -769,7 +769,7 @@ export default class Procedures {
       case NodeType.UnaryExpression:
         return 1 + this.cost(node.value);
       case NodeType.MemberExpression:
-        return 1 + this.cost(node.object);
+        return this.code.types.facts(node).exported ? 0 : 1 + this.cost(node.object);
       case NodeType.BinaryExpression:
         if (
           node.operator === '+' &&
@@ -962,13 +962,15 @@ export default class Procedures {
     }
 
     const { node, bound, handsBack } = binding.procedure;
+    const [first] = node.body.body;
 
     // a function that only names a list has nothing to run
     if (
       typeof handsBack === 'object' &&
       !bound?.[node.params.length] &&
-      node.body.body[0].type === NodeType.ReturnStatement &&
-      node.body.body[0].value?.type === NodeType.Identifier
+      first.type === NodeType.ReturnStatement &&
+      (first.value?.type === NodeType.Identifier ||
+        (first.value && code.types.facts(first.value).exported))
     ) {
       return asValue ? handsBack : [scope.lastBlock];
     }

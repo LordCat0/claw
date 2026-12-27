@@ -27,10 +27,10 @@ import {
   type ValueType,
   type Primitive,
   type StructType,
+  type TypeAlias,
   type FunctionType
 } from './values.ts';
 
-type TypeAlias = (() => ValueType) & { isEnum?: boolean };
 type EnumToken = 'enum' | 'enumMember';
 
 /**
@@ -124,6 +124,8 @@ interface TypeFacts {
   joins?: boolean;
   // a write to this was already reported
   readOnly?: boolean;
+  // reads an export through its file, like stuff.score
+  exported?: boolean;
   // a property that was already reported because it doesn't exist
   missing?: boolean;
   // using this call's missing result was already reported
@@ -526,7 +528,7 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
             );
           }
         } else {
-          const alias = this.lookup(scope, name, 'aliases');
+          const alias = this.findAlias(name, scope);
           const builtin = this.builtins.values[name];
 
           if (args.length) {
@@ -556,6 +558,36 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
 
         return type;
       }
+    }
+  }
+
+  /**
+   * finds a type by name, looking inside imported files for names like stuff.Player.
+   * @param name - type name, with a dot after each file it goes through.
+   * @param scope - scope the name is used in.
+   * @returns the type, or undefined when there is none.
+   */
+  private findAlias (name: string, scope: TypeScope): TypeAlias | undefined {
+    const [root, ...path] = name.split('.');
+    const last = path.pop();
+
+    if (!last) {
+      return this.lookup(scope, root, 'aliases');
+    }
+
+    let owner = this.lookup(scope, root, 'values');
+
+    for (const part of path) {
+      owner = this.rules.member(owner, part);
+    }
+
+    // a file that could not be found stands in for any type
+    if (owner === 'any') {
+      return this.lookup(scope, root, 'aliases');
+    }
+
+    if (typeof owner === 'object' && owner.kind === 'object') {
+      return owner.types?.[last];
     }
   }
 
@@ -844,7 +876,16 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
           (Object.hasOwn(this.extensions, source) && this.extensions[source]);
     const asset = assetImport(source);
 
-    if (dependency) {
+    if (dependency && statement.defaultImport && !typeOnly) {
+      values = {
+        [names[0]]: {
+          kind: 'object',
+          name: names[0],
+          members: dependency.values,
+          types: dependency.aliases
+        }
+      };
+    } else if (dependency) {
       values = dependency.values;
       aliases = dependency.aliases;
     } else if (asset) {

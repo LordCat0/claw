@@ -976,8 +976,16 @@ export default class ASTBuilder {
       }, token);
     }
 
-    const name = this.identifier().value;
-    this.typeTokens.push(token);
+    let last = this.identifier();
+    let name = last.value;
+
+    // types from another file, like stuff.Player
+    while (this.take(TokenType.DOT)) {
+      last = this.identifier();
+      name += `.${last.value}`;
+    }
+
+    this.typeTokens.push(last);
 
     const args: TypeSyntax[] = [];
 
@@ -1005,7 +1013,7 @@ export default class ASTBuilder {
       kind: 'reference',
       name,
       args
-    }, token);
+    }, last);
   }
 
   /**

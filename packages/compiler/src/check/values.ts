@@ -37,7 +37,11 @@ export type ValueType =
       // what claw calls it, unless it was put together with Pick or Omit
       name?: string;
       members: Record<string, ValueType>;
+      // types another claw file exports, only there when this holds a whole file
+      types?: Record<string, TypeAlias>;
     };
+
+export type TypeAlias = (() => ValueType) & { isEnum?: boolean };
 
 export interface EnumValue {
   kind: 'enum';

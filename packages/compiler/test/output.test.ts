@@ -1056,3 +1056,77 @@ test('shown names stay unique for every sprite that can see them', async () => {
   });
   assert.deepEqual(printed.Cat, ['console@']);
 });
+
+test('default imports cost the same blocks as named ones', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'claw-namespace-'));
+
+  try {
+    const script = join(directory, 'main.claw');
+    await writeFile(join(directory, 'stuff.claw'), `
+      var score = 3;
+      var ready = true;
+      list items = [1, 2, 3];
+      function func1() { return items; }
+      function func2(a: number) { return a * score; }
+      struct Point { x: number, y: number }
+      export type Side = "left" | "right";
+      export { score, ready, items, func1, func2, Point };
+    `);
+
+    const opcodes = async (source: string) => {
+      await writeFile(script, source);
+
+      const compiler = new Compiler();
+      await compiler.compile({
+        Cat: {
+          script
+        }
+      });
+      compiler.targets.forEach(checkGraph);
+
+      return compiler.targets.map(({ blocks }) =>
+        Object.values(blocks).map(({ opcode }) => opcode)
+      );
+    };
+    const body = `
+      function scaled(x: number) { return x * $score; }
+      function same() { return $items; }
+      if (1 < 2 && $ready) { print(scaled(2) + $func2(4)); }
+      for (var item of same()) { print(item); }
+      $items = $items.filter((v) -> v > 1);
+      print($func1().length);
+      function sum(point: $Point) { return point.x + point.y; }
+      var spot: $Point = { x: 1, y: $score };
+      const var side: $Side = "left";
+      print(sum(spot) + side);
+    `;
+
+    assert.deepEqual(
+      await opcodes('import stuff from "./stuff.claw";' + body.replaceAll('$', 'stuff.')),
+      await opcodes(
+        'import { score, ready, items, func1, func2, Point, Side } from "./stuff.claw";' +
+        body.replaceAll('$', '')
+      )
+    );
+
+    const fails = (source: string, message: RegExp) =>
+      assert.rejects(opcodes(`import stuff from "./stuff.claw"; ${source}`), message);
+
+    await fails('stuff.func3();', /stuff has no property 'func3'\. Did you mean 'func1'/);
+    await fails('stuff.func2();', /Function expects 1 arguments, got 0/);
+    await fails('print(func1());', /Unknown name "func1"/);
+    await fails('stuff();', /Type 'stuff' is not callable/);
+    await fails('print(stuff);', /main\.claw/);
+    await fails('var spot: stuff.Pont = 1;', /:51: Unknown type 'stuff\.Pont'/);
+    await fails('var side: stuff.Side = "up";', /not assignable to type '"left" \| "right"'/);
+    await fails('var spot: stuff.Point = { x: 1 };', /Missing property 'y' of struct 'Point'/);
+    await fails('print(stuff.Point);', /Type 'Point' cannot be used as a value/);
+    await fails('function f(a) { var b: a.Point = 1; }', /Unknown type 'a\.Point'/);
+    await fails('stuff = 1;', /not assignable/);
+  } finally {
+    await rm(directory, {
+      recursive: true,
+      force: true
+    });
+  }
+});

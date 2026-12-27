@@ -130,6 +130,8 @@ export default class Operators {
       case NodeType.BooleanLiteral:
       case NodeType.Identifier:
         return true;
+      case NodeType.MemberExpression:
+        return !!this.code.types.facts(node).exported;
       default:
         return false;
     }

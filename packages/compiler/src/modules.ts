@@ -284,6 +284,11 @@ export class Modules {
           continue;
         }
 
+        // stuff.score never counts as using score by name
+        if (node.defaultImport) {
+          continue;
+        }
+
         const dependency = module.dependencies[node.source];
         const passed = this.names(node).filter(name =>
           visible[module.file].includes(name)

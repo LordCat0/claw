@@ -294,6 +294,20 @@ export class Analysis {
           ...this.importSymbol(source, member)
         }];
       }));
+      for (const name of Object.keys(type.kind === 'object' && type.types || {})) {
+        // enums are already there as values
+        symbol.members[name] ||= {
+          name,
+          kind: 'type',
+          origin: symbol.origin
+        };
+      }
+    } else if (typeof type === 'object' && type.kind === 'enum') {
+      symbol.kind = 'enum';
+      symbol.members = Object.fromEntries(Object.keys(type.members).map(name => [name, {
+        name,
+        kind: 'enumMember'
+      }]));
     } else {
       symbol.members = this.membersOf(type);
     }
@@ -517,11 +531,19 @@ export class Analysis {
         for (const [index, name] of node.names.entries()) {
           const token = sourceOf<SourceToken>(node).names[index];
           const type = this.types.facts(token).hover;
-          const declaration = declarations?.findLast(token => token.value === name);
-          const definition = declaration ? {
+          const definitionOf = (name: string): Definition | undefined => {
+            const declaration = declarations?.findLast(token => token.value === name);
+            return declaration && {
+              file: importFile,
+              range: declaration
+            };
+          };
+          // the name of a default import stands for the whole file
+          const whole = importFile && node.defaultImport && !node.typeOnly;
+          const definition = whole ? {
             file: importFile,
-            range: declaration
-          } : undefined;
+            range: { start: 0, end: 0 }
+          } : definitionOf(name);
           if (definition) {
             this.definitions.push({
               source: token,
@@ -553,7 +575,13 @@ export class Analysis {
           } else if (members && Object.hasOwn(members, name)) {
             this.define(scope, token, members[name]);
           } else {
-            this.define(scope, token, this.importSymbol(node.source, type, definition));
+            const symbol = this.importSymbol(node.source, type, definition);
+            if (whole) {
+              for (const member of Object.values(symbol.members || {})) {
+                member.definition = definitionOf(member.name);
+              }
+            }
+            this.define(scope, token, symbol);
           }
         }
         for (const token of sourceOf<SourceToken>(node).names) {

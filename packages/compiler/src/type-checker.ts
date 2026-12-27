@@ -1513,13 +1513,7 @@ class TypeChecker extends TypeEnvironment {
         const { location } = sourceOf(node);
 
         if (isEnum(value)) {
-          this.report(
-            module,
-            node,
-            `Access a member of enum '${node.name}' to use its value.`
-          );
-
-          return 'any';
+          return this.refuseEnum(node, node.name, module);
         }
 
         if (!value && this.lookup(scope, node.name, 'aliases')) {
@@ -1665,67 +1659,75 @@ class TypeChecker extends TypeEnvironment {
       }
 
       case NodeType.MemberExpression: {
-        if (node.object.type === NodeType.Identifier) {
-          const enumeration = this.lookup(scope, node.object.name, 'values');
+        const enumeration = this.namedType(node.object, scope);
 
-          if (isEnum(enumeration)) {
-            this.hover(sourceOf(node.object).location, enumeration);
+        if (isEnum(enumeration)) {
+          this.hover(sourceOf(node.object).location, enumeration);
 
-            const value = enumeration.members[node.property];
-
-            if (value === undefined) {
-              this.report(
-                module,
-                node,
-                `Enum '${enumeration.name}' has no member '${node.property}'.` +
-                  suggest(node.property, Object.keys(enumeration.members))
-              );
-              this.facts(node).missing = true;
-
-              return 'any';
-            }
-
-            let literal: Literal;
-
-            switch (typeof value) {
-              case 'number':
-                literal = {
-                  type: NodeType.NumberLiteral,
-                  value
-                };
-                break;
-
-              case 'string':
-                literal = {
-                  type: NodeType.StringLiteral,
-                  value
-                };
-                break;
-
-              case 'boolean':
-                literal = {
-                  type: NodeType.BooleanLiteral,
-                  value
-                };
-                break;
-            }
-
-            this.facts(node).enumMember = literal;
-            const whole = this.rules.enumValues(Object.values(enumeration.members));
-            this.facts(node).enumType = whole;
-
-            return {
-              kind: 'literal',
-              value,
-              enum: 'strict',
-              whole
-            };
+          if (node.object.type === NodeType.MemberExpression) {
+            this.checkExpression(node.object.object, scope, module);
           }
+
+          const value = enumeration.members[node.property];
+
+          if (value === undefined) {
+            this.report(
+              module,
+              node,
+              `Enum '${enumeration.name}' has no member '${node.property}'.` +
+                suggest(node.property, Object.keys(enumeration.members))
+            );
+            this.facts(node).missing = true;
+
+            return 'any';
+          }
+
+          let literal: Literal;
+
+          switch (typeof value) {
+            case 'number':
+              literal = {
+                type: NodeType.NumberLiteral,
+                value
+              };
+              break;
+
+            case 'string':
+              literal = {
+                type: NodeType.StringLiteral,
+                value
+              };
+              break;
+
+            case 'boolean':
+              literal = {
+                type: NodeType.BooleanLiteral,
+                value
+              };
+              break;
+          }
+
+          this.facts(node).enumMember = literal;
+          const whole = this.rules.enumValues(Object.values(enumeration.members));
+          this.facts(node).enumType = whole;
+
+          return {
+            kind: 'literal',
+            value,
+            enum: 'strict',
+            whole
+          };
         }
 
         const object = this.checkExpression(node.object, scope, module);
         const member = this.rules.member(object, node.property);
         this.facts(node).text = isText(object);
+        this.facts(node).exported =
+          typeof object === 'object' && object.kind === 'object' && !!object.types;
+
+        if (isEnum(member)) {
+          return this.refuseEnum(node, node.property, module);
+        }
 
         if (node.property === 'contents' && structType(this.rules.element(object))) {
           this.report(module, node, `Lists of structs don't have 'contents'.`);
@@ -1786,6 +1788,41 @@ class TypeChecker extends TypeEnvironment {
       case NodeType.CallExpression:
         return this.checkCall(node, scope, module, use);
     }
+  }
+
+  /**
+   * finds the type of a name, or of something inside an imported file.
+   * @param node - expression that may be a name.
+   * @param scope - scope the name is used in.
+   * @returns the type, or undefined when it needs a proper check.
+   */
+  private namedType (node: Expression, scope: TypeScope): ValueType | undefined {
+    if (node.type === NodeType.Identifier) {
+      return this.lookup(scope, node.name, 'values');
+    }
+
+    if (node.type !== NodeType.MemberExpression) {
+      return;
+    }
+
+    const owner = this.namedType(node.object, scope);
+
+    if (typeof owner === 'object' && owner.kind === 'object') {
+      return this.rules.member(owner, node.property);
+    }
+  }
+
+  /**
+   * reports a whole enum that is used where one of its values should be.
+   * @param node - expression naming the enum.
+   * @param name - name of the enum.
+   * @param module - module used for the error.
+   * @returns any, so nothing else complains about it.
+   */
+  private refuseEnum (node: Expression, name: string, module: CheckedModule): ValueType {
+    this.report(module, node, `Access a member of enum '${name}' to use its value.`);
+
+    return 'any';
   }
 
   /**
@@ -1930,6 +1967,12 @@ class TypeChecker extends TypeEnvironment {
     let owner = `Type '${this.rules.describe(this.rules.widen(type))}'`;
 
     if (typeof type === 'object' && type.kind === 'object') {
+      if (type.types?.[property]) {
+        this.report(module, node, `Type '${property}' cannot be used as a value.`);
+
+        return;
+      }
+
       owner = object.type === NodeType.Identifier ? object.name : type.name || owner;
     }
 

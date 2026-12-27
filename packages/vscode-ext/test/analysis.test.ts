@@ -1220,3 +1220,40 @@ test('reports results that do not exist once, at the function name', () => {
   const kept = 'function f(x) { print(x); }\nlist a = [1];\na.forEach(x -> x && f(x));\na[0] && f(1);\na[0] ? f(1) : f(2);';
   assert.deepEqual(new Analysis(kept).errors, []);
 });
+
+test('offers the exports of a file through its default import', async t => {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'claw-namespace-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const main = path.join(root, 'main.claw');
+  const stuff = path.join(root, 'stuff.claw');
+  const code = 'function func1() { return 1; }\nfunction func2(a, b) { return a + b; }\n' +
+    'enum Mode { Easy, Hard }\nstruct Point { x: number }\nexport { func1, func2, Mode, Point };';
+  writeFileSync(stuff, code);
+
+  const source = 'import stuff from "./stuff.claw";\nprint(stuff.func2(stuff.func1(), stuff.Mode.Hard));\n' +
+    'var spot: stuff.Point = { x: 1 };\nprint(spot.x);';
+  const analysis = await Analysis.create(source, false, main);
+  assert.deepEqual(analysis.syntax.errors, []);
+  assert.deepEqual(analysis.errors, []);
+
+  const symbol = analysis.symbolsAt(source.length).stuff;
+  assert.equal(symbol.kind, 'object');
+  assert.deepEqual(Object.keys(symbol.members), ['func1', 'func2', 'Mode', 'Point']);
+  assert.deepEqual(symbol.members.func2.parameters, ['a', 'b']);
+  assert.deepEqual(Object.keys(symbol.members.Mode.members), ['Easy', 'Hard']);
+
+  assert.equal(analysis.definitionAt(source.indexOf('stuff')).file, stuff);
+  const { file, range } = symbol.members.func2.definition;
+  assert.equal(file, stuff);
+  assert.equal(range.start, code.indexOf('func2'));
+  assert.equal(symbol.members.Point.kind, 'type');
+  assert.equal(symbol.members.Point.definition.range.start, code.indexOf('Point'));
+
+  const point = analysis.syntax.tokens.find(token => token.value === 'Point');
+  assert.ok(analysis.syntax.typeTokens.includes(point));
+  assert.equal(analysis.types.describe(analysis.types.facts(point).hover), 'Point');
+
+  const wrong = await Analysis.create('import stuff from "./stuff.claw";\nstuff.func3();', false, main);
+  assert.equal(wrong.errors.length, 1);
+  assert.match(wrong.errors[0].message, /stuff has no property 'func3'/);
+});

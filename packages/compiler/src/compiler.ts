@@ -376,7 +376,7 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
           if (modules.runtime(node)) {
             const dependency = module.dependencies[node.source];
             const bindings = dependency
-              ? exports[dependency.file]
+              ? this.moduleBindings(node, exports[dependency.file])
               : this.external(module, node);
 
             code.debug.at(node, scope, () =>
@@ -431,6 +431,25 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
 
       scope.define(name, bindings[name]);
     }
+  }
+
+  /**
+   * picks what an import of another claw file can see.
+   * @param node - import of the file.
+   * @param published - everything the file exports.
+   * @returns the exports, tucked inside a single name for default imports.
+   */
+  private moduleBindings (node: ImportStatement, published: Bindings): Bindings {
+    if (!node.defaultImport) {
+      return published;
+    }
+
+    return {
+      [node.names[0]]: {
+        kind: 'object',
+        members: published
+      }
+    };
   }
 
   /**

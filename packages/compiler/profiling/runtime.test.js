@@ -2863,3 +2863,67 @@ test('comparison results can still be compared', async () => {
     'true'
   ]);
 });
+
+test('default imports hold everything a file exports', async () => {
+  const modules = {
+    stuff: `
+      enum Mode { Easy = "easy", Hard = "hard" }
+      struct Point { x: number, y: number }
+      var score = 3;
+      var stuff = "inner";
+      list items = [1, 2];
+      var spot: Point = { x: 4, y: 5 };
+      function func1() { return 1; }
+      function func2(amount: number) { score += amount; return score; }
+      function getStuff() { return stuff; }
+      export { Mode, Point, score, stuff, items, spot, func1, func2, getStuff };
+    `,
+    wrapper: `
+      import stuff from './stuff.claw';
+      function twice() { return stuff.func1() * 2; }
+      export { stuff, twice };
+    `
+  };
+  const Sprite = `
+    import stuff from './stuff.claw';
+    import wrapper from './wrapper';
+    import { func1 } from './stuff.claw';
+
+    print(stuff.func1() + func1());
+    print(stuff.func2(4));
+    stuff.score++;
+    stuff.items.push(3);
+    stuff.spot.x += 6;
+    print(stuff.score);
+    print(stuff.items.contents);
+    print(stuff.spot.x);
+    print(stuff.Mode.Hard);
+    print(stuff.getStuff());
+    print(wrapper.twice());
+    print(wrapper.stuff.score);
+    print(wrapper.stuff.Mode.Easy);
+
+    function shadow(stuff: string) { return stuff.length; }
+    print(shadow("four"));
+
+    struct Pair { first: stuff.Point, second: wrapper.stuff.Point }
+    function move(point: stuff.Point) -> stuff.Point { return { x: point.x + 1, y: point.y }; }
+    list points: stuff.Point[] = [];
+    points.push(move(stuff.spot));
+    var pair: Pair = { first: points[0], second: stuff.spot };
+    const var mode: stuff.Mode = stuff.Mode.Easy;
+    print(pair.first.x + pair.second.y);
+    print(mode);
+  `;
+
+  assert.deepEqual(await executeAll({
+    Sprite
+  }, modules), ['2', '7', '8', '123', '10', 'hard', 'inner', '2', '8', 'easy', '4', '16', 'easy']);
+
+  const Cat = 'import stuff from "./stuff.claw"; print(stuff.func2(1));';
+  const Dog = 'import { func2 } from "./stuff.claw"; print(func2(1));';
+  assert.deepEqual(await executeAll({
+    Cat,
+    Dog
+  }, modules), ['4', '5']);
+});
