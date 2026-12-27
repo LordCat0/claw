@@ -102,9 +102,12 @@ function importNamesAt (document: vscode.TextDocument, offset: number) {
   }
 
   const close = /^[^{};]*\}\s+from\s+(['"])([^'"]+)\1/.exec(source.slice(offset));
-  const names = open[2].split(',').map(name => name.trim()).filter(Boolean);
+  // only the name before `as` comes from the other file
+  const names = open[2].split(',').map(name => name.trim().split(/\s+as\s/)[0]).filter(Boolean);
+  const renaming = /\sas\s+\w*$/.test(open[2]);
   if (close) {
     return {
+      renaming,
       source: close[2],
       typeOnly: Boolean(open[1]),
       names
@@ -117,6 +120,7 @@ function importNamesAt (document: vscode.TextDocument, offset: number) {
   }
   const brace = offset + incomplete[0].indexOf('}') + 1;
   return {
+    renaming,
     typeOnly: Boolean(open[1]),
     names,
     tail: editorRange(document, {
@@ -323,6 +327,10 @@ export function activate (context: vscode.ExtensionContext) {
         }
 
         const importContext = importNamesAt(document, offset);
+        // the new name is up to whoever writes it
+        if (importContext?.renaming) {
+          return [];
+        }
         if (!importContext && completionContext.triggerCharacter === '{') {
           return [];
         }

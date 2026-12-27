@@ -5,6 +5,9 @@ import {
 } from './types.ts';
 import ClawSyntaxError from './util/syntax-error.ts';
 
+// these only mean something in a few spots, so they still work as names
+const contextual: string[] = [Keyword.type, Keyword.as];
+
 const punctuation: Record<string, TokenType> = {
   '(': TokenType.LPAREN,
   ')': TokenType.RPAREN,
@@ -216,7 +219,7 @@ export default class Tokenizer {
    */
   readIdentifier () {
     const word = this.match(/function\*|\w+/y);
-    const keyword = word !== Keyword.type && Object.hasOwn(Keyword, word);
+    const keyword = !contextual.includes(word) && Object.hasOwn(Keyword, word);
     this.push(keyword ? TokenType.KEYWORD : TokenType.IDENTIFIER, word);
     this.skip(word.length);
   }

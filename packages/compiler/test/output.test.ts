@@ -1130,3 +1130,125 @@ test('default imports cost the same blocks as named ones', async () => {
     });
   }
 });
+
+test('renamed imports cost nothing and explain mistakes', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'claw-renamed-'));
+
+  try {
+    const script = join(directory, 'main.claw');
+    await writeFile(join(directory, 'stuff.claw'), `
+      var score = 3;
+      export type Side = "left" | "right";
+      function func1() { return score; }
+      export { score, func1 };
+    `);
+
+    const compile = async (source: string) => {
+      await writeFile(script, source);
+
+      const compiler = new Compiler();
+      await compiler.compile({
+        Cat: {
+          script
+        }
+      });
+      compiler.targets.forEach(checkGraph);
+
+      return compiler;
+    };
+    const opcodes = ({ targets }: Compiler) =>
+      targets.map(({ blocks }) => Object.values(blocks).map(({ opcode }) => opcode));
+
+    assert.deepEqual(
+      opcodes(await compile('import { score as s, func1 as f } from "./stuff.claw"; s++; print(f());')),
+      opcodes(await compile('import { score, func1 } from "./stuff.claw"; score++; print(func1());'))
+    );
+
+    // only the sprite's own score gets the plain name
+    const clash = await compile(
+      'import { score as points } from "./stuff.claw"; var score = points; print(score);'
+    );
+    const names = Object.values(clash.targets[1].variables).map(([name]) => name);
+    assert.equal(names.filter(name => name === 'score').length, 1);
+
+    const blocks = opcodes(await compile('import { setPenColorToColor as ink } from "pen"; ink("#ff0000");'));
+    assert.ok(blocks[1].includes('pen_setPenColorToColor'));
+    await compile('import type { Side as Way } from "./stuff.claw"; const var way: Way = "left"; print(way);');
+
+    const fails = (source: string, message: RegExp) =>
+      assert.rejects(compile(source), message);
+
+    await fails('import { nope as yes } from "./stuff.claw";', /:1:10: Name 'nope' is not exported/);
+    await fails('import { func1 as f } from "./stuff.claw"; func1();', /Unknown name "func1"/);
+    await fails(
+      'import { score as a, func1 as a } from "./stuff.claw";',
+      /"a" is already defined in this scope/
+    );
+  } finally {
+    await rm(directory, {
+      recursive: true,
+      force: true
+    });
+  }
+});
+
+test('renamed exports cost nothing and explain mistakes', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'claw-exports-'));
+
+  try {
+    const script = join(directory, 'main.claw');
+
+    const compile = async (stuff: string, source: string) => {
+      await writeFile(join(directory, 'stuff.claw'), stuff);
+      await writeFile(script, source);
+
+      const compiler = new Compiler();
+      await compiler.compile({
+        Cat: {
+          script
+        }
+      });
+      compiler.targets.forEach(checkGraph);
+
+      return compiler;
+    };
+    const opcodes = ({ targets }: Compiler) =>
+      targets.map(({ blocks }) => Object.values(blocks).map(({ opcode }) => opcode));
+    const code = 'const var K = 2; var score = 3; function f() { return score * K; }';
+
+    assert.deepEqual(
+      opcodes(await compile(
+        `${code} export { K as a, score as b, f as c };`,
+        'import { a, b, c } from "./stuff.claw"; b += a; print(c());'
+      )),
+      opcodes(await compile(
+        `${code} export { K, score, f };`,
+        'import { K, score, f } from "./stuff.claw"; score += K; print(f());'
+      ))
+    );
+
+    // the file's own points has nothing to do with the exported one
+    const { targets: [, cat] } = await compile(
+      'var score = 3; var points = 1; print(points); export { score as points };',
+      'import { points } from "./stuff.claw"; print(points);'
+    );
+    const names = Object.values(cat.variables).map(([name]) => name);
+    assert.ok(!names.includes('points') && !names.includes('score'));
+
+    const fails = (stuff: string, source: string, message: RegExp) =>
+      assert.rejects(compile(stuff, source), message);
+    const use = 'import { b } from "./stuff.claw"; print(b);';
+
+    await fails('var a = 1; export { a as b };', 'import { a } from "./stuff.claw";', /Name 'a' is not exported/);
+    await fails('export { a as b };', use, /stuff\.claw:1:10: 'a' is not defined and cannot be exported/);
+    await fails('var a = 1; var b = 2; export { a as b, b };', use, /:1:40: 'b' is already exported/);
+    await fails('var a = 1; export { a as b }; export struct b { x }', use, /:1:45: 'b' is already exported/);
+    // saying the same thing twice never hurt anyone
+    await compile('var b = 1; export { b }; export { b as b }; export b;', use);
+  } finally {
+    await rm(directory, {
+      recursive: true,
+      force: true
+    });
+  }
+});

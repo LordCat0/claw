@@ -40,6 +40,8 @@ interface SourceInfo<T extends Token> {
   id: symbol;
   location?: T;
   names?: T[];
+  // what other files call them, only when `as` renamed something
+  outside?: T[];
 }
 
 // keep source notes out of json, spreads, and tree walks.
@@ -763,23 +765,37 @@ export default class ASTBuilder {
     }
 
     const defaultImport = !this.take(TokenType.LBRACE);
-    const tokens = defaultImport
-      ? [this.identifier()]
-      : this.items(TokenType.RBRACE, () => this.identifier());
+    const pairs = defaultImport
+      ? [this.identifier()].map(token => [token, token])
+      : this.items(TokenType.RBRACE, () => this.renamed());
+    const renamed = pairs.some(([before, after]) => before !== after);
+    // imports put the outside name first, exports put it last
+    const outside = pairs.map(pair => pair[exporting ? 1 : 0]);
+    const tokens = pairs.map(pair => pair[exporting ? 0 : 1]);
     const spec = {
       names: tokens.map(token => token.value),
+      ...(renamed && {
+        outside: outside.map(token => token.value)
+      }),
       ...(typeOnly && {
         typeOnly
       })
+    };
+    const finish = (statement: Statement) => {
+      if (renamed) {
+        sourceOf(statement).outside = outside;
+      }
+
+      return this.named(statement, ...tokens);
     };
 
     if (exporting) {
       this.expect(TokenType.SEMICOLON);
 
-      return this.named({
+      return finish({
         type: NodeType.ExportStatement,
         ...spec
-      }, ...tokens);
+      });
     }
 
     this.expect(TokenType.IDENTIFIER, 'from');
@@ -787,12 +803,25 @@ export default class ASTBuilder {
     const source = String(this.expect(TokenType.STRING).value);
     this.expect(TokenType.SEMICOLON);
 
-    return this.named({
+    return finish({
       type: NodeType.ImportStatement,
       source,
       defaultImport,
       ...spec
-    }, ...tokens);
+    });
+  }
+
+  /**
+   * reads a name in import or export braces, which `as` can give another name.
+   * @returns the names before and after `as`, or the same one twice.
+   */
+  private renamed () {
+    const before = this.identifier();
+    const after = this.take(TokenType.IDENTIFIER, Keyword.as)
+      ? this.identifier()
+      : before;
+
+    return [before, after];
   }
 
   /**

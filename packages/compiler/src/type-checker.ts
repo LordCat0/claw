@@ -488,7 +488,7 @@ class TypeChecker extends TypeEnvironment {
         if (node.exported) {
           if (scope.parent !== this.builtins) {
             this.report(module, node, 'Exports are only allowed at module scope.');
-          } else {
+          } else if (this.claimExport(module, node, name, name, this.nameToken(node))) {
             const alias = this.lookup(scope, name, 'aliases');
 
             if (alias) {

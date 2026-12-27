@@ -25,6 +25,12 @@ export interface Module extends TypeModule {
   dependencies: Record<string, Module>;
 }
 
+// a name in one file, and what other files call it
+export interface NamePair {
+  name: string;
+  outside: string;
+}
+
 export class Modules {
   readonly types = new TypeChecker(globals, extensions);
   private files: Record<string, Module> = Object.create(null);
@@ -246,6 +252,35 @@ export class Modules {
   }
 
   /**
+   * pairs the names that need runtime bindings with what other files call them.
+   * @param node - import or export statement.
+   * @returns the name in this file and outside of it, for each binding.
+   */
+  pairs (node: ImportStatement | ExportStatement): NamePair[] {
+    const runtime = this.names(node);
+
+    return node.names
+      .map((name, index) => ({
+        name,
+        outside: node.outside?.[index] ?? name
+      }))
+      .filter(({ name }) => runtime.includes(name));
+  }
+
+  /**
+   * checks whether a file exports something under a different name.
+   * @param module - file with the exports.
+   * @param outside - name that other files use.
+   * @returns whether the file itself calls it something else.
+   */
+  private renames (module: Module, outside: string) {
+    return module.program.body.some(node =>
+      node.type === NodeType.ExportStatement &&
+      this.pairs(node).some(pair => pair.outside === outside && pair.name !== outside)
+    );
+  }
+
+  /**
    * checks whether an import needs to run in the project.
    * @param node - import statement to inspect.
    * @returns whether the imported module needs to run.
@@ -290,13 +325,18 @@ export class Modules {
         }
 
         const dependency = module.dependencies[node.source];
-        const passed = this.names(node).filter(name =>
-          visible[module.file].includes(name)
-        );
 
-        if (dependency) {
-          visible[dependency.file].push(...passed);
+        if (!dependency) {
+          continue;
         }
+
+        // renamed variables might clash with others, so they don't count either
+        const passed = this.pairs(node).filter(({ name, outside }) =>
+          visible[module.file].includes(name) &&
+          name === outside &&
+          !this.renames(dependency, outside)
+        );
+        visible[dependency.file].push(...passed.map(({ name }) => name));
       }
     }
 

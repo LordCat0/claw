@@ -104,6 +104,37 @@ test('an exported value reads like a declaration and an export', () => {
   assert.throws(() => parse('function f() { export var x = 1; }'), /Expected IDENTIFIER/);
 });
 
+test('imports and exports can rename things with as', () => {
+  const [plain, renamed, type] = parse([
+    'import { a, b } from "x";',
+    'import { a, b as c, as as d, } from "x";',
+    'import type { A as B } from "x";'
+  ].join('\n')).body;
+
+  assert.equal(plain.type, NodeType.ImportStatement);
+  assert.deepEqual([plain.names, plain.outside], [['a', 'b'], undefined]);
+  assert.equal(renamed.type, NodeType.ImportStatement);
+  assert.deepEqual([renamed.names, renamed.outside], [['a', 'c', 'd'], ['a', 'b', 'as']]);
+  assert.equal(type.type, NodeType.ImportStatement);
+  assert.deepEqual([type.typeOnly, type.names, type.outside], [true, ['B'], ['A']]);
+
+  const [bare, both, types] = parse(
+    'export { a, b }; export { a as b, c }; export type { A as B };'
+  ).body;
+  assert.equal(bare.type, NodeType.ExportStatement);
+  assert.deepEqual([bare.names, bare.outside], [['a', 'b'], undefined]);
+  assert.equal(both.type, NodeType.ExportStatement);
+  assert.deepEqual([both.names, both.outside], [['a', 'c'], ['b', 'c']]);
+  assert.equal(types.type, NodeType.ExportStatement);
+  assert.deepEqual([types.typeOnly, types.names, types.outside], [true, ['A'], ['B']]);
+
+  // as is still a fine name everywhere else
+  parse('var as = 1; as++; print(as); import { as } from "x"; import as from "x";');
+  assert.throws(() => parse('import { a as } from "x";'), /Expected IDENTIFIER/);
+  assert.throws(() => parse('import a as b from "x";'), /Expected IDENTIFIER/);
+  assert.throws(() => parse('export a as b;'), /Expected SEMICOLON/);
+});
+
 test('source notes distinguish identical statements and stay out of JSON', () => {
   const [first, second] = parse('print(1);\nprint(1);').body;
   const start = sourceOf(first);

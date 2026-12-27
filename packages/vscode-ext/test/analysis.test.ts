@@ -1257,3 +1257,73 @@ test('offers the exports of a file through its default import', async t => {
   assert.equal(wrong.errors.length, 1);
   assert.match(wrong.errors[0].message, /stuff has no property 'func3'/);
 });
+
+test('knows both names of a renamed import', async t => {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'claw-renamed-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const main = path.join(root, 'main.claw');
+  const stuff = path.join(root, 'stuff.claw');
+  const code = 'function add(a, b) { return a + b; }\nstruct Point { x: number }\nexport { add, Point };';
+  writeFileSync(stuff, code);
+
+  const source = 'import { add as plus, Point as Spot } from "./stuff.claw";\n' +
+    'import { setPenColorToColor as ink } from "pen";\n' +
+    'var spot: Spot = { x: 1 };\nprint(plus(spot.x, 2));\nink("#ff0000");';
+  const analysis = await Analysis.create(source, false, main);
+  assert.deepEqual(analysis.syntax.errors, []);
+  assert.deepEqual(analysis.errors, []);
+
+  const visible = analysis.symbolsAt(source.length);
+  assert.deepEqual(visible.plus.parameters, ['a', 'b']);
+  assert.equal(visible.Spot.kind, 'type');
+  assert.equal(visible.ink.kind, 'function');
+  assert.equal(visible.add, undefined);
+
+  for (const name of ['add', 'plus']) {
+    const { file, range } = analysis.definitionAt(source.indexOf(name));
+    assert.deepEqual([file, range.start], [stuff, code.indexOf('add')]);
+  }
+
+  // importing something is not the same as exporting it
+  writeFileSync(path.join(root, 'user.claw'),
+    'import { add as plus } from "./stuff.claw";\nexport function twice(a) { return plus(a, a); }');
+  assert.deepEqual(Object.keys(analysis.importSymbols('./user.claw')), ['twice']);
+
+  const wrong = await Analysis.create('import { nope as yes } from "./stuff.claw";', false, main);
+  assert.equal(wrong.errors.length, 1);
+  assert.equal(wrong.errors[0].start, 9);
+});
+
+test('goes by the new name of a renamed export', async t => {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'claw-exports-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const main = path.join(root, 'main.claw');
+  const stuff = path.join(root, 'stuff.claw');
+  const code = 'function add(a, b) { return a + b; }\nstruct Point { x: number }\n' +
+    'export { add as plus, Point as Spot };';
+  writeFileSync(stuff, code);
+
+  const source = 'import stuff from "./stuff.claw";\nimport { plus, Spot } from "./stuff.claw";\n' +
+    'var spot: Spot = { x: 1 };\nprint(plus(spot.x, stuff.plus(1, 2)));';
+  const analysis = await Analysis.create(source, false, main);
+  assert.deepEqual(analysis.syntax.errors, []);
+  assert.deepEqual(analysis.errors, []);
+
+  const offered = analysis.importSymbols('./stuff.claw');
+  assert.deepEqual(Object.values(offered).map(({ name, kind }) => [name, kind]), [
+    ['plus', 'function'],
+    ['Spot', 'type']
+  ]);
+  assert.deepEqual(offered.plus.parameters, ['a', 'b']);
+
+  const start = code.indexOf('add');
+  assert.equal(analysis.definitionAt(source.indexOf('plus')).range.start, start);
+  const { stuff: whole } = analysis.symbolsAt(source.length);
+  assert.equal(whole.members.plus.definition.range.start, start);
+
+  const exporter = await Analysis.create(code, false, stuff);
+  assert.deepEqual(exporter.errors, []);
+  const spot = exporter.syntax.tokens.find(token => token.value === 'Spot');
+  assert.ok(exporter.syntax.typeTokens.includes(spot));
+  assert.equal(exporter.types.describe(exporter.types.facts(spot).hover), 'Point');
+});

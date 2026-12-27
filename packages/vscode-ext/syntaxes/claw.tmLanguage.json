@@ -60,6 +60,7 @@
     { "match": "\\bimport\\b", "name": "keyword.control.import.js" },
     { "match": "\\bexport\\b", "name": "keyword.control.export.js" },
     { "match": "\\bfrom\\b(?=\\s*['\"])", "name": "keyword.control.from.js" },
+    { "match": "(?<=\\w\\s)as(?=\\s+[a-zA-Z_])", "name": "keyword.control.as.js" },
     { "match": "\\btrue\\b", "name": "constant.language.boolean.true.js" },
     { "match": "\\bfalse\\b", "name": "constant.language.boolean.false.js" },
     { "match": "(?<!\\w)(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?", "name": "constant.numeric.decimal.js" },

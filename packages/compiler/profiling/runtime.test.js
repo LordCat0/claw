@@ -2927,3 +2927,111 @@ test('default imports hold everything a file exports', async () => {
     Dog
   }, modules), ['4', '5']);
 });
+
+test('renamed imports work like the originals', async () => {
+  const modules = {
+    stuff: `
+      enum Mode { Easy = "easy", Hard = "hard" }
+      struct Point { x: number, y: number }
+      var score = 3;
+      var other = 50;
+      list items = [1, 2];
+      function add(amount: number) { score += amount; return score; }
+      export { Mode, Point, score, other, items, add };
+    `,
+    wrapper: `
+      import whole from './stuff.claw';
+      import { add as more } from './stuff.claw';
+      export { whole, more };
+    `
+  };
+  const Sprite = `
+    import { score as other, other as score, items as things, add as plus } from './stuff.claw';
+    import { Mode as Level, Point as Spot, add, add as again } from './stuff.claw';
+    import { whole as stuff, more as extra } from './wrapper';
+
+    var items = "mine";
+    print(other);
+    print(score);
+    print(plus(2));
+    print(add(1) + again(1));
+    other++;
+    things.push(3);
+    print(things.contents);
+    print(items);
+    print(Level.Hard);
+    var spot: Spot = { x: other, y: 1 };
+    print(spot.x);
+    print(extra(10));
+    print(stuff.score);
+  `;
+
+  assert.deepEqual(await executeAll({
+    Sprite
+  }, modules), ['3', '50', '5', '13', '123', 'mine', 'hard', '8', '18', '18']);
+
+  // both sprites share one score, whatever they call it
+  const Cat = 'import { score as points } from "./stuff.claw"; points += 4; print(points);';
+  const Dog = 'import { score } from "./stuff.claw"; score += 1; print(score);';
+  assert.deepEqual(await executeAll({
+    Cat,
+    Dog
+  }, modules), ['4', '8']);
+});
+
+test('renamed exports work like the originals', async () => {
+  const modules = {
+    stuff: `
+      enum Mode { Easy = "easy", Hard = "hard" }
+      struct Point { x: number, y: number }
+      type Side = "left" | "right";
+      var score = 3;
+      var points = 50;
+      const var LIMIT = 9;
+      list items = [1, 2];
+      function add(amount: number) { score += amount; return score; }
+      export { Mode as Level, Point as Spot, score as points, points as score, LIMIT as MAX };
+      export { items as things, add, add as plus };
+      export type { Side as Way };
+    `,
+    wrapper: `
+      import stuff from './stuff.claw';
+      import { add as more } from './stuff.claw';
+      export { stuff as whole, more as extra };
+    `
+  };
+  const Sprite = `
+    import stuff from './stuff.claw';
+    import { Level, Spot, Way, points, score as fifty, MAX, things, add, plus } from './stuff.claw';
+    import { whole, extra } from './wrapper';
+
+    print(points);
+    print(fifty);
+    print(MAX);
+    print(add(1) + plus(1));
+    points++;
+    things.push(3);
+    print(stuff.things.contents);
+    print(Level.Hard);
+    print(stuff.Level.Easy);
+    var spot: Spot = { x: points, y: 1 };
+    var other: stuff.Spot = spot;
+    const var way: Way = "left";
+    print(other.x);
+    print(way);
+    print(extra(10));
+    print(whole.points);
+  `;
+
+  assert.deepEqual(await executeAll({
+    Sprite
+  }, modules), ['3', '50', '9', '9', '123', 'hard', 'easy', '6', 'left', '16', '16']);
+
+  // both sprites share one score, whatever they call it
+  const Cat = 'import { points } from "./stuff.claw"; points += 4; print(points);';
+  const Dog = 'import stuff from "./stuff.claw"; stuff.points += 1; print(stuff.points);';
+  assert.deepEqual(await executeAll({
+    Cat,
+    Dog
+  }, modules), ['4', '8']);
+});

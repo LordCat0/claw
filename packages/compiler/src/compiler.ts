@@ -6,7 +6,7 @@ import JSZip from 'jszip';
 import meta from '../package.json' with { type: 'json' };
 import { sourceOf } from './ast.ts';
 import turbowarp from './adapters/turbowarp.ts';
-import { Modules, type Module } from './modules.ts';
+import { Modules, type Module, type NamePair } from './modules.ts';
 import Conditions from './emit/conditions.ts';
 import Generator from './emit/generator.ts';
 import Scope from './emit/scope.ts';
@@ -382,7 +382,7 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
             code.debug.at(node, scope, () =>
               this.importNames(
                 node.source,
-                modules.names(node),
+                modules.pairs(node),
                 bindings,
                 scope
               )
@@ -390,7 +390,7 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
           }
         } else if (node.type === NodeType.ExportStatement) {
           this.exportNames(
-            modules.names(node),
+            modules.pairs(node),
             scope,
             published
           );
@@ -412,7 +412,7 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
   /**
    * adds the requested exports to the importing scope.
    * @param source - import specifier used in error messages.
-   * @param names - names requested by the import.
+   * @param pairs - names requested by the import.
    * @param bindings - bindings published by the imported module.
    * @param scope - scope receiving the names.
    * @returns {void}
@@ -420,16 +420,16 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
    */
   private importNames (
     source: string,
-    names: string[],
+    pairs: NamePair[],
     bindings: Bindings,
     scope: Scope
   ) {
-    for (const name of names) {
-      if (!Object.hasOwn(bindings, name)) {
-        throw new Error(`"${name}" is not exported from "${source}"`);
+    for (const { name, outside } of pairs) {
+      if (!Object.hasOwn(bindings, outside)) {
+        throw new Error(`"${outside}" is not exported from "${source}"`);
       }
 
-      scope.define(name, bindings[name]);
+      scope.define(name, bindings[outside]);
     }
   }
 
@@ -454,21 +454,21 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
 
   /**
    * collects the bindings that other modules can import.
-   * @param names - names requested by the export.
+   * @param pairs - names requested by the export.
    * @param scope - scope to resolve the names in.
    * @param published - output table for the module's exports.
    * @returns {void}
    * @throws {Error} when an exported name is not defined.
    */
-  private exportNames (names: string[], scope: Scope, published: Bindings) {
-    for (const name of names) {
+  private exportNames (pairs: NamePair[], scope: Scope, published: Bindings) {
+    for (const { name, outside } of pairs) {
       const binding = scope.resolve(name);
 
       if (!binding) {
         throw new Error(`"${name}" is not defined and cannot be exported.`);
       }
 
-      published[name] = binding;
+      published[outside] = binding;
     }
   }
 

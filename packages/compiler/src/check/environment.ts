@@ -79,6 +79,8 @@ export interface CheckedModule {
   source: TypeModule;
   values: Record<string, ValueType>;
   aliases: Record<string, TypeAlias>;
+  // what this file calls everything it exports, keyed by the name outside
+  exports: Record<string, string>;
   functions: (() => ValueType)[];
   // run these once every function in the module knows what it returns
   resultChecks: (() => void)[];
@@ -207,6 +209,7 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
       source,
       values: Object.create(null),
       aliases: Object.create(null),
+      exports: Object.create(null),
       functions: [],
       resultChecks: [],
       checking: true
@@ -932,8 +935,11 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
 
     for (const [index, name] of names.entries()) {
       const token = this.nameToken(statement, index);
-      const type = aliases?.[name];
-      const value = values && Object.hasOwn(values, name) ? values[name] : undefined;
+      const outside = statement.outside?.[index] ?? name;
+      const outsideToken = sourceOf(statement).outside?.[index] ?? token;
+      const type = aliases?.[outside];
+      const value =
+        values && Object.hasOwn(values, outside) ? values[outside] : undefined;
 
       if (type) {
         if (scope.aliases[name]) {
@@ -961,19 +967,48 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
         this.report(
           module,
           statement,
-          `${kind} '${name}' is not exported from '${source}'.`,
-          token
+          `${kind} '${outside}' is not exported from '${source}'.`,
+          outsideToken
         );
       }
 
-      this.hover(
-        token,
-        (!typeOnly && value) || type?.() || 'any',
-        type?.isEnum ? 'enum' : undefined
-      );
+      for (const part of [token, outsideToken]) {
+        this.hover(
+          part,
+          (!typeOnly && value) || type?.() || 'any',
+          type?.isEnum ? 'enum' : undefined
+        );
+      }
     }
 
     this.facts(statement).runtimeNames = runtime;
+  }
+
+  /**
+   * takes a name for an export, unless something else already goes by it.
+   * @param module - module exporting it.
+   * @param node - statement used for the error.
+   * @param name - what the module calls it.
+   * @param outside - what other files call it.
+   * @param token - where the outside name was written.
+   * @returns whether the name was free.
+   */
+  protected claimExport (
+    module: CheckedModule,
+    node: object,
+    name: string,
+    outside: string,
+    token: Token
+  ) {
+    module.exports[outside] ??= name;
+
+    if (module.exports[outside] === name) {
+      return true;
+    }
+
+    this.report(module, node, `'${outside}' is already exported.`, token);
+
+    return false;
   }
 
   /**
@@ -988,6 +1023,13 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
 
     for (const [index, name] of statement.names.entries()) {
       const token = this.nameToken(statement, index);
+      const outside = statement.outside?.[index] ?? name;
+      const outsideToken = sourceOf(statement).outside?.[index] ?? token;
+
+      if (!this.claimExport(module, statement, name, outside, outsideToken)) {
+        continue;
+      }
+
       const alias = this.lookup(scope, name, 'aliases');
       const value = statement.typeOnly
         ? undefined
@@ -995,10 +1037,11 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
       const enumToken = alias?.isEnum ? 'enum' : undefined;
 
       if (alias) {
-        module.aliases[name] = Object.assign(
+        module.aliases[outside] = Object.assign(
           () => {
             const type = alias();
             this.hover(token, value || type, enumToken);
+            this.hover(outsideToken, value || type, enumToken);
 
             return type;
           },
@@ -1009,7 +1052,7 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
       }
 
       if (value) {
-        module.values[name] = value;
+        module.values[outside] = value;
 
         if (!isEnum(value)) {
           runtime.push(name);
@@ -1027,6 +1070,7 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
       }
 
       this.hover(token, value, enumToken);
+      this.hover(outsideToken, value, enumToken);
     }
 
     this.facts(statement).runtimeNames = runtime;

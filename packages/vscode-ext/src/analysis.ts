@@ -514,6 +514,15 @@ export class Analysis {
         const declarations = dependency?.program.body.filter(statement => {
           return 'name' in statement || statement.type === NodeType.ImportStatement;
         }).flatMap(statement => sourceOf<SourceToken>(statement).names || []);
+        // names the other file only uses for its exports
+        const renamed: Record<string, string> = Object.create(null);
+        for (const statement of dependency?.program.body || []) {
+          if (statement.type === NodeType.ExportStatement) {
+            statement.outside?.forEach((name, index) => {
+              renamed[name] = statement.names[index];
+            });
+          }
+        }
         const { first, end } = this.syntax.spans.get(node);
         const sourceToken = this.syntax.tokens.find(token => {
           return token.start >= first.start && token.end <= end &&
@@ -529,10 +538,14 @@ export class Analysis {
           });
         }
         for (const [index, name] of node.names.entries()) {
-          const token = sourceOf<SourceToken>(node).names[index];
+          const notes = sourceOf<SourceToken>(node);
+          const token = notes.names[index];
+          const outside = node.outside?.[index] ?? name;
+          const outsideToken = notes.outside?.[index] ?? token;
           const type = this.types.facts(token).hover;
           const definitionOf = (name: string): Definition | undefined => {
-            const declaration = declarations?.findLast(token => token.value === name);
+            const local = renamed[name] ?? name;
+            const declaration = declarations?.findLast(token => token.value === local);
             return declaration && {
               file: importFile,
               range: declaration
@@ -543,19 +556,21 @@ export class Analysis {
           const definition = whole ? {
             file: importFile,
             range: { start: 0, end: 0 }
-          } : definitionOf(name);
+          } : definitionOf(outside);
           if (definition) {
-            this.definitions.push({
-              source: token,
-              target: definition
-            });
+            for (const source of new Set([token, outsideToken])) {
+              this.definitions.push({
+                source,
+                target: definition
+              });
+            }
           }
           if (!node.typeOnly && typeof type === 'object' && type.kind === 'enum') {
             this.defineEnum(scope, token, Object.keys(type.members).map(name => ({ name })), definition);
             continue;
           }
           if (node.typeOnly || (runtime && !runtime.includes(name))) {
-            this.syntax.typeTokens.push(token);
+            this.syntax.typeTokens.push(...new Set([token, outsideToken]));
             scope.types ||= [];
             scope.types.push({
               name,
@@ -572,8 +587,8 @@ export class Analysis {
               kind: 'object',
               members
             });
-          } else if (members && Object.hasOwn(members, name)) {
-            this.define(scope, token, members[name]);
+          } else if (members && Object.hasOwn(members, outside)) {
+            this.define(scope, token, members[outside]);
           } else {
             const symbol = this.importSymbol(node.source, type, definition);
             if (whole) {
@@ -584,21 +599,25 @@ export class Analysis {
             this.define(scope, token, symbol);
           }
         }
-        for (const token of sourceOf<SourceToken>(node).names) {
+        const { names, outside = names } = sourceOf<SourceToken>(node);
+        for (const [index, token] of names.entries()) {
           const symbol = [...(scope.types || []), ...scope.symbols].find(symbol => {
             return symbol.declaration === token;
           });
           if (symbol) {
-            this.importTokens.push({ token, kind: symbol.kind });
+            for (const part of new Set([token, outside[index]])) {
+              this.importTokens.push({ token: part, kind: symbol.kind });
+            }
           }
         }
         return false;
       }
       case NodeType.ExportStatement: {
         const runtime = this.types.facts(node).runtimeNames;
+        const { names, outside = names } = sourceOf<SourceToken>(node);
         for (const [index, name] of node.names.entries()) {
           if (node.typeOnly || (runtime && !runtime.includes(name))) {
-            this.syntax.typeTokens.push(sourceOf<SourceToken>(node).names[index]);
+            this.syntax.typeTokens.push(...new Set([names[index], outside[index]]));
           }
         }
         return false;
@@ -1075,15 +1094,16 @@ export class Analysis {
         const runtime = this.types.facts(statement).runtimeNames || [];
         for (const [index, name] of statement.names.entries()) {
           const token = sourceOf<SourceToken>(statement).names[index];
+          const outside = statement.outside?.[index] ?? name;
           const declared = this.declaredSymbol(dependency, name);
           const type = this.types.facts(token).hover;
           const symbol = declared || this.importSymbol(source, type);
           if (statement.typeOnly || (!runtime.includes(name) && symbol.kind !== 'enum')) {
             symbol.kind = 'type';
           }
-          symbols[name] = {
+          symbols[outside] = {
             ...symbol,
-            name,
+            name: outside,
             origin
           };
         }

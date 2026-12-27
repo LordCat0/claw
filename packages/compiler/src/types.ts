@@ -55,7 +55,8 @@ export const Keyword = {
   false: 'false',
   import: 'import',
   export: 'export',
-  type: 'type'
+  type: 'type',
+  as: 'as'
 } as const;
 export type Keyword = (typeof Keyword)[keyof typeof Keyword];
 
@@ -335,7 +336,10 @@ export interface ThrowStatement {
 
 export interface ImportStatement {
   type: typeof NodeType.ImportStatement;
+  // what this file calls each import
   names: string[];
+  // what other files call them, in the same order, only when `as` renamed something
+  outside?: string[];
   source: string;
   defaultImport: boolean;
   typeOnly?: boolean;
@@ -344,6 +348,8 @@ export interface ImportStatement {
 export interface ExportStatement {
   type: typeof NodeType.ExportStatement;
   names: string[];
+  // same deal as in imports
+  outside?: string[];
   typeOnly?: boolean;
 }
 

@@ -182,6 +182,13 @@ test('keeps parentheses around comparisons', () => {
   assert.equal(format('print((a==b)<c);print(a==(b<c));'), 'print((a == b) < c);\nprint(a == (b < c));\n');
 });
 
+test('formats renamed imports', () => {
+  assert.equal(
+    format('import {a  as b,c} from "x";import type{D as E}from"x";export{f  as g,h};'),
+    'import { a as b, c } from "x";\nimport type { D as E } from "x";\nexport { f as g, h };\n'
+  );
+});
+
 test('formats types from other files', () => {
   const tidy = 'var a: stuff.Point = { x: 1 };\nlist b: stuff.Point[] = [];\n' +
     'function f(c: stuff.Side | number) -> stuff.Side {\n  return c;\n}\n';
