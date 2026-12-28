@@ -802,7 +802,9 @@ export default class Sharing {
       const ids = [...chain(code.root, start)].slice(1);
 
       if (opening.firstBlock) {
-        this.insert(code, ids.find(id => this.pauses(code, id, false)), opening);
+        // other sprites still finish their turn after the project stops
+        const pause = ids.find(id => this.pauses(code, id, false)) ?? ids.at(-1);
+        this.insert(code, pause, opening);
       }
 
       for (const setup of setups) {
@@ -963,6 +965,11 @@ export default class Sharing {
     const { blocks } = code.root;
     const block = blocks[id];
     const parent = blocks[block.parent];
+
+    // code after a stop never runs, so leave it be
+    if (!parent) {
+      return;
+    }
 
     if (parent.next === id) {
       parent.next = firstBlock;

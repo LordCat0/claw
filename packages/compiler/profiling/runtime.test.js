@@ -1980,6 +1980,33 @@ test('sprites never wait for shared setup that got stopped', async () => {
   }, ['dog3']);
 });
 
+test('shared files can stop the project before a loop', async () => {
+  const use = name => `import { n } from "./state.claw"; n += 10; print("${name}" + n);`;
+  const quit = 'import quit from "./quit.claw";';
+  const run = async (state, expected, sources = { Cat: use('cat'), Dog: use('dog') }) => {
+    const output = await executeAll(sources, {
+      state: state + 'export { n };',
+      quit: 'project.stopAll(); while (true) {}'
+    });
+    assert.deepEqual(output, expected, state);
+  };
+
+  await run('var n = 1; throw 8; for (var i = 0; i < 2; i++) { n++; }', ['8']);
+
+  for (const nap of ['', 'wait(0.01);']) {
+    for (const rest of ['while (n < 3) { n++; }', 'while (true) { n++; }', 'n++; thread.stop(); n++;']) {
+      await run(`var n = 1; ${nap} print(n); project.stopAll(); ${rest}`, ['1']);
+    }
+  }
+
+  // owl still finishes its turn after the stop, and needs fresh variables on every green flag
+  await run('var n = 0; function up() { n++; } up();', ['owl11'], {
+    Owl: use('owl'),
+    Cat: quit,
+    Dog: quit + use('dog')
+  });
+});
+
 test('every sprite runs shared statements that act on it', async () => {
   const use = 'import { players, rounds } from "./spawn.claw"; wait(0.1); print(sprite.x + "," + players + "," + rounds);';
   const run = async (state, expected, modules = {}, extra = '') => {
