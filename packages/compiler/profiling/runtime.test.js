@@ -1978,6 +1978,13 @@ test('sprites never wait for shared setup that got stopped', async () => {
       'project.whenBroadcastReceived("quit", function() { sprite.stopOtherScripts(); });',
     Owl: 'wait(0.05); project.broadcast("quit");'
   }, ['dog3']);
+
+  // or while the others get a turn to read the old value
+  await run('var n = 1; sprite.x = n; n = 50; export { n };', {
+    Cat: use('cat') +
+      'project.whenBroadcastReceived("quit", function() { sprite.stopOtherScripts(); });',
+    Owl: 'project.broadcast("quit");'
+  }, ['dog50']);
 });
 
 test('shared files can stop the project before a loop', async () => {
@@ -2047,6 +2054,29 @@ test('every sprite runs shared statements that act on it', async () => {
   `, placed, nap, late);
   await run(`${join} if (players == 1) { waitUntil(rounds == 1); } ${round}`, placed);
   await run(`${join} if (players == 1) { thread.stop(); } ${round}`, ['100,2,1']);
+});
+
+test('every sprite reads shared variables before later setup changes them', async () => {
+  const states = {
+    'var n = 1; sprite.x = n; n = 50;': '1,50',
+    'list l = [1, 20]; var n = 0; sprite.x = l[0]; l.push(30); l.shift(); n = l.length;': '1,2',
+    'var n = 1; function get() { return n; } function set() { n = 50; } sprite.x = get(); set();': '1,50',
+    'var n = 1; sprite.x = n; n = 5; sprite.x += n; n = 50;': '6,50'
+  };
+  const use = name => `import { n } from "./state.claw"; wait(0.2); print("${name}" + sprite.x + "," + n);`;
+
+  for (const [state, expected] of Object.entries(states)) {
+    for (const moving of ['', 'sprite.goToFront();']) {
+      const output = await executeAll({
+        Cat: use('cat'),
+        Dog: use('dog') + moving,
+        Owl: use('owl')
+      }, {
+        state: `${state} export { n };`
+      });
+      assert.deepEqual(output.sort(), ['cat', 'dog', 'owl'].map(name => name + expected), state);
+    }
+  }
 });
 
 test('propertyOf finds shared variables next to others with the same name', async () => {

@@ -44,6 +44,8 @@ interface Step {
   once: boolean;
   // setup after it, which has to wait for this without holding up the other sprites
   next?: Setup;
+  // setup that starts here, because this changes something that every sprite reads first
+  held?: Setup;
   // what it declared
   binding?: Binding;
   // it runs before any sprite can pause
@@ -67,6 +69,8 @@ export interface Target {
   start: Scope;
   parts: Part[];
   early?: Part[];
+  // shared variables and lists that later setup should not change too soon
+  read?: string[];
 }
 
 const movesLayers = [
@@ -105,6 +109,26 @@ function mentions (node: object, properties: string[]): boolean {
       child => child && typeof child === 'object' && mentions(child, properties)
     )
   );
+}
+
+// ids of the variables and lists that a block uses
+function uses ({ fields, inputs }: ScratchBlock) {
+  const field = fields.VARIABLE ?? fields.LIST;
+
+  return Object.values(inputs)
+    .flatMap(input => input.slice(1))
+    .flatMap(value => Array.isArray(value) && Number(value[0]) > 11 ? [value[2]] : [])
+    .concat(field ? [field[1]] : [])
+    .map(String);
+}
+
+// ids of the variables and lists that blocks change
+function changes (blocks: ScratchBlock[]) {
+  return blocks
+    .filter(({ opcode }) =>
+      listWrites.includes(opcode) || /^data_(set|change)variable/.test(opcode)
+    )
+    .map(({ fields }) => String((fields.VARIABLE ?? fields.LIST)[1]));
 }
 
 function *chain ({ blocks }: Sprite, { firstBlock, lastBlock }: Scope) {
@@ -229,8 +253,13 @@ export default class Sharing {
 
     const { code, parts } = target;
     const { id } = sourceOf(node);
-    const { setup } = parts.at(-1);
     const known = this.steps[id];
+
+    if (known?.held) {
+      this.hold(target, known.held);
+    }
+
+    const { setup } = parts.at(-1);
 
     if (known?.once && this.runners(setup, known) === 1) {
       if (node.type === NodeType.VarDeclaration) {
@@ -251,9 +280,36 @@ export default class Sharing {
       code.calls.waiting.length > events,
       node.type === NodeType.VarDeclaration ? scope.bindings[node.name] : undefined
     ));
+
+    if (step.held) {
+      if (!known) {
+        this.hold(target, step.held);
+      }
+
+      // everyone gets a turn to read the old values
+      const turn = new Scope();
+      code.append(turn, {
+        opcode: 'control_wait',
+        inputs: {
+          DURATION: code.number(0)
+        }
+      });
+      parts.push({
+        scope: turn,
+        setup: step.held,
+        step
+      });
+    } else if (!step.once) {
+      const blocks = this.reach(code, scope.firstBlock);
+      const changed = changes(blocks);
+      target.read = (target.read ?? []).concat(
+        blocks.flatMap(uses).filter(id => !changed.includes(id))
+      );
+    }
+
     const part: Part = {
       scope: new Scope(),
-      setup,
+      setup: step.held ?? setup,
       step
     };
     code.extend(part.scope, scope);
@@ -269,17 +325,32 @@ export default class Sharing {
     }
   }
 
+  // sprites have read everything before this setup once they get to it
+  private hold (target: Target, setup: Setup) {
+    target.read = [];
+    target.parts.push({
+      scope: new Scope(),
+      setup
+    });
+  }
+
   // finds out who has to run a statement that was just built
   private classify (
-    { code, parts }: Target,
+    { code, parts, read }: Target,
     { group }: Setup,
     { firstBlock }: Scope,
     events: boolean,
     binding?: Binding
   ): Step {
-    const writes = this.changesStage(code, firstBlock);
+    const changed = this.changesStage(code, firstBlock);
+    const writes = changed.length > 0;
     // every sprite needs its own events, and has to move or change its looks by itself
     const once = writes && !events && !this.changesSprite(code, firstBlock);
+    // code after a stop never changes anything
+    const held =
+      once &&
+      changed.some(id => read?.includes(id)) &&
+      !parts.some(({ scope }) => code.endsWithStop(scope));
     // from here on, sprites can wait for each other or go separate ways
     const splits =
       !once && !!firstBlock && (writes || parts.some(({ step }) => step?.next));
@@ -287,6 +358,7 @@ export default class Sharing {
     return {
       once,
       next: splits ? this.setup(group) : undefined,
+      held: held ? this.setup(group) : undefined,
       binding
     };
   }
@@ -469,23 +541,12 @@ export default class Sharing {
   // a value that does not depend on anything can be set at any time
   private isConstant (code: Generator, first: string) {
     const found = this.reach(code, first);
-    const written = found
-      .filter(({ opcode }) =>
-        listWrites.includes(opcode) || /^data_(set|change)variable/.test(opcode)
-      )
-      .map(({ fields }) => (fields.VARIABLE ?? fields.LIST)[1]);
+    const written = changes(found);
 
-    return found.every(({ opcode, fields, inputs }) => {
-      const used = Object.values(inputs)
-        .flatMap(input => input.slice(1))
-        .flatMap(value => Array.isArray(value) && Number(value[0]) > 11 ? [value[2]] : []);
-      const field = fields.VARIABLE ?? fields.LIST;
-
-      return (
-        /^(data|operator)_/.test(opcode) &&
-        [...used, ...field ? [field[1]] : []].every(id => written.includes(id))
-      );
-    });
+    return found.every(block =>
+      /^(data|operator)_/.test(block.opcode) &&
+      uses(block).every(id => written.includes(id))
+    );
   }
 
   private find (
@@ -527,15 +588,9 @@ export default class Sharing {
   private changesStage (code: Generator, first: string) {
     const { variables, lists } = this.stage;
 
-    return this.reach(code, first).some(({ opcode, fields }) => {
-      if (/^data_(set|change)variable/.test(opcode)) {
-        return !!variables[String(fields.VARIABLE[1])];
-      }
-
-      const list = listWrites.includes(opcode) && String(fields.LIST[1]);
-
-      return list && list !== code.consoleList && !!lists[list];
-    });
+    return changes(this.reach(code, first)).filter(id =>
+      variables[id] || (id !== code.consoleList && lists[id])
+    );
   }
 
   private changesSprite (code: Generator, first: string) {
