@@ -2388,6 +2388,31 @@ test('arrows in list callbacks read the right struct loop item', async () => {
   assert.deepEqual(output, ['6,7,12', '1,2', '5,14', '5,6,11', '5,6,11', '4,9']);
 });
 
+test('struct loops follow their item when a few others get removed at once', async () => {
+  const cases = [
+    ['p.x == 1', 'ps.remove(3, two)', '11,12,13'],
+    ['p.x == 1', 'ps.remove(9, 2)', '11,12,13,14'],
+    ['p.x == 4', 'ps.splice(1, 2)', '11,14'],
+    ['p.x == 4', 'ps.remove(two - 1, two)', '11,14'],
+    ['p.x == 3', 'ps.splice(two, two)', '11,12'],
+    ['p.x == 2', 'ps.remove(0, 2)', '3,4'],
+    ['p.x == 2', 'ps.splice(0, 2, { x: 5 })', '5,3,14'],
+    ['p.x == 3', 'ps.splice(0, -two)', '11,12,13,14']
+  ];
+  const output = await execute(`
+    struct P { x: number }
+    list ps: P[] = [];
+    var two = 2;
+    wait(0);
+    ${cases.map(([when, change]) => `
+      ps = [{ x: 1 }, { x: 2 }, { x: 3 }, { x: 4 }];
+      for (var p of ps) { if (${when}) { ${change}; } p.x += 10; }
+      print(ps.map(p -> p.x).join());
+    `).join('')}
+  `);
+  assert.deepEqual(output, cases.map(([, , expected]) => expected));
+});
+
 const moving = `
   project.whenBroadcastReceived("shift", function() { ps.shift(); });
   project.whenBroadcastReceived("unshift", function() { ps.unshift({ x: 0, y: 0 }); });

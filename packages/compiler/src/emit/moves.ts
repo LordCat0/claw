@@ -466,9 +466,12 @@ export default class Moves {
    */
   private follow (id: string, item: Item) {
     const { code } = this;
-    const { blocks } = code.root;
+    const { root: { blocks }, procedures } = code;
     const { list, at, gone } = item;
-    const { opcode, inputs: { INDEX: position } } = blocks[id];
+    const { opcode, inputs, mutation } = blocks[id];
+    const position = inputs.INDEX;
+    const cut = mutation?.proccode.startsWith('listDelete@') &&
+      procedures.helpers.includes(procedures.definitions[mutation.proccode]);
     const after = (value: ScratchInput) => code.reporter('operator_gt', {
       OPERAND1: code.read(at),
       OPERAND2: value
@@ -487,6 +490,35 @@ export default class Moves {
     this.before(start, scope => {
       if (Array.isArray(position?.[1]) && position[1][1] === 'last') {
         code.branch(scope, code.equals(code.read(at), code.lists.length(list)), lost);
+
+        return;
+      }
+
+      if (cut) {
+        const [first, count] = Object.values(inputs);
+        const end = code.reporter('operator_add', {
+          NUM1: this.copy(first),
+          NUM2: this.copy(count)
+        });
+        const back = code.reporter('operator_subtract', {
+          NUM1: code.number(0),
+          NUM2: this.copy(count)
+        });
+        const step = new Scope();
+        code.change(at, back, step);
+
+        const moved = new Scope();
+        code.branch(moved, after(end), step, lost);
+
+        // a count below zero removes nothing, so the item stays put
+        const reached = code.reporter('operator_and', {
+          OPERAND1: after(this.copy(first)),
+          OPERAND2: code.reporter('operator_gt', {
+            OPERAND1: this.copy(count),
+            OPERAND2: code.number(0)
+          })
+        });
+        code.branch(scope, reached, moved);
 
         return;
       }
