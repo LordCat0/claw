@@ -1069,6 +1069,17 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
         );
       }
 
+      // types can leave early, but an enum has values to pack first
+      if (alias?.isEnum && !value && !statement.typeOnly) {
+        const early = this.early(name, scope, token);
+
+        if (early) {
+          this.report(module, statement, early, token);
+          // whoever imports it did nothing wrong
+          module.values[outside] = 'any';
+        }
+      }
+
       this.hover(token, value, enumToken);
       this.hover(outsideToken, value, enumToken);
     }

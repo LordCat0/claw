@@ -355,6 +355,33 @@ test('names used before their declaration say what to move', async () => {
   }
 });
 
+test('enums cannot be exported before their declaration', async () => {
+  const main = 'import { Mode } from "./a";\nprint(Mode.A);';
+
+  await assert.rejects(build({
+    'main.claw': main,
+    'a.claw': 'export { Mode };\nenum Mode { A, B }'
+  }), error => {
+    assert.equal(
+      basename((error as Error).message),
+      'a.claw:1:10: "Mode" is declared further down, on line 2. Move this below it.'
+    );
+
+    return true;
+  });
+
+  await build({
+    'main.claw': main,
+    'a.claw': 'enum Mode { A, B }\nexport { Mode };'
+  });
+
+  // types never have to wait
+  await build({
+    'main.claw': 'import { Mode, P } from "./a";\nvar p: P = { x: 1 };\nvar mode: Mode = 0;',
+    'a.claw': 'export { P };\nexport type { Mode };\nstruct P { x: number }\nenum Mode { A, B }'
+  });
+});
+
 test('functions can use names from further down when they are called later', async () => {
   const sources = [
     'function a() { b(); }\nfunction b() {}\na();',
