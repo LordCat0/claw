@@ -81,6 +81,21 @@ export default class Flow {
   }
 
   /**
+   * checks for a break or continue that has no loop or switch to leave.
+   * @param node - statement to inspect.
+   * @param scope - scope the statement is in.
+   * @returns whether emitting the statement ends in an error.
+   */
+  stray (node: Statement, scope: Scope) {
+    const exits = this.exits(node);
+
+    return (
+      ((exits & Break) && scope.breakState === undefined) ||
+      ((exits & Continue) && scope.loopState === undefined)
+    );
+  }
+
+  /**
    * checks that the loop or switch has not been marked as finished.
    * @param state - loop or switch state variable.
    * @returns a reporter testing whether the state is below the finished marker.
@@ -115,10 +130,12 @@ export default class Flow {
       scope.temporaries.next = mark;
 
       if (
-        code.endsWithStop(scope) ||
-        node.type === NodeType.BreakStatement ||
-        node.type === NodeType.ContinueStatement ||
-        i === body.length - 1
+        (code.endsWithStop(scope) ||
+          node.type === NodeType.BreakStatement ||
+          node.type === NodeType.ContinueStatement ||
+          i === body.length - 1) &&
+        // code that never runs still has to make sense
+        !body.slice(i + 1).some(child => this.stray(child, scope))
       ) {
         return;
       }

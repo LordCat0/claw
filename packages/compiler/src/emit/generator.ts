@@ -43,7 +43,7 @@ export default class Generator extends Blocks {
   readonly lists = new ListOperations(this);
   readonly procedures = new Procedures(this);
   readonly calls = new Calls(this);
-  private flow = new Flow(this);
+  readonly flow = new Flow(this);
   readonly moves = new Moves(this);
   readonly operators = new Operators(this);
   readonly strings = new Strings(this);

@@ -260,6 +260,22 @@ test('build errors point at the line that broke', async () => {
     [
       'if (sprite.x) {\n  break;\n}',
       'main.claw:2:3: "break" can only be used inside a loop or switch.'
+    ],
+    [
+      'try { print(0); } catch {\n  break;\n}',
+      'main.claw:2:3: "break" can only be used inside a loop or switch.'
+    ],
+    [
+      'try { throw 1; } catch {\n  project.stopAll();\n  break;\n}\nprint(1);',
+      'main.claw:3:3: "break" can only be used inside a loop or switch.'
+    ],
+    [
+      'function f() {\n  try { print(0); } catch (e) { print(e); break; }\n  print(1);\n}\nf();',
+      'main.claw:2:43: "break" can only be used inside a loop or switch.'
+    ],
+    [
+      'switch (sprite.x) {\n  case 1:\n    try { print(0); } catch { continue; }\n    print(1);\n}',
+      'main.claw:3:31: "continue" can only be used inside a loop.'
     ]
   ];
 
