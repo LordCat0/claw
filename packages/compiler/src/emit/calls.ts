@@ -1,6 +1,7 @@
 import {
   NodeType,
   isList,
+  type BlockOptions,
   type CallArguments,
   type CallExpression,
   type Expression,
@@ -200,6 +201,14 @@ export default class Calls {
       throw new Error('Compiler variables are private.');
     }
 
+    if (
+      block.opcode === 'sensing_of' &&
+      block.inputs.OBJECT[0] !== 1 &&
+      code.contested.includes(String(block.fields.PROPERTY[0]).split('.')[0])
+    ) {
+      return [this.lookup(fn, args, block, scope)];
+    }
+
     if (fn.blockType === 'hat') {
       const id = code.insertBlock(block);
       const node = expressions[fn.args.indexOf('body')];
@@ -242,6 +251,38 @@ export default class Calls {
     }
 
     return [code.append(scope, block)];
+  }
+
+  /**
+   * reads a variable of whichever sprite a name turns out to be, or of the stage.
+   * the stage calls its variable something else, so it needs a block of its own.
+   * @param fn - propertyOf binding.
+   * @param args - arguments with the property and the name.
+   * @param block - block that reads it from a sprite.
+   * @param scope - scope receiving the check.
+   * @returns the value that was found.
+   */
+  private lookup (
+    fn: FunctionBinding,
+    args: CallArguments,
+    block: BlockOptions,
+    scope: Scope
+  ) {
+    const { code } = this;
+    const who = code.capture(args.inputs[1], scope);
+    const result = code.temporary(scope);
+    const stage = fn.create({
+      ...args,
+      fields: [args.fields[0], ['_stage_', null]]
+    }, code);
+    const yes = new Scope();
+    const no = new Scope();
+    block.inputs.OBJECT = [3, who[1], block.inputs.OBJECT[2]];
+    code.write(result, code.report(stage), yes);
+    code.write(result, code.report(block), no);
+    code.branch(scope, code.equals(who, [1, [10, '_stage_']]), yes, no);
+
+    return code.read(result);
   }
 
   /**

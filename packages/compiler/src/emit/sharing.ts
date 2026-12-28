@@ -213,6 +213,32 @@ export default class Sharing {
     return module !== ordered.at(-1) && !!this.shared[module.file];
   }
 
+  /**
+   * finds names that the stage and a sprite could both have a variable for.
+   * @returns the names used by both, without any that propertyOf reads as something else.
+   */
+  contested () {
+    const stage: string[] = [];
+    const own: string[] = [];
+
+    for (const { sprite, ordered } of this.targets) {
+      const { program, dependencies } = ordered.at(-1);
+      const mine = sprite === this.stage ? stage : own;
+      mine.push(...program.inlined?.map(({ name }) => name) ?? []);
+
+      for (const node of program.body) {
+        if (node.type === NodeType.VarDeclaration) {
+          mine.push(node.name);
+        } else if (node.type === NodeType.ImportStatement) {
+          const shared = this.shared[dependencies[node.source]?.file];
+          (shared ? stage : mine).push(...node.names);
+        }
+      }
+    }
+
+    return own.filter(name => stage.includes(name) && !builtIn.includes(name));
+  }
+
   private storage (node: object) {
     return (this.names[sourceOf(node).id] ??= Object.create(null));
   }

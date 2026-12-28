@@ -231,6 +231,7 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
     }
 
     const sharing = new Sharing(targets, this.stage);
+    const contested = sharing.contested();
 
     for (const item of sharing.targets) {
       this.root = item.sprite;
@@ -242,6 +243,7 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
         debug,
         this.id
       );
+      item.code.contested = contested;
       this.emitTarget(modules, item, sharing, base);
       sharing.plan(item);
     }

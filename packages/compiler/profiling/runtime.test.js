@@ -2121,7 +2121,12 @@ test('propertyOf tells the stage and sprites with the same names apart', async (
     for (const var name of ["Cat", "_stage_"]) {
       print(project.propertyOf("size", name));
       print(project.propertyOf("lives", name));
+      print(project.propertyOf("score", name) + project.propertyOf("score", name));
     }
+    var turn = 0;
+    function next() { turn++; return turn == 2 ? "_stage_" : "Cat"; }
+    while (project.propertyOf("score", next()) == 2) { print("cat"); }
+    print(turn);
   `;
   const output = await executeAll({
     Stage: 'var score = 1; var size = 4; var lives = 9; variables.show("score");',
@@ -2129,7 +2134,9 @@ test('propertyOf tells the stage and sprites with the same names apart', async (
     Dog: `var score = 5; ${lookup}`
   });
 
-  assert.deepEqual(output, ['1', '4', '2', '100', '2', '5', '100', '0', '4', '9']);
+  assert.deepEqual(output, [
+    '1', '4', '2', '100', '2', '5', '100', '0', '4', '4', '9', '2', 'cat', '2'
+  ]);
 });
 
 test('arrows can run blocks that return nothing', async () => {
