@@ -2412,6 +2412,41 @@ test('struct loops follow their item while other sprites move the list', async (
   );
 });
 
+const hurting = `
+  project.whenBroadcastReceived("hurt", function() { ps[ps.length - 1].y -= 5; });
+`;
+const removing = `
+  for (var p, i of ps) {
+    if (i == 2) {
+      project.broadcastAndWait("hurt");
+      print(p.y);
+      ps.remove(0);
+      p.y += 1;
+      project.broadcastAndWait("hurt");
+      p.y += 1;
+      print(p.x + "," + p.y);
+      ps.pop();
+      project.broadcastAndWait("hurt");
+      p.y += 1;
+      print(p.y);
+    }
+  }
+  for (var p of ps) { print(p.x + "," + p.y); }
+`;
+
+test('struct loops notice when other scripts change their item', async () => {
+  const names = 'import { P, ps } from "./items.claw";';
+  const modules = {
+    items: `${items} export { P, ps };`
+  };
+  const clone = `sprite.whenCloned(function() { ${removing} }); sprite.createClone();`;
+  const Dog = names + hurting;
+  const changed = ['25', '3,22', '23', '2,15'];
+  assert.deepEqual(await execute(items + hurting + removing), changed);
+  assert.deepEqual(await executeAll({ Cat: names + removing, Dog }, modules), changed);
+  assert.deepEqual(await executeAll({ Cat: names + clone, Dog }, modules), changed);
+});
+
 test('clones never write to the wrong item of a list that moved', async () => {
   const names = 'import { P, ps } from "./items.claw";';
   const output = await executeAll({

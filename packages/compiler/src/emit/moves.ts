@@ -183,7 +183,7 @@ export default class Moves {
    * @param uses - blocks that use the loop's item.
    * @param codes - generators of every sprite.
    * @param cloned - whether clones can run the loop's own script at the same time.
-   * @returns the changes by script, or nothing when the list stays put.
+   * @returns the changes by script, or nothing when no other script gets a turn.
    */
   private elsewhere (
     { list, first }: StructLoop,
@@ -214,7 +214,7 @@ export default class Moves {
       changes.moves = changes.moves.filter(id => !setups.includes(id));
     }
 
-    return found.some(({ moves }) => moves.length) ? found : [];
+    return found;
   }
 
   // whether clones of this sprite could be around
@@ -246,8 +246,9 @@ export default class Moves {
     const shared = code.root !== stage && !!stage.lists[list.field[1]];
     const cloned = shared && this.cloned(codes);
     const others = this.elsewhere(loop, uses, codes, cloned);
+    const shifted = others.some(({ moves }) => moves.length);
 
-    if (!others.length && (!moves.length || !this.usedAfter(first, moves, uses))) {
+    if (!shifted && (!moves.length || !this.usedAfter(first, moves, uses))) {
       return;
     }
 
@@ -256,7 +257,7 @@ export default class Moves {
     const saves = uses.filter(id => blocks[id].opcode === replace);
     const reads = uses.filter(id => !saves.includes(id));
     // other sprites have to reach these, but clones need their own
-    const sprite = shared && !cloned && others.length ? stage : code.root;
+    const sprite = shared && !cloned && shifted ? stage : code.root;
     // a copy would miss changes to these
     const live = type.fields.map((_, i) =>
       others.some(({ code, edits }) =>
@@ -283,7 +284,7 @@ export default class Moves {
       gone
     };
     // clones only find out that the list moved, not where their item went
-    const moved = at && cloned && others.length &&
+    const moved = at && cloned && shifted &&
       code.variable('$moved', undefined, false, stage);
     const seen = moved && code.variable('$seen', scope);
     const place = () => moved
