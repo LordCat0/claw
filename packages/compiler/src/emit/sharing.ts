@@ -214,29 +214,31 @@ export default class Sharing {
   }
 
   /**
-   * finds names that the stage and a sprite could both have a variable for.
-   * @returns the names used by both, without any that propertyOf reads as something else.
+   * finds names of variables on the stage that could be another variable for some sprite.
+   * @returns the names, without any that propertyOf reads as something else.
    */
   contested () {
-    const stage: string[] = [];
     const own: string[] = [];
+    const stage: Record<string, string[]> = Object.create(null);
 
-    for (const { sprite, ordered } of this.targets) {
-      const { program, dependencies } = ordered.at(-1);
-      const mine = sprite === this.stage ? stage : own;
-      mine.push(...program.inlined?.map(({ name }) => name) ?? []);
+    for (const target of this.targets) {
+      for (const module of target.ordered) {
+        const { body, inlined = [] } = module.program;
+        const names = [...body, ...inlined].flatMap(node =>
+          node.type === NodeType.VarDeclaration ? [node.name] : []
+        );
 
-      for (const node of program.body) {
-        if (node.type === NodeType.VarDeclaration) {
-          mine.push(node.name);
-        } else if (node.type === NodeType.ImportStatement) {
-          const shared = this.shared[dependencies[node.source]?.file];
-          (shared ? stage : mine).push(...node.names);
+        if (target.sprite === this.stage || this.shares(target, module)) {
+          stage[module.file] = names;
+        } else {
+          own.push(...names);
         }
       }
     }
 
-    return own.filter(name => stage.includes(name) && !builtIn.includes(name));
+    return Object.values(stage).flat().filter((name, i, names) =>
+      !builtIn.includes(name) && (own.includes(name) || names.indexOf(name) !== i)
+    );
   }
 
   private storage (node: object) {
@@ -625,8 +627,9 @@ export default class Sharing {
       countWrites(sprite.blocks, writes);
     }
 
-    for (const { sprite } of targets) {
+    for (const { sprite, code } of targets) {
       this.redirect(sprite);
+      this.checkStage(code);
     }
 
     for (const target of targets) {
@@ -1057,13 +1060,16 @@ export default class Sharing {
     block.parent = lastBlock;
   }
 
+  // everything propertyOf can look at, with the stage last
+  private sprites () {
+    const { stage, targets } = this;
+
+    return [...new Set(targets.map(({ sprite }) => sprite)).add(stage)];
+  }
+
   // tells propertyOf which scratch variable it is looking for
   private redirect ({ blocks }: Sprite) {
     const { stage } = this;
-    const sprites = [
-      ...this.targets.map(({ sprite }) => sprite).filter(sprite => sprite !== stage),
-      stage
-    ];
 
     for (const { opcode, fields, inputs } of Object.values(blocks)) {
       if (opcode !== 'sensing_of') {
@@ -1074,7 +1080,7 @@ export default class Sharing {
       const shadow = String(inputs.OBJECT.at(-1));
       const menu = blocks[shadow].fields;
       const literal = inputs.OBJECT[0] === 1;
-      const found = sprites
+      const found = this.sprites()
         .filter(sprite =>
           !literal || menu.OBJECT[0] === (sprite === stage ? '_stage_' : sprite.name)
         )
@@ -1099,6 +1105,47 @@ export default class Sharing {
       // and the stage only gets it when no sprite needs it
       for (const { entry } of own.length ? own : found.slice(-1)) {
         entry[0] = property;
+      }
+    }
+  }
+
+  // propertyOf only looks on the sprite itself, so names that lead to the stage get a check
+  private checkStage (code: Generator) {
+    const { stage } = this;
+
+    for (const { id, property, who, result } of code.calls.lookups) {
+      // names of the sprites that get to each variable
+      const found: Record<string, string[]> = Object.create(null);
+
+      for (const sprite of this.sprites()) {
+        const variable = this.lookup(sprite, property);
+
+        if (variable) {
+          found[variable.id] ??= [];
+          found[variable.id].push(sprite === stage ? '_stage_' : sprite.name);
+        }
+      }
+
+      // with only one variable around, propertyOf already goes to the right place
+      if (Object.keys(found).length < 2) {
+        continue;
+      }
+
+      for (const [variable, names] of Object.entries(found)) {
+        const entry = stage.variables[variable];
+
+        if (!entry) {
+          continue;
+        }
+
+        const [first, ...others] = names.map(name => code.equals(who, [1, [10, name]]));
+        const test = others.reduce((either, next) => code.reporter('operator_or', {
+          OPERAND1: either,
+          OPERAND2: next
+        }), first);
+        const body = new Scope();
+        code.write(result, [3, [12, entry[0], variable], [10, '']], body);
+        code.moves.after(id, scope => code.branch(scope, test, body));
       }
     }
   }

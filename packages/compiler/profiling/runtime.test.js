@@ -2139,6 +2139,37 @@ test('propertyOf tells the stage and sprites with the same names apart', async (
   ]);
 });
 
+test('propertyOf follows a stored name to shared variables', async () => {
+  const modules = {
+    one: 'export var score = 4; score += 1;',
+    two: 'export var score = 8; score += 1;',
+    middle: 'import { score } from "./one"; export { score };'
+  };
+  const lookup = `
+    wait(0.05);
+    for (const var name of ["_stage_", "Cat", "Dog", "Owl", "Bee", "Fox"]) {
+      print(project.propertyOf("score", name));
+    }
+  `;
+  const shared = file => `import { score } from "./${file}"; var mine = score;`;
+  const sprites = {
+    Cat: shared('middle') + lookup,
+    Dog: shared('one'),
+    Owl: shared('two'),
+    Bee: shared('two'),
+    Fox: 'var score = 1; score += 1;'
+  };
+
+  assert.deepEqual(await executeAll({
+    ...sprites,
+    Stage: 'var score = 99; score += 1;'
+  }, modules), ['100', '5', '5', '9', '9', '2']);
+  assert.deepEqual(await executeAll({
+    ...sprites,
+    Stage: shared('two')
+  }, modules), ['9', '5', '5', '9', '9', '2']);
+});
+
 test('arrows can run blocks that return nothing', async () => {
   const output = await execute(`
     list l = [1, 2];

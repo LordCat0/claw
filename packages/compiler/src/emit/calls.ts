@@ -7,15 +7,26 @@ import {
   type Expression,
   type FunctionBinding,
   type ListBinding,
-  type ScratchInput
+  type ScratchInput,
+  type VariableBinding
 } from '../types.ts';
 import { structType } from '../type-checker.ts';
 import { colorError } from '../util/color.ts';
 import Scope, { Script } from './scope.ts';
 import type Generator from './generator.ts';
 
+// a propertyOf call where only the running project knows which sprite it means
+interface Lookup {
+  // the block that saves what it found
+  id: string;
+  property: string;
+  who: ScratchInput;
+  result: VariableBinding;
+}
+
 export default class Calls {
   private code: Generator;
+  readonly lookups: Lookup[] = [];
   readonly waiting: (() => void)[] = [];
 
   constructor (code: Generator) {
@@ -206,7 +217,7 @@ export default class Calls {
       block.inputs.OBJECT[0] !== 1 &&
       code.contested.includes(String(block.fields.PROPERTY[0]).split('.')[0])
     ) {
-      return [this.lookup(fn, args, block, scope)];
+      return [this.lookup(block, args.inputs[1], scope)];
     }
 
     if (fn.blockType === 'hat') {
@@ -254,33 +265,25 @@ export default class Calls {
   }
 
   /**
-   * reads a variable of whichever sprite a name turns out to be, or of the stage.
-   * the stage calls its variable something else, so it needs a block of its own.
-   * @param fn - propertyOf binding.
-   * @param args - arguments with the property and the name.
-   * @param block - block that reads it from a sprite.
-   * @param scope - scope receiving the check.
+   * reads a variable of whichever sprite a name turns out to be.
+   * some of them could keep it on the stage, so those get added once every sprite is built.
+   * @param block - propertyOf block.
+   * @param name - name of the sprite.
+   * @param scope - scope receiving the lookup.
    * @returns the value that was found.
    */
-  private lookup (
-    fn: FunctionBinding,
-    args: CallArguments,
-    block: BlockOptions,
-    scope: Scope
-  ) {
+  private lookup (block: BlockOptions, name: ScratchInput, scope: Scope) {
     const { code } = this;
-    const who = code.capture(args.inputs[1], scope);
+    const property = String(block.fields.PROPERTY[0]);
+    const who = code.capture(name, scope);
     const result = code.temporary(scope);
-    const stage = fn.create({
-      ...args,
-      fields: [args.fields[0], ['_stage_', null]]
-    }, code);
-    const yes = new Scope();
-    const no = new Scope();
     block.inputs.OBJECT = [3, who[1], block.inputs.OBJECT[2]];
-    code.write(result, code.report(stage), yes);
-    code.write(result, code.report(block), no);
-    code.branch(scope, code.equals(who, [1, [10, '_stage_']]), yes, no);
+    this.lookups.push({
+      id: code.write(result, code.report(block), scope),
+      property,
+      who,
+      result
+    });
 
     return code.read(result);
   }

@@ -49,7 +49,7 @@ export default class Generator extends Blocks {
   readonly strings = new Strings(this);
   // while and waitUntil loops, which can go on for as long as they like
   readonly openLoops: string[] = [];
-  // names that both the stage and a sprite use for a variable
+  // variable names that could mean something else for every sprite
   contested: string[] = [];
   // blocks that hold the script until shared modules are ready
   readonly gates: string[] = [];

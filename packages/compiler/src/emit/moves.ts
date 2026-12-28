@@ -610,7 +610,13 @@ export default class Moves {
     );
   }
 
-  private after (id: string, emit: (scope: Scope) => void) {
+  /**
+   * adds blocks right after another one.
+   * @param id - block they come after.
+   * @param emit - builds the blocks.
+   * @returns {void}
+   */
+  after (id: string, emit: (scope: Scope) => void) {
     const { blocks } = this.code.root;
     const { next } = blocks[id];
     const scope = new Scope();
