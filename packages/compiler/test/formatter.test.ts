@@ -187,6 +187,10 @@ test('formats renamed imports', () => {
     format('import {a  as b,c} from "x";import type{D as E}from"x";export{f  as g,h};'),
     'import { a as b, c } from "x";\nimport type { D as E } from "x";\nexport { f as g, h };\n'
   );
+  assert.equal(
+    format('import{type  A,type B  as C,type}from"x";'),
+    'import { type A, type B as C, type } from "x";\n'
+  );
 });
 
 test('formats types from other files', () => {

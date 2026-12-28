@@ -154,6 +154,19 @@ test('imports and exports can rename things with as', () => {
   assert.equal(type.type, NodeType.ImportStatement);
   assert.deepEqual([type.typeOnly, type.names, type.outside], [true, ['B'], ['A']]);
 
+  const [inline, mixed] = parse(
+    'import { type A as B, type C } from "x"; import { type A, type, type as t } from "x";'
+  ).body;
+  assert.equal(inline.type, NodeType.ImportStatement);
+  assert.deepEqual([inline.typeOnly, inline.names, inline.outside], [true, ['B', 'C'], ['A', 'C']]);
+  assert.equal(mixed.type, NodeType.ImportStatement);
+  assert.deepEqual(
+    [mixed.typeOnly, mixed.types, mixed.names],
+    [undefined, [true, false, false], ['A', 'type', 't']]
+  );
+  assert.throws(() => parse('import type { type A } from "x";'), /Expected RBRACE/);
+  assert.throws(() => parse('export { type A };'), /Expected RBRACE/);
+
   const [bare, both, types] = parse(
     'export { a, b }; export { a as b, c }; export type { A as B };'
   ).body;

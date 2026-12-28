@@ -286,9 +286,7 @@ export class Modules {
    * @returns whether the imported module needs to run.
    */
   runtime (node: ImportStatement) {
-    const names = this.names(node);
-
-    return !node.typeOnly && (!node.names.length || names.length > 0);
+    return !node.typeOnly;
   }
 
   /**

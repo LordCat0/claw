@@ -1192,6 +1192,65 @@ test('renamed imports cost nothing and explain mistakes', async () => {
   }
 });
 
+test('files with only types cost nothing to import', async () => {
+  const modules = {
+    kinds: `
+      import { Size } from "./sizes.claw";
+      export enum Mode { Easy, Hard }
+      export struct Point { x: number }
+      export type Side = "left" | "right";
+      export { Size };
+    `,
+    sizes: 'export enum Size { Small, Big }',
+    game: 'export enum Level { Low, High } export var score = 1;'
+  };
+  const directory = await mkdtemp(join(tmpdir(), 'claw-types-'));
+
+  try {
+    for (const [name, source] of Object.entries(modules)) {
+      await writeFile(join(directory, `${name}.claw`), source);
+    }
+
+    const project = async (line: string) => {
+      const sprites: Record<string, { script: string }> = {};
+
+      for (const name of ['Cat', 'Dog', 'Stage']) {
+        const script = join(directory, `${name}.claw`);
+        await writeFile(script, `${line} var spot = 1; wait(1); print("${name}" + spot);`);
+        sprites[name] = {
+          script
+        };
+      }
+
+      const compiler = new Compiler();
+      await compiler.compile(sprites);
+
+      return compiler.targets.map(({ blocks, variables }) => [
+        Object.values(blocks).map(({ opcode }) => opcode),
+        Object.values(variables).map(([name]) => name)
+      ]);
+    };
+
+    assert.deepEqual(
+      await project('import { Mode, Point, Side, Size } from "./kinds.claw";'),
+      await project('')
+    );
+    await assert.rejects(
+      project('import { type Level, score } from "./game.claw"; print(Level.Low);'),
+      /Type 'Level' cannot be used as a value/
+    );
+    await assert.rejects(
+      project('import { type score, Level } from "./game.claw";'),
+      /:1:15: Type 'score' is not exported/
+    );
+  } finally {
+    await rm(directory, {
+      recursive: true,
+      force: true
+    });
+  }
+});
+
 test('renamed exports cost nothing and explain mistakes', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'claw-exports-'));
 

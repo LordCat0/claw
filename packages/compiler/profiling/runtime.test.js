@@ -3116,6 +3116,42 @@ test('default imports hold everything a file exports', async () => {
   }, modules), ['4', '5']);
 });
 
+test('files run for enums and structs unless they are imported as types', async () => {
+  const modules = {
+    g: `
+      print("loaded");
+      project.whenBroadcastReceived("go", function() { print("event"); });
+      export enum Mode { A, B }
+      export struct P { x: number }
+      export var lives = 3;
+    `,
+    names: 'var type = 7; export { type };'
+  };
+  const go = 'project.broadcastAndWait("go");';
+
+  for (const [source, expected] of [
+    ['import { Mode } from "./g"; print(Mode.B);', ['loaded', '1', 'event']],
+    ['import { P } from "./g"; var p: P = { x: 5 }; print(p.x);', ['loaded', '5', 'event']],
+    ['import type { Mode } from "./g"; var mode: Mode = 1; print(mode);', ['1']],
+    ['import { type Mode, type P as Q } from "./g"; var q: Q = { x: 6 }; print(q.x);', ['6']],
+    ['import { type Mode, lives } from "./g"; var mode: Mode = 1; print(lives + mode);', ['loaded', '4', 'event']],
+    ['import { lives, type Mode as M } from "./g"; var mode: M = 0; print(lives + mode);', ['loaded', '3', 'event']],
+    ['import { type } from "./names"; print(type);', ['7']],
+    ['import { type as as } from "./names"; print(as);', ['7']]
+  ]) {
+    assert.deepEqual(await executeAll({
+      Sprite: source + go
+    }, modules), expected, source);
+  }
+
+  assert.deepEqual(await executeAll({
+    Sprite: 'import { Mode } from "./middle";' + go
+  }, {
+    ...modules,
+    middle: 'import { Mode } from "./g"; export { Mode };'
+  }), ['loaded', 'event']);
+});
+
 test('renamed imports work like the originals', async () => {
   const modules = {
     stuff: `
