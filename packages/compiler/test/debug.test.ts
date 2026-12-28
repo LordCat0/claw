@@ -799,6 +799,11 @@ var p: P = { a: 1 };
     'print(-|f(1));',
     'print(!|f(1));',
     'print(x && |f(1));',
+    'x && |f(1);',
+    'x && x && |f(1);',
+    'x ? x && |f(1) : 2;',
+    'xs.forEach(y -> y && |f(y));',
+    'function g(y) { y && |g(y - 1); }',
     'x && (|f(1) || x);',
     '|f(1) + 1;',
     'print(|f(1));',
@@ -851,6 +856,7 @@ var p: P = { a: 1 };
   ].map(source => [source, '"f" does not return a value.']);
   cases.push(
     ['print(|print(1));', '"print" does not return a value.'],
+    ['x && |print(1);', '"print" does not return a value.'],
     ['var y = |sprite.move(1);', '"move" does not return a value.'],
     ['function unused() { return 1 + |sprite.move(1); }', '"move" does not return a value.'],
     ['print(|xs.show());', '"show" does not return a value.'],
@@ -883,9 +889,6 @@ test('functions that return nothing can still be called where the result is not 
     'f(1);',
     'x ? f(1) : f(2);',
     'x ? f(1) : 2;',
-    'x && f(1);',
-    'x || f(1);',
-    'x && x && f(1);',
     'for (var i = 0; i < 3; f(i)) { i++; }',
     'print(true ? 1 : f(1));',
     'xs.forEach(f);',
@@ -893,7 +896,6 @@ test('functions that return nothing can still be called where the result is not 
     'xs.forEach(y -> print(y));',
     'xs.forEach(y -> f(y));',
     'xs.forEach(y -> y ? f(y) : 1);',
-    'xs.forEach(y -> y && f(y));',
     'xs.forEach(function(y) { f(y); });',
     // without a use for the new list these only run the callback
     'xs.map(f);',
@@ -903,7 +905,7 @@ test('functions that return nothing can still be called where the result is not 
     'project.whenKeyPressed("a", function() { f(1); });',
     'var log = y -> print(y); log(1);',
     'function g(callback: (y: number) -> void) { callback(1); } g(f); g(y -> print(y));',
-    'function g(callback) { callback(1); } g(f); g(y -> y && f(y));',
+    'function g(callback) { callback(1); } g(f); g(y -> f(y));',
     // leaves early
     'function g(y) { if (y) { return f(1); } print(2); } g(1);',
     'function g(y) { return y ? f(1) : print(2); } g(1);',
