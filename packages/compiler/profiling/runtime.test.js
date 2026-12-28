@@ -2335,6 +2335,32 @@ test('struct loops follow their item when the list moves in a known way', async 
   ]);
 });
 
+test('arrows in list callbacks read the right struct loop item', async () => {
+  const output = await execute(`
+    struct P { x: number }
+    list ps: P[] = [{ x: 5 }, { x: 0 }, { x: 9 }];
+    list xs = [1, 2, 7];
+    project.whenBroadcastReceived("shift", function() { ps.shift(); });
+    for (var p of ps) {
+      ps.shift();
+      print(xs.map(v -> v + p.x).join());
+      print(xs.filter(v -> v < p.x).join());
+      print(ps.map(q -> q.x + p.x).join());
+      break;
+    }
+    for (var p of ps) {
+      ps.unshift({ x: 3 });
+      p.x += 4;
+      print(xs.map(v -> v + p.x).join());
+      project.broadcast("shift");
+      print(xs.map(v -> v + p.x).join());
+      break;
+    }
+    print(ps.map(p -> p.x).join());
+  `);
+  assert.deepEqual(output, ['6,7,12', '1,2', '5,14', '5,6,11', '5,6,11', '4,9']);
+});
+
 const moving = `
   project.whenBroadcastReceived("shift", function() { ps.shift(); });
   project.whenBroadcastReceived("unshift", function() { ps.unshift({ x: 0, y: 0 }); });

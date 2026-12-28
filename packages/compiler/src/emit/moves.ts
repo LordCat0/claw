@@ -80,14 +80,16 @@ export default class Moves {
       const helper = procedures.helpers.includes(stack);
 
       for (const id of walk(blocks, [stack], seen)) {
-        const { opcode, mutation } = blocks[id];
+        const { opcode, mutation, inputs } = blocks[id];
         const call = opcode === 'procedures_call';
+        // small arrows live right inside their helper, loop items and all
+        const item = this.loops.some(({ index }) => index[1] === inputs.INDEX?.[1]);
 
         if (call) {
           stacks.push(procedures.definitions[mutation.proccode]);
         }
 
-        if (call || !helper) {
+        if (call || item || !helper) {
           found.push(id);
         }
       }
