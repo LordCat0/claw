@@ -2512,6 +2512,51 @@ test('recursive struct loops never write to the wrong item', async () => {
   assert.deepEqual(output, ['103,4', '101,2', '5']);
 });
 
+test('recursive struct loops can still change items of their own lists', async () => {
+  const output = await execute(`
+    struct P { x: number, y: number }
+    function show(ps: P[]) { print(ps.map(p -> p.x + ":" + p.y).join()); }
+    function visit(depth: number) {
+      list ps: P[] = [{ x: depth, y: 0 }, { x: depth + 10, y: 0 }];
+      for (var p of ps) { if (depth > 0) { visit(depth - 1); } p.y = 1; }
+      show(ps);
+    }
+    visit(1);
+    function* move(depth: number) {
+      list ps: P[] = [{ x: 1, y: 0 }, { x: 2, y: 0 }, { x: 3, y: 0 }];
+      for (var p, i of ps) {
+        if (i == 1) {
+          ps.shift();
+          if (depth > 0) { again(depth); }
+          p.y = depth + 5;
+          ps.unshift({ x: 4, y: 0 });
+          p.y += 10;
+          break;
+        }
+      }
+      show(ps);
+    }
+    function* again(depth: number) { move(depth - 1); }
+    move(1);
+    function* borrow(ps: P[], depth: number) {
+      for (var p of ps) {
+        if (depth > 0) { borrow(ps, depth - 1); p.y = 8; } else { ps.shift(); }
+        break;
+      }
+    }
+    function lend() { list ps: P[] = [{ x: 1, y: 0 }, { x: 2, y: 0 }]; borrow(ps, 1); show(ps); }
+    lend();
+  `);
+  assert.deepEqual(output, [
+    '0:1,10:1',
+    '0:1,10:1',
+    '1:1,11:1',
+    '4:0,2:15,3:0',
+    '4:0,2:16,3:0',
+    '2:0'
+  ]);
+});
+
 test('any value works as a condition the way scratch would judge it', async () => {
   const output = await execute(`
     struct Box { value: any }

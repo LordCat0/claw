@@ -409,9 +409,13 @@ export default class Moves {
       }
     }
 
-    // recursion brings back the old position, which can't be trusted anymore
+    // recursion brings back the old position, but only puts back the function's own lists
     const again = procedures.calls
-      .filter(({ id, callee }) => callee === scope.procedure && inside.includes(id))
+      .filter(({ id, callee }) =>
+        callee === scope.procedure &&
+        !callee.lists.includes(list.struct.fields) &&
+        inside.includes(id)
+      )
       .map(({ id }) => id);
 
     for (const id of [...moves, ...again]) {
