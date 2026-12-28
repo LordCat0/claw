@@ -1,3 +1,4 @@
+import { builtIn } from '../emit/sharing.ts';
 import type { Sprite } from '../types.ts';
 
 /**
@@ -24,9 +25,13 @@ export function nameShown (targets: Sprite[], stage: Sprite, consoleList: string
     }
   }
 
-  // propertyOf finds variables by name, so those have to stay the way they are
+  // without an id, propertyOf goes by name, so nothing else can take that name
   const asked = blocks
-    .filter(({ opcode }) => opcode === 'sensing_of')
+    .filter(({ opcode, fields, inputs }) =>
+      opcode === 'sensing_of' &&
+      !fields.PROPERTY[1] &&
+      !(inputs.OBJECT[0] === 1 && builtIn.includes(String(fields.PROPERTY[0])))
+    )
     .map(({ fields }) => String(fields.PROPERTY[0]));
   const labels: Record<string, string> = Object.create(null);
 
@@ -37,10 +42,7 @@ export function nameShown (targets: Sprite[], stage: Sprite, consoleList: string
       for (const [id, entry] of Object.entries(sprite[storage])) {
         const name = shown[id];
 
-        if (
-          !name ||
-          (storage === 'variables' && (asked.includes(name) || asked.includes(entry[0])))
-        ) {
+        if (!name || (storage === 'variables' && asked.includes(name))) {
           continue;
         }
 
@@ -58,16 +60,25 @@ export function nameShown (targets: Sprite[], stage: Sprite, consoleList: string
     }
   }
 
-  if (Object.keys(labels).length) {
-    for (const { fields, inputs } of blocks) {
-      for (const field of Object.values(fields)) {
-        field[0] = labels[String(field[1])] ?? field[0];
-      }
+  for (const { variables, lists } of targets) {
+    for (const [id, [label]] of Object.entries({ ...variables, ...lists })) {
+      labels[id] = label;
+    }
+  }
 
-      for (const value of Object.values(inputs).flat()) {
-        if (Array.isArray(value)) {
-          value[1] = labels[String(value[2])] ?? value[1];
-        }
+  for (const { fields, inputs } of blocks) {
+    for (const field of Object.values(fields)) {
+      field[0] = labels[String(field[1])] ?? field[0];
+    }
+
+    // scratch only wants a name here, the id was just for finding it
+    if (fields.PROPERTY) {
+      fields.PROPERTY[1] = null;
+    }
+
+    for (const value of Object.values(inputs).flat()) {
+      if (Array.isArray(value)) {
+        value[1] = labels[String(value[2])] ?? value[1];
       }
     }
   }

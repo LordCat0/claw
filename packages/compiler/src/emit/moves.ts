@@ -272,14 +272,14 @@ export default class Moves {
       const label = `${name}.${type.fields[i]}`;
 
       if (live[i]) {
-        gone[i] ??= code.variable(label, scope, false, sprite);
+        gone[i] ??= code.variable(label, scope, sprite);
       } else {
         copies[i] ??= code.variable(label, scope);
       }
     }
 
     const at = (saves.length || edits.length || gone.length) &&
-      code.variable('$at', scope, false, sprite);
+      code.variable('$at', scope, sprite);
     const item: Item = {
       list,
       at,
@@ -287,7 +287,7 @@ export default class Moves {
     };
     // clones only find out that the list moved, not where their item went
     const moved = at && cloned && shifted &&
-      code.variable('$moved', undefined, false, stage);
+      code.variable('$moved', undefined, stage);
     const seen = moved && code.variable('$seen', scope);
     const place = () => moved
       ? code.reporter('operator_multiply', {

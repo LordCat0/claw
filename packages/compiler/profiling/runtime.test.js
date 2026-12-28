@@ -2110,6 +2110,28 @@ test('propertyOf finds shared variables next to others with the same name', asyn
   );
 });
 
+test('propertyOf tells the stage and sprites with the same names apart', async () => {
+  const lookup = `
+    wait(0.05);
+    print(project.propertyOf("score", "_stage_"));
+    print(project.propertyOf("size", "_stage_"));
+    print(project.propertyOf("score", "Cat"));
+    print(project.propertyOf("size", "Cat"));
+    for (const var name of ["Cat", "Dog"]) { print(project.propertyOf("score", name)); }
+    for (const var name of ["Cat", "_stage_"]) {
+      print(project.propertyOf("size", name));
+      print(project.propertyOf("lives", name));
+    }
+  `;
+  const output = await executeAll({
+    Stage: 'var score = 1; var size = 4; var lives = 9; variables.show("score");',
+    Cat: 'var score = 2; var size = 3; variables.show("size");',
+    Dog: `var score = 5; ${lookup}`
+  });
+
+  assert.deepEqual(output, ['1', '4', '2', '100', '2', '5', '100', '0', '4', '9']);
+});
+
 test('arrows can run blocks that return nothing', async () => {
   const output = await execute(`
     list l = [1, 2];

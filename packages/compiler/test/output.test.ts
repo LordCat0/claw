@@ -1057,6 +1057,47 @@ test('shown names stay unique for every sprite that can see them', async () => {
   assert.deepEqual(printed.Cat, ['console@']);
 });
 
+test('the stage never has a variable with the same name as a sprite', async () => {
+  const Stage = 'var score = 1; var lives = 3;';
+  const Cat = 'var score = 2;';
+  const plain = await labels({
+    Stage,
+    Cat
+  });
+  assert.deepEqual(plain.names, {
+    Stage: ['lives@', 'score@'],
+    Cat: ['score@']
+  });
+
+  const literal = await labels({
+    Stage,
+    Cat: `${Cat} variables.show("score");`,
+    Dog: `
+      print(project.propertyOf("score", "Cat"));
+      print(project.propertyOf("score", "_stage_"));
+    `
+  });
+  assert.deepEqual(literal.names, {
+    Stage: ['lives@', 'score@'],
+    Cat: ['score'],
+    Dog: []
+  });
+
+  // scratch only finds these by name, so sprites have to share it
+  const computed = await labels({
+    Stage: `${Stage} variables.show("score");`,
+    Cat,
+    Dog: `
+      var score = 4;
+      print(project.propertyOf("score", math.random(1, 2) == 1 ? "Cat" : "Dog"));
+    `
+  });
+  assert.deepEqual(computed.names.Stage, ['lives@', 'score@']);
+  assert.deepEqual(computed.names.Cat, ['score']);
+  assert.ok(computed.names.Dog.includes('score'));
+  assert.deepEqual(computed.monitors, ['score']);
+});
+
 test('default imports cost the same blocks as named ones', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'claw-namespace-'));
 
@@ -1164,12 +1205,12 @@ test('renamed imports cost nothing and explain mistakes', async () => {
       opcodes(await compile('import { score, func1 } from "./stuff.claw"; score++; print(func1());'))
     );
 
-    // only the sprite's own score gets the plain name
+    // both are called score somewhere, so their ids have to tell them apart
     const clash = await compile(
       'import { score as points } from "./stuff.claw"; var score = points; print(score);'
     );
     const names = Object.values(clash.targets[1].variables).map(([name]) => name);
-    assert.equal(names.filter(name => name === 'score').length, 1);
+    assert.equal(new Set(names.filter(name => /^score@./.test(name))).size, 2);
 
     const blocks = opcodes(await compile('import { setPenColorToColor as ink } from "pen"; ink("#ff0000");'));
     assert.ok(blocks[1].includes('pen_setPenColorToColor'));

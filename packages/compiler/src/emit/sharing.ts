@@ -64,7 +64,6 @@ export interface Target {
   sprite: Sprite;
   // runtime modules in import order, ending with the sprite's own script
   ordered: Module[];
-  visible: Record<string, string[]>;
   code?: Generator;
   start: Scope;
   parts: Part[];
@@ -81,8 +80,8 @@ const movesLayers = [
   // letting go of a dragged sprite leaves it in front
   'enableDragging'
 ];
-// propertyOf prefers these over variables
-const builtIn = ['direction', 'size', 'volume'];
+// propertyOf prefers these over the variables of a sprite
+export const builtIn = ['direction', 'size', 'volume'];
 export const quick =
   /^(argument|clawtest|control|data|event|looks|motion|operator|pen|procedures|sound)_(?!.*(wait|glide|forsecs|untildone))/;
 export const senses = /^sensing_(?!askandwait)/;
@@ -220,16 +219,7 @@ export default class Sharing {
 
   // declarations in this scope land on the stage
   open (scope: Scope, module: Module, target: Target) {
-    const stage = this.targets.find(({ sprite }) => sprite === this.stage);
-    const taken = [
-      ...Object.values(this.stage.variables).map(([label]) => label.split('.')[0]),
-      ...stage?.ordered.at(-1)?.program.inlined?.map(({ name }) => name) ?? [],
-      ...stage?.ordered
-        .filter(other => !this.shares(stage, other))
-        .flatMap(({ file }) => stage.visible[file]) ?? []
-    ];
     scope.shared = this.storage(module.program);
-    scope.named = scope.named.filter(name => !taken.includes(name));
     target.parts.push({
       scope: new Scope(),
       setup: this.shared[module.file]
@@ -609,8 +599,11 @@ export default class Sharing {
       countWrites(sprite.blocks, writes);
     }
 
+    for (const { sprite } of targets) {
+      this.redirect(sprite);
+    }
+
     for (const target of targets) {
-      this.redirect(target.sprite);
       this.join(target, writes);
     }
 
@@ -637,7 +630,7 @@ export default class Sharing {
   }
 
   private marker (code: Generator, name: string, sprite = this.stage) {
-    const marker = code.variable(name, undefined, false, sprite);
+    const marker = code.variable(name, undefined, sprite);
     sprite.variables[marker.storage[1]][1] = 0;
 
     return marker;
@@ -1038,54 +1031,86 @@ export default class Sharing {
     block.parent = lastBlock;
   }
 
+  // tells propertyOf which scratch variable it is looking for
   private redirect ({ blocks }: Sprite) {
-    for (const { opcode, fields, inputs } of Object.values(blocks)) {
-      const property = String(fields.PROPERTY?.[0]);
+    const { stage } = this;
+    const sprites = [
+      ...this.targets.map(({ sprite }) => sprite).filter(sprite => sprite !== stage),
+      stage
+    ];
 
-      if (opcode !== 'sensing_of' || builtIn.includes(property)) {
+    for (const { opcode, fields, inputs } of Object.values(blocks)) {
+      if (opcode !== 'sensing_of') {
         continue;
       }
 
+      const property = String(fields.PROPERTY[0]);
       const shadow = String(inputs.OBJECT.at(-1));
       const menu = blocks[shadow].fields;
-      const labels = this.targets
-        .filter(({ sprite }) =>
-          // a computed name could be any sprite, so they all have to agree
-          inputs.OBJECT[0] !== 1 ||
-          menu.OBJECT[0] === (sprite === this.stage ? '_stage_' : sprite.name)
+      const literal = inputs.OBJECT[0] === 1;
+      const found = sprites
+        .filter(sprite =>
+          !literal || menu.OBJECT[0] === (sprite === stage ? '_stage_' : sprite.name)
         )
-        .map(target => this.label(target, property))
-        .filter(label => label !== undefined);
+        .map(sprite => this.lookup(sprite, property))
+        .filter(variable => variable !== undefined);
+      const [first] = found;
 
-      if (labels[0] && labels.every(label => label === labels[0])) {
-        fields.PROPERTY = [labels[0], null];
-        menu.OBJECT = ['_stage_', null];
-        inputs.OBJECT = [1, shadow];
+      if (literal ? first : found.length > 1 && found.every(({ id }) => id === first.id)) {
+        fields.PROPERTY = [first.entry[0], first.id];
+
+        if (stage.variables[first.id]) {
+          menu.OBJECT = ['_stage_', null];
+          inputs.OBJECT = [1, shadow];
+        }
+
+        continue;
+      }
+
+      const own = found.filter(({ id }) => !stage.variables[id]);
+
+      // a computed name could be any sprite, so they all use the plain name,
+      // and the stage only gets it when no sprite needs it
+      for (const { entry } of own.length ? own : found.slice(-1)) {
+        entry[0] = property;
       }
     }
   }
 
-  // the name on the stage, blank if the sprite has its own variable
-  private label (target: Target, property: string) {
-    const { ordered, visible } = target;
-    const [name] = property.split('.');
+  // finds what a sprite calls by this name, if propertyOf can read it at all
+  private lookup (sprite: Sprite, property: string) {
+    const { stage, targets } = this;
+    const owners = targets.filter(target => target.sprite === sprite);
 
-    for (const module of ordered) {
-      const binding = this.storage(module.program)[property];
-
-      if (
-        this.shares(target, module) &&
-        visible[module.file].includes(name) &&
-        binding?.kind === 'variable'
-      ) {
-        return binding.storage[0];
-      }
+    if (property === 'volume' || (sprite !== stage && builtIn.includes(property))) {
+      return undefined;
     }
 
-    const own =
-      ordered.at(-1)?.program.inlined?.some(node => node.name === property) ||
-      ordered.some(({ file }) => visible[file].includes(name));
+    // shared variables live on the stage, even if its own script never uses them
+    if (sprite === stage) {
+      owners.push(...targets);
+    }
 
-    return own ? '' : undefined;
+    for (const { parts } of owners) {
+      let binding: Binding = {
+        kind: 'object',
+        members: parts.at(-1).scope.bindings
+      };
+
+      for (const name of property.split('.')) {
+        binding = binding?.kind === 'object' ? binding.members[name] : undefined;
+      }
+
+      const id = binding?.kind === 'variable' && binding.storage?.[1];
+      const entry = id && (sprite.variables[id] ?? stage.variables[id]);
+
+      // names from renamed imports don't count
+      if (entry && entry[0].split('@')[0] === property) {
+        return {
+          id,
+          entry
+        };
+      }
+    }
   }
 }

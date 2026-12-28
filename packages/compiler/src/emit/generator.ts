@@ -815,7 +815,6 @@ export default class Generator extends Blocks {
     const { name, init, constant, list } = node;
     const facts = this.types.facts(node);
     const type = facts.struct ?? this.lists.itemType(node.annotation, scope);
-    const named = scope.named.includes(name);
 
     if (list) {
       const { procedure } = scope;
@@ -851,7 +850,7 @@ export default class Generator extends Blocks {
       const fields = type.fields.map((field, i) => {
         const label = name + '.' + field;
         const variable = this.allocate(label, scope, sprite =>
-          this.variable(label, scope, named, sprite)
+          this.variable(label, scope, sprite)
         );
         this.write(variable, values[i], scope);
         variable.constant = constant;
@@ -873,7 +872,7 @@ export default class Generator extends Blocks {
 
     const value: ScratchInput = init ? this.value(init, scope) : [1, [10, '']];
     const variable = this.allocate(name, scope, sprite =>
-      this.variable(name, scope, named, sprite)
+      this.variable(name, scope, sprite)
     );
     this.write(variable, value, scope);
     variable.constant = constant;
