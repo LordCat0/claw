@@ -1392,3 +1392,19 @@ test('renamed exports cost nothing and explain mistakes', async () => {
     });
   }
 });
+
+test('small powers stay inline and the rest share one helper', async () => {
+  const helpers = async (source: string) => {
+    const { blocks } = (await build(`var x = sprite.x; ${source}`)).targets.at(-1);
+
+    return Object.values(blocks).filter(({ opcode }) => opcode === 'procedures_prototype');
+  };
+
+  assert.equal((await helpers(`
+    print(math.pow(x, 2) + math.pow(x, 3) + math.pow(x, 0.5) + math.pow(10, x));
+  `)).length, 0);
+
+  const made = await helpers('print(math.pow(2, x)); print(math.pow(x, 5));');
+  assert.equal(made.length, 1);
+  assert.equal(String(made[0].mutation.warp), 'true');
+});

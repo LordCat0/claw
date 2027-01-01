@@ -1,4 +1,5 @@
 import type Blocks from '../../emit/blocks.ts';
+import type Generator from '../../emit/generator.ts';
 import type { Bindings, ComputeArguments, ScratchInput } from '../../types.ts';
 
 // scratch counts true as one and false as zero, so these can go straight into math
@@ -6,6 +7,21 @@ function below (value: ScratchInput, code: Blocks) {
   return code.reporter('operator_lt', {
     OPERAND1: value,
     OPERAND2: code.number(0)
+  });
+}
+
+function multiply (left: ScratchInput, right: ScratchInput, code: Blocks) {
+  return code.reporter('operator_multiply', {
+    NUM1: left,
+    NUM2: right
+  });
+}
+
+function mathop (name: string, value: ScratchInput, code: Blocks) {
+  return code.reporter('operator_mathop', {
+    NUM: value
+  }, {
+    OPERATOR: [name, null]
   });
 }
 
@@ -158,20 +174,9 @@ export default {
       args: [4],
       compute: ({ number, scope }, code) => {
         const value = code.repeatable(number(0), scope);
-        const size = code.reporter('operator_mathop', {
-          NUM: value
-        }, {
-          OPERATOR: ['abs', null]
-        });
+        const size = mathop('floor', mathop('abs', value, code), code);
 
-        return code.reporter('operator_multiply', {
-          NUM1: code.reporter('operator_mathop', {
-            NUM: size
-          }, {
-            OPERATOR: ['floor', null]
-          }),
-          NUM2: sign(value, code)
-        });
+        return multiply(size, sign(value, code), code);
       }
     },
     sqrt: {
@@ -324,20 +329,12 @@ export default {
       args: [4, 4],
       compute: ({ inputs, scope }, code) => {
         const [x, y] = inputs.map(input => code.repeatable(input, scope));
-        const square = (value: ScratchInput) =>
-          code.reporter('operator_multiply', {
-            NUM1: value,
-            NUM2: value
-          });
-
-        return code.reporter('operator_mathop', {
-          NUM: code.reporter('operator_add', {
-            NUM1: square(x),
-            NUM2: square(y)
-          })
-        }, {
-          OPERATOR: ['sqrt', null]
+        const sum = code.reporter('operator_add', {
+          NUM1: multiply(x, x, code),
+          NUM2: multiply(y, y, code)
         });
+
+        return mathop('sqrt', sum, code);
       }
     },
     ln: {
@@ -369,6 +366,34 @@ export default {
           OPERATOR: ['log', null]
         }
       })
+    },
+    pow: {
+      kind: 'function',
+      blockType: 'reporter',
+      resultType: 'number',
+      args: [4, 4],
+      compute: ({ inputs, number, scope }, code) => {
+        const generator = code as Generator;
+        const exponent = generator.literalNumber(inputs[1]);
+
+        // the usual suspects fit in a block or two
+        if (exponent === 2 || exponent === 3) {
+          const base = code.repeatable(inputs[0], scope);
+          const square = multiply(base, base, code);
+
+          return exponent === 2 ? square : multiply(square, base, code);
+        }
+
+        if (exponent === 0.5) {
+          return mathop('sqrt', inputs[0], code);
+        }
+
+        if (generator.literalNumber(inputs[0]) === 10) {
+          return mathop('10 ^', inputs[1], code);
+        }
+
+        return generator.math.call('power', [number(0), number(1)], scope);
+      }
     },
     exp: {
       kind: 'function',

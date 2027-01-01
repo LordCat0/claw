@@ -30,6 +30,7 @@ import Blocks from './blocks.ts';
 import Calls from './calls.ts';
 import Debug from './debug.ts';
 import Flow from './flow.ts';
+import MathHelpers from './math.ts';
 import Moves from './moves.ts';
 import Operators from './operators.ts';
 import Procedures from './procedures.ts';
@@ -44,6 +45,7 @@ export default class Generator extends Blocks {
   readonly procedures = new Procedures(this);
   readonly calls = new Calls(this);
   readonly flow = new Flow(this);
+  readonly math = new MathHelpers(this);
   readonly moves = new Moves(this);
   readonly operators = new Operators(this);
   readonly strings = new Strings(this);

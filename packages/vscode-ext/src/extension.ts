@@ -151,7 +151,7 @@ export function activate (context: vscode.ExtensionContext) {
       return cached.analysis;
     }
 
-    const internal = document.uri.path.endsWith('/packages/compiler/src/internal/lists.claw');
+    const internal = /\/packages\/compiler\/src\/internal\/\w+\.claw$/.test(document.uri.path);
     const file = document.uri.scheme === 'file' ? document.uri.fsPath : '';
     const source = document.getText();
     const imports = new Imports(source, file);

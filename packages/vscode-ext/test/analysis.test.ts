@@ -340,11 +340,15 @@ test('knows for...of loop names inside the loop only', () => {
   assert.equal(analysis.symbolsAt(source.indexOf('scores')).score, undefined);
 });
 
-test('reports no problems in the internal lists helpers', async () => {
-  const file = fileURLToPath(new URL('../../compiler/src/internal/lists.claw', import.meta.url));
-  const analysis = await Analysis.create(readFileSync(file, 'utf8'), true, file);
-  assert.deepEqual(analysis.syntax.errors, []);
-  assert.deepEqual(analysis.errors, []);
+test('reports no problems in the internal helpers', async () => {
+  for (const name of ['lists', 'math']) {
+    const file = fileURLToPath(
+      new URL(`../../compiler/src/internal/${name}.claw`, import.meta.url)
+    );
+    const analysis = await Analysis.create(readFileSync(file, 'utf8'), true, file);
+    assert.deepEqual(analysis.syntax.errors, []);
+    assert.deepEqual(analysis.errors, []);
+  }
 });
 
 test('lets fields of struct list items be changed in place', async () => {

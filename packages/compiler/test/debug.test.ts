@@ -636,7 +636,7 @@ test('misspelled properties get a short error that says what was meant', async (
     ['list a = [1]; print(a.lenght);', "Type 'number[]' has no property 'lenght'. Did you mean 'length'?"],
     ['list a = [1]; a.pussh(2);', "List has no method 'pussh'. Did you mean 'push'?"],
     // a bad guess is worse than none
-    ['print(math.pow(1, 2));', "math has no property 'pow'."],
+    ['print(math.cbrt(2));', "math has no property 'cbrt'."],
     ['print(math.sinh(2));', "math has no property 'sinh'."],
     ['print(sprite.z);', "sprite has no property 'z'."],
     ['sprite.toString();', "sprite has no property 'toString'."]

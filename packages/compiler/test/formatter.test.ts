@@ -8,7 +8,9 @@ import Compiler from '../src/compiler.ts';
 import { format } from '../src/index.ts';
 
 const fixtures = fileURLToPath(new URL('../profiling/fixtures/', import.meta.url));
-const internal = fileURLToPath(new URL('../src/internal/lists.claw', import.meta.url));
+const internal = ['lists', 'math'].map(name =>
+  fileURLToPath(new URL(`../src/internal/${name}.claw`, import.meta.url))
+);
 
 const messy = `// hello there
 type Scalar=number|string;

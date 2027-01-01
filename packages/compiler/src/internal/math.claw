@@ -1,0 +1,22 @@
+function* power(base: number, exponent: number) -> number {
+  if (exponent % 1 == 0) {
+    var left = math.abs(exponent);
+    var factor = base;
+    var result = 1;
+    while (left > 0) {
+      if (left % 2 == 1) {
+        result *= factor;
+      }
+      factor *= factor;
+      left = math.floor(left / 2);
+    }
+    if (exponent < 0) {
+      return 1 / result;
+    }
+    return result;
+  }
+  if (base < 0) {
+    return math.sqrt(base);
+  }
+  return math.exp(math.ln(base) * exponent);
+}

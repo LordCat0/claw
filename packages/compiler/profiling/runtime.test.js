@@ -3400,3 +3400,42 @@ test('math helpers agree with javascript', async () => {
   assert.deepEqual(await execute(source), expected);
   assert.deepEqual(await execute(source, true), expected);
 });
+
+test('powers agree with javascript', async () => {
+  const exact = [
+    [2, 3], [2, 10], [-2, 3], [-2, 4], [7, 0], [0, 0], [0, 5], [10, -3], [2, -2],
+    [3, 20], [10, 15], [1, 1e15], [2, 2000], [0, -1], [16, 0.5]
+  ];
+  const close = [[8, 1 / 3], [2, 1.5], [1.1, 7], [10, 0.25], [5, -0.5]];
+  const source = `
+    function loose(f, a, b) { return f(a, b); }
+    function slow(n: number) -> number { return math.pow(n, 4); }
+    var b = 0;
+    var e = 0;
+    ${exact.map(([b, e]) => `b = ${b}; e = ${e}; print(math.pow(b, e));`).join('\n')}
+    ${close.map(([b, e]) => `
+      b = ${b}; e = ${e}; print(math.round(math.pow(b, e) * 1000000));
+    `).join('\n')}
+    b = 2;
+    print(math.pow(b, math.Infinity));
+    print(math.pow(b, -math.Infinity));
+    b = -8;
+    print(math.pow(b, 1 / 3));
+    b = 3;
+    print(math.pow(b, 2));
+    print(math.pow(b, 3));
+    print(math.pow(10, b));
+    print(math.pow(b, 4) + math.pow(b, 5) * 1000);
+    print(math.pow(math.pow(b, 4), slow(1) + 1));
+    print(loose(math.pow, "2", "5"));
+    print(loose(math.pow, 2, ""));
+  `;
+  const expected = [
+    ...exact.map(([b, e]) => String(b ** e)),
+    ...close.map(([b, e]) => String(Math.round(b ** e * 1000000))),
+    'Infinity', '0', 'NaN', '9', '27', '1000', '243081', '6561', '32', '1'
+  ];
+
+  assert.deepEqual(await execute(source), expected);
+  assert.deepEqual(await execute(source, true), expected);
+});
