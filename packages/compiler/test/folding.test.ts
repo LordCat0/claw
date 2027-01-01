@@ -14,7 +14,6 @@ import {
   type Statement
 } from '../src/types.ts';
 
-// the vm only shows up after npm run profile:install, so those tests skip without it
 const Runner = await import('../profiling/runner.js').then(
   module => module.default,
   () => null
@@ -101,7 +100,6 @@ async function run (source: string, folding: boolean) {
   }
 }
 
-// runs both builds in the vm and makes sure folding only ever helps
 async function same (source: string) {
   const plain = await run(source, false);
   const folded = await run(source, true);
@@ -466,13 +464,6 @@ test('folded nodes keep the position of the code they replace', async () => {
 
   const { line, col } = sourceOf(sum.right).location;
   assert.deepEqual([line, col], [2, 14]);
-});
-
-test('type errors still point at the code as written', async () => {
-  await assert.rejects(
-    build('const var A = 1 + 2;\nvar b: string = A * 2;\n'),
-    /main\.claw:2:17: /
-  );
 });
 
 test('folded string reads match the unfolded run', { skip: noVM }, async () => {

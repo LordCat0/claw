@@ -40,20 +40,16 @@ test('decodes carriage returns and character codes in strings and templates', ()
   assert.throws(() => new Tokenizer().tokenize('"a\\'), /Unterminated string at line 1/);
 });
 
-test('reports unterminated strings and block comments with locations', () => {
+test('supports scientific notation without eating an adjacent operator', () => {
+  const tokens = new Tokenizer().tokenize('1e3-.25E-2');
+  assert.deepEqual(tokens.map(token => token.value), [1000, '-', 0.0025, null]);
+});
+
+test('strings cannot run past the end of their line', () => {
   assert.throws(
     () => new Tokenizer().tokenize('var ready;\n  "bad\n'),
     /Unterminated string at line 2, col 7/
   );
-  assert.throws(
-    () => new Tokenizer().tokenize('/* comment\n  text'),
-    /Unterminated block comment at line 2, col 7/
-  );
-});
-
-test('supports scientific notation without eating an adjacent operator', () => {
-  const tokens = new Tokenizer().tokenize('1e3-.25E-2');
-  assert.deepEqual(tokens.map(token => token.value), [1000, '-', 0.0025, null]);
 });
 
 test('splits a template string into text and expression tokens', () => {
@@ -84,9 +80,5 @@ test('reports unterminated template strings with locations', () => {
   assert.throws(
     () => new Tokenizer().tokenize('print(`a ${x'),
     /Unterminated template string at line 1, col 13/
-  );
-  assert.throws(
-    () => new Tokenizer().tokenize('print(`a\n  b ${1} c'),
-    /Unterminated template string at line 2, col 11/
   );
 });

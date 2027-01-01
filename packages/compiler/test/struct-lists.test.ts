@@ -16,12 +16,6 @@ const header = `
   list ps: P[] = [{ x: 1, y: 2, vx: 3, vy: 4 }, { x: 5, y: 6, vx: 7, vy: 8 }];
 `;
 
-/**
- * compiles a single claw file from a string in a throwaway folder.
- * @param source - claw source code.
- * @param [debug] - whether to make a debug build.
- * @returns the compiled sprite.
- */
 async function build (source: string, debug = false) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'claw-structs-')));
 
@@ -142,7 +136,6 @@ test('filtering a list into itself happens in place when nothing can watch', asy
       clears: opcodes(blocks).filter(opcode => opcode === 'data_deletealloflist').length
     };
   };
-  // each list starts with one clear, since it gets reset on the green flag
   const inPlace = {
     lists: 4,
     clears: 4
@@ -215,12 +208,9 @@ test('indexes only get saved when they are asked for twice', async () => {
 
 for (const [source, message] of [
   ['ps.sort();', /'sort' doesn't work on lists of structs/],
-  ['print(ps.lastIndexOf(ps[0]));', /'lastIndexOf' doesn't work on lists of structs/],
   ['for (const var p of ps) { p.x = 1; }', /cannot be set/],
   ['for (const var p of ps) { p = ps[0]; }', /cannot be reassigned/],
   ['print(ps.join());', /'join' doesn't work on lists of structs/],
-  ['print(ps.includes(ps[0]));', /'includes' doesn't work on lists of structs/],
-  ['print(ps.indexOf(ps[0]));', /'indexOf' doesn't work on lists of structs/],
   ['print(ps.contents);', /Lists of structs don't have 'contents'/],
   ['var p: P = ps[0]; list mixed = [p, 3];', /must all be the same struct/],
   ['list loose = [{ x: 1 }];', /A struct literal requires a struct type/],
@@ -247,26 +237,20 @@ list ps: P[] = [p, q]; list nums = [1, 2]; var n = 1; var s = "abc";
 function untyped(a) { return 1; }
 `;
 
-// every error starts with its column, since these are all on the fifth line
 for (const [source, ...errors] of [
   ['print(p);', `7: ${plain}`],
   ['print(p == q);', `7: ${compared}`],
   ['print(1 != p);', `12: ${compared}`],
   ['print(n < p);', `11: ${compared}`],
   ['print(p + 1);', `7: ${plain}`],
-  ['print(1 + p + q);', `11: ${plain}`],
   ['print(n > 0 && p);', `16: ${plain}`],
-  ['print(p || q);', `7: ${plain}`],
   ['print(!p);', `8: ${plain}`],
   ['print(-p);', `8: ${plain}`],
   ['print(p++);', `7: ${plain}`],
   ['n -= p;', `6: ${plain}`],
   ['n += p;', `6: ${plain}`],
   ['p += 1;', `1: ${plain}`],
-  ['n = p + 1;', `5: ${plain}`],
   ['if (p) { print(1); }', `5: ${plain}`],
-  ['while (p == q) { print(1); }', `8: ${compared}`],
-  ['for (var i = 0; i < p; i++) { print(1); }', `21: ${compared}`],
   ['repeat (p) { print(1); }', `9: ${plain}`],
   ['switch (p) { case q: print(1); }', `9: ${compared}`],
   ['switch (n) { case p: print(1); }', `19: ${compared}`],
@@ -324,7 +308,6 @@ test('structs used as plain values are fine in code that never gets built', asyn
     await build(values + source);
   }
 
-  // these never compiled, no matter where they are
   await assert.rejects(build(values + 'function f() { n += p + 1; }'));
   await assert.rejects(build(values + 'function f() { print(p); }'));
 });

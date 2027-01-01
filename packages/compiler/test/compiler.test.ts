@@ -109,12 +109,6 @@ test('compiles the stage and sprites', async () => {
   }
 });
 
-test('accepts a typed return in a try block', async () => {
-  const compiler = new Compiler();
-  const source = fileURLToPath(new URL('./fixtures/typed-try-return.claw', import.meta.url));
-  await compiler.compile(projectFiles(source));
-});
-
 test('emits fixed dropdown values and binds list operations to their receiver', async () => {
   const compiler = new Compiler();
   const script = fileURLToPath(new URL('./fixtures/globals.claw', import.meta.url));

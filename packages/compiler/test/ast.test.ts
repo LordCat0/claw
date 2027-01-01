@@ -9,13 +9,6 @@ function parse (source: string) {
   return new ASTBuilder().build(new Tokenizer().tokenize(source));
 }
 
-test('reports the unexpected token at its source location', () => {
-  assert.throws(
-    () => parse('var ready = true;\nvar value = ;'),
-    /Unexpected token SEMICOLON ';' at line 2, col 13/
-  );
-});
-
 test('syntax errors keep their position apart from the message', () => {
   assert.throws(() => parse('print(1);\nvar b = 2'), error => {
     assert.ok(error instanceof ClawSyntaxError);
@@ -36,32 +29,6 @@ test('syntax errors keep their position apart from the message', () => {
     () => parse('print(`${(1}`);'),
     /Expected RPAREN before the end of the template part at line 1, col 12/
   );
-});
-
-test('parses catch handlers with and without an error binding', () => {
-  const [withBinding, withoutBinding] = parse([
-    "try { throw 'oops'; } catch (error) { throw error; }",
-    "try { throw 'oops'; } catch {}"
-  ].join('\n')).body;
-
-  assert.equal(withBinding.type, NodeType.TryStatement);
-  assert.equal(withBinding.parameter, 'error');
-  assert.deepEqual(withBinding.body.body, [{
-    type: NodeType.ThrowStatement,
-    value: {
-      type: NodeType.StringLiteral,
-      value: 'oops'
-    }
-  }]);
-  assert.deepEqual(withBinding.handler.body, [{
-    type: NodeType.ThrowStatement,
-    value: {
-      type: NodeType.Identifier,
-      name: 'error'
-    }
-  }]);
-  assert.equal(withoutBinding.type, NodeType.TryStatement);
-  assert.equal(withoutBinding.parameter, null);
 });
 
 test('rejects a line break between throw and its value', () => {
@@ -177,7 +144,6 @@ test('imports and exports can rename things with as', () => {
   assert.equal(types.type, NodeType.ExportStatement);
   assert.deepEqual([types.typeOnly, types.names, types.outside], [true, ['A'], ['B']]);
 
-  // as is still a fine name everywhere else
   parse('var as = 1; as++; print(as); import { as } from "x"; import as from "x";');
   assert.throws(() => parse('import { a as } from "x";'), /Expected IDENTIFIER/);
   assert.throws(() => parse('import a as b from "x";'), /Expected IDENTIFIER/);

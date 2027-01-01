@@ -17,12 +17,6 @@ import { test } from 'node:test';
 import Compiler, { type CompileOptions } from '../src/compiler.ts';
 import ClawSyntaxError from '../src/util/syntax-error.ts';
 
-/**
- * compiles a little project from strings in a throwaway folder.
- * @param files - claw sources keyed by path, the first one is the entry.
- * @param [options] - compile settings.
- * @returns the compiler and its project as json text.
- */
 async function build (files: Record<string, string>, options: CompileOptions = {}) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'claw-debug-')));
 
@@ -176,7 +170,6 @@ import { down } from 'pen';
       types: join(root, 'types.claw')
     });
 
-    // local files keep working when nothing can look up packages
     await new Compiler().compile(sprites);
     await writeFile(join(root, 'main.claw'), "import { x } from 'gone';\n");
     await assert.rejects(
@@ -331,7 +324,6 @@ test('names used before their declaration say what to move', async () => {
       'function apply(f, x) { f(x); }\napply(g, 1);\nfunction g(x) { print(x); }',
       `main.claw:2:1: "g" ${later(3)}`
     ],
-    // the call that starts it all has to move, not the one inside the function
     [
       'function a() { b(); }\na();\nfunction b() {}',
       `main.claw:2:1: "a" uses "b", which ${later(3)}`
@@ -353,7 +345,6 @@ test('names used before their declaration say what to move', async () => {
       `main.claw:2:1: This uses "b", which ${later(3)}`
     ],
     ['import { run } from "./early";\nrun();', `early.claw:1:1: "setup" ${later(2)}`],
-    // moving these below their own declaration makes no sense
     ['var x = x + 1;', 'main.claw:1:1: Expected a variable. "x" is not defined here.'],
     ['nope();\n{\n  function nope() {}\n}', 'main.claw:1:1: Unknown name "nope".']
   ];
@@ -391,7 +382,6 @@ test('enums cannot be exported before their declaration', async () => {
     'a.claw': 'enum Mode { A, B }\nexport { Mode };'
   });
 
-  // types never have to wait
   await build({
     'main.claw': 'import { Mode, P } from "./a";\nvar p: P = { x: 1 };\nvar mode: Mode = 0;',
     'a.claw': 'export { P };\nexport type { Mode };\nstruct P { x: number }\nenum Mode { A, B }'
@@ -635,7 +625,6 @@ test('misspelled properties get a short error that says what was meant', async (
     ['print("crab".lenght);', "Type 'string' has no property 'lenght'. Did you mean 'length'?"],
     ['list a = [1]; print(a.lenght);', "Type 'number[]' has no property 'lenght'. Did you mean 'length'?"],
     ['list a = [1]; a.pussh(2);', "List has no method 'pussh'. Did you mean 'push'?"],
-    // a bad guess is worse than none
     ['print(math.cbrt(2));', "math has no property 'cbrt'."],
     ['print(math.sinh(2));', "math has no property 'sinh'."],
     ['print(sprite.z);', "sprite has no property 'z'."],
@@ -695,14 +684,12 @@ test('writing to a property that does not exist is only one error', async () => 
     ['E.Missing = 1;', "Enum 'E' has no member 'Missing'."],
     ['E.Missing = p;', "Enum 'E' has no member 'Missing'."],
     ['E.Missing++;', "Enum 'E' has no member 'Missing'."],
-    // properties that do exist still can't be written to
     ['s.length = 1;', readOnly],
     ['s.length += 1;', readOnly],
     ['s.length++;', readOnly],
     ['s[0] = "x";', readOnly],
     ['c.a = 1;', 'This variable cannot be set.'],
     ['E.A = 1;', 'Enum members cannot be reassigned.'],
-    // a mistake in the new value is a separate one
     ['s.size = nope;', "Type 'string' has no property 'size'.", 'Unknown name "nope".'],
     ['s.size += nope;', "Type 'string' has no property 'size'.", 'Unknown name "nope".'],
     ['c.b = [nope];', "Type 'P' has no property 'b'.", 'Unknown name "nope".'],
@@ -766,7 +753,6 @@ function unused(x: number, l: number[], p: P) { ${body} }
     }, body);
   }
 
-  // names that only look like parameters, and things inside them that can change
   await build({
     'main.claw': `
 struct P { a: number }
@@ -897,7 +883,6 @@ test('functions that return nothing can still be called where the result is not 
     'xs.forEach(y -> f(y));',
     'xs.forEach(y -> y ? f(y) : 1);',
     'xs.forEach(function(y) { f(y); });',
-    // without a use for the new list these only run the callback
     'xs.map(f);',
     'xs.map(y -> f(y));',
     'xs.filter(y -> f(y));',
@@ -906,12 +891,10 @@ test('functions that return nothing can still be called where the result is not 
     'var log = y -> print(y); log(1);',
     'function g(callback: (y: number) -> void) { callback(1); } g(f); g(y -> print(y));',
     'function g(callback) { callback(1); } g(f); g(y -> f(y));',
-    // leaves early
     'function g(y) { if (y) { return f(1); } print(2); } g(1);',
     'function g(y) { return y ? f(1) : print(2); } g(1);',
     'function g() -> void { return f(1); } g();',
     'function g() -> any { return f(1); } print(g());',
-    // only some paths return a value
     'function g(y) { if (y) { return 1; } } print(g(0) + 1); list ys = xs.map(g);',
     'function g(y) { if (y) { return 1; } return f(1); } var y = g(0); list ys = xs.filter(g);',
     'function g(y) { if (y < 2) { return 1; } return y * g(y - 1); } print(g(5));',

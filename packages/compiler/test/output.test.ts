@@ -42,7 +42,6 @@ async function build (source: string, target: 'scratch' | 'turbowarp' = 'scratch
 const predicates =
   /^(operator_(lt|gt|equals|and|or|not|contains)|data_listcontainsitem|argument_reporter_boolean|sensing_(touching\w+|coloristouchingcolor|keypressed|mousedown|loud)|fixture_isEven)$/;
 
-// the scratch editor drops every later script once a round block turns up in one of these
 function checkConditions ({ blocks }: Sprite) {
   for (const { opcode, inputs } of Object.values(blocks)) {
     for (const [name, input] of Object.entries(inputs)) {
@@ -60,7 +59,6 @@ function checkConditions ({ blocks }: Sprite) {
 
       const child = blocks[String(input[1])]?.opcode;
 
-      // list items are the one round block without an output type, so they fit
       if (child !== 'data_itemoflist') {
         assert.match(String(child), predicates, `${opcode} has a round ${name}`);
       }
@@ -211,14 +209,12 @@ test('conditions use the cheapest test for what a variable can hold', async () =
   assert.deepEqual(await conditions('var x = 5; x -= 1;'), size);
   assert.deepEqual(await conditions('var x: any = sprite.x; x = true;'), size);
   assert.deepEqual(await conditions('var x = project.answer;'), text);
-  // the type says boolean, but any can smuggle in whatever it likes
   assert.deepEqual(await conditions(`
     var x = false;
     function set(value) { x = value; }
     set(true);
     set("#");
   `), text);
-  // letters come after every digit, so one comparison still gets these right
   assert.deepEqual(await conditions('var x: any = false; x = "yes";'), [
     'operator_gt',
     'operator_lt'
@@ -364,7 +360,6 @@ test('shared modules only get set up by one sprite', async () => {
       return compiler.targets.map(({ blocks }) => Object.keys(blocks).length);
     };
 
-    // stage, cat and dog
     assert.deepEqual(await count(''), [2, 2, 11]);
     assert.deepEqual(await count('sprite.goToFront();'), [18, 19, 19]);
   } finally {
@@ -414,11 +409,8 @@ test('only sprites that can swap places check who clears the console', async () 
 test('waiting for shared modules only costs blocks at the start', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'claw-gates-'));
   const setups = {
-    // constants just move in front of the loop
     'var score = 3;': [0, 0],
-    // whoever gets here first makes the call
     'var score = 0; function reset() { score = 3; } reset();': [4, 3],
-    // the first sprite says when it is done, and the other one waits for that
     'var score = 0; while (score < 3) { score++; }': [2, 2]
   };
 
@@ -461,7 +453,6 @@ test('waiting for shared modules only costs blocks at the start', async () => {
       );
       assert.deepEqual(gates, extra, setup);
 
-      // events go straight to work
       for (const { blocks } of [cat, dog]) {
         const hat = Object.values(blocks).find(
           ({ opcode }) => opcode === 'event_whenbroadcastreceived'
@@ -477,7 +468,6 @@ test('waiting for shared modules only costs blocks at the start', async () => {
         );
       }
 
-      // literal lists behind a gate still sit in project data
       assert.deepEqual(
         Object.values(cat.lists).map(([, items]) => items),
         [['7', '8', '9']]
@@ -552,7 +542,6 @@ test('only changes to the sprite itself make shared statements repeat', async ()
       await writeFile(script, 'import { n } from "./state.claw";');
     }
 
-    // how many sprites run the statement
     const count = async (statement: string) => {
       await writeFile(join(directory, 'state.claw'), `
         import pen from "pen";
@@ -861,7 +850,6 @@ apply(c ? x -> x : x -> 2);`],
     ['2:26', 'Use an if statement to choose between functions.', `function run(f) { f(); }
 function pick(c, f, g) { run(c ? f : g); }
 pick(project.timer > 1, () -> print(1), () -> print(2));`],
-    // nobody has to call these for them to be wrong
     ['1:50', 'A function cannot return another function.',
       'function pick(f: (x: number) -> number) { return f; }'],
     ['1:20', 'A function cannot return another function.', `function pick(f) { return f; }
@@ -898,7 +886,6 @@ loose(make);`]
   }
 });
 
-// compiles sprites that can import each other's files, and lists the names they end up with
 async function labels (sources: Record<string, string>, modules: Record<string, string> = {}) {
   const folder = await mkdtemp(join(tmpdir(), 'claw-names-'));
 
@@ -928,7 +915,6 @@ async function labels (sources: Record<string, string>, modules: Record<string, 
       }
     }
 
-    // everything that mentions a variable or list has to agree on its name
     for (const { fields, inputs } of targets.flatMap(({ blocks }) => Object.values(blocks))) {
       const used = [
         ...Object.values(fields),
@@ -942,7 +928,6 @@ async function labels (sources: Record<string, string>, modules: Record<string, 
       }
     }
 
-    // and a sprite can only see each name once
     for (const target of targets) {
       for (const storage of ['variables', 'lists'] as const) {
         const seen = Object.values({
@@ -1023,7 +1008,6 @@ test('lists shown through parameters and results are named after what holds them
     `
   });
 
-  // a list written right in the call has no other name than the parameter
   assert.deepEqual(names.Cat, ['first', 'items', 'kept', 'second', 'third@']);
 });
 
@@ -1123,7 +1107,6 @@ test('the stage never has a variable with the same name as a sprite', async () =
     Dog: []
   });
 
-  // scratch only finds these by name, so sprites have to share it
   const computed = await labels({
     Stage: `${Stage} variables.show("score");`,
     Cat,
@@ -1245,7 +1228,6 @@ test('renamed imports cost nothing and explain mistakes', async () => {
       opcodes(await compile('import { score, func1 } from "./stuff.claw"; score++; print(func1());'))
     );
 
-    // both are called score somewhere, so their ids have to tell them apart
     const clash = await compile(
       'import { score as points } from "./stuff.claw"; var score = points; print(score);'
     );
@@ -1367,7 +1349,6 @@ test('renamed exports cost nothing and explain mistakes', async () => {
       ))
     );
 
-    // the file's own points has nothing to do with the exported one
     const { targets: [, cat] } = await compile(
       'var score = 3; var points = 1; print(points); export { score as points };',
       'import { points } from "./stuff.claw"; print(points);'
@@ -1383,7 +1364,6 @@ test('renamed exports cost nothing and explain mistakes', async () => {
     await fails('export { a as b };', use, /stuff\.claw:1:10: 'a' is not defined and cannot be exported/);
     await fails('var a = 1; var b = 2; export { a as b, b };', use, /:1:40: 'b' is already exported/);
     await fails('var a = 1; export { a as b }; export struct b { x }', use, /:1:45: 'b' is already exported/);
-    // saying the same thing twice never hurt anyone
     await compile('var b = 1; export { b }; export { b as b }; export b;', use);
   } finally {
     await rm(directory, {

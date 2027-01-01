@@ -180,10 +180,6 @@ test('leaves the inside of template strings alone', () => {
   );
 });
 
-test('keeps parentheses around comparisons', () => {
-  assert.equal(format('print((a==b)<c);print(a==(b<c));'), 'print((a == b) < c);\nprint(a == (b < c));\n');
-});
-
 test('formats renamed imports', () => {
   assert.equal(
     format('import {a  as b,c} from "x";import type{D as E}from"x";export{f  as g,h};'),

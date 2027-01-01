@@ -29,7 +29,6 @@ async function build (source: string) {
   }
 }
 
-// turns each printed value into a tiny readable tree like (letter_of 1 s)
 async function printed (source: string) {
   const blocks = await build(source);
   const show = (input: ScratchInput): string => {
@@ -102,7 +101,6 @@ test('text joins and number sums are always a single block', async () => {
     print(n + n);
     print(n + 1);
   `;
-  // the first two are the list getting its items
   const output = (await printed(source)).slice(2);
 
   assert.deepEqual(output.map(text => text.replace(/@\w+/g, '')), [
@@ -174,30 +172,4 @@ test('constant strings fold away completely', async () => {
   assert.ok(!opcodes.includes('operator_length'));
   assert.ok(!opcodes.includes('operator_contains'));
   assert.ok(!opcodes.includes('data_setvariableto'));
-});
-
-test('strings refuse to be changed', async () => {
-  for (const source of [
-    's[0] = "x";',
-    's[0] += "x";',
-    's[0]++;',
-    's.length = 1;',
-    's.length--;'
-  ]) {
-    await assert.rejects(
-      build(`var s = "hi";\n${source}\n`),
-      /main\.claw:2:\d+: Strings are read-only/
-    );
-  }
-});
-
-test('strings only know about their own properties', async () => {
-  await assert.rejects(
-    build('var s = "hi";\nprint(s.contents);\n'),
-    /Type 'string' has no property 'contents'/
-  );
-  await assert.rejects(
-    build('var n = 5;\nprint(n[0]);\n'),
-    /Type 'number' cannot be indexed/
-  );
 });

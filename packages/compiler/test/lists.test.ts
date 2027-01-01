@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import Compiler from '../src/compiler.ts';
 
-// the vm only shows up after npm run profile:install, so those tests skip without it
 const Runner = await import('../profiling/runner.js').then(
   module => module.default,
   () => null
@@ -125,7 +124,6 @@ test('list params read and write the real list', async () => {
 
   assert.ok(touched.length >= 3);
   assert.ok(touched.every(block => block.fields.LIST[1] === id));
-  // just the console and a, no copies anywhere
   assert.equal(listCount(compiler), 2);
 });
 
@@ -174,7 +172,6 @@ test('a returned list gets built in the list that wants it', async () => {
     .filter(block => block.opcode === 'data_addtolist' && block.fields.LIST[1] === id);
 
   assert.equal(adds.length, 1);
-  // the console and x, so r never existed and nothing got copied
   assert.equal(listCount(compiler), 2);
 });
 
@@ -288,7 +285,6 @@ test('returned params and outer lists stay the same list', { skip: noVM }, async
     same(a, true).push(6);
     print(a.length);
   `);
-  // a function with mixed returns hands back a copy, so that last push misses a
   assert.deepEqual(output, ['1,2,3,4', '2,4', '4', '4']);
 });
 
