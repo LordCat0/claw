@@ -226,6 +226,10 @@ export class TypeSystem {
               }
             ];
           default:
+            if (binding.value !== undefined) {
+              return [name, 'number'];
+            }
+
             if (Array.isArray(binding.get)) {
               return [name, 'string'];
             }

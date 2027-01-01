@@ -199,6 +199,23 @@ export default class Calls {
       throw new Error('This function does not return a value.');
     }
 
+    if (fn.compute) {
+      const { inputs } = args;
+      const number = (index: number) =>
+        code.operators.numeric(expressions[index])
+          ? inputs[index]
+          : code.reporter('operator_add', {
+              NUM1: inputs[index],
+              NUM2: code.number(0)
+            });
+
+      return [fn.compute({
+        inputs,
+        number,
+        scope
+      }, code)];
+    }
+
     const block = fn.create(args, code);
 
     if (block.opcode === 'clawtest_check') {

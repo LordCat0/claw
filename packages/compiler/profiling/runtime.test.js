@@ -3355,3 +3355,48 @@ test('renamed exports work like the originals', async () => {
     Dog
   }, modules), ['4', '8']);
 });
+
+test('math helpers agree with javascript', async () => {
+  const points = [
+    [1, 1], [1, -1], [-1, -1], [-1, 1], [0, 1], [0, -1], [1, 0], [-1, 0], [0, 0], [3, -7]
+  ];
+  const source = `
+    function loose(f, a, b) { return f(a, b); }
+    function untyped(v) { return math.sign(v); }
+    function next() -> number { calls++; return calls; }
+    var calls = 0;
+    var flipped = 0;
+    flipped *= -1;
+    ${points.map(([y, x]) => `
+      var y = ${y};
+      var x = ${x};
+      print(math.round(math.atan2(y, x) * 1000));
+    `).map(body => `if (true) { ${body} }`).join('\n')}
+    print(math.atan2(1, flipped));
+    print(math.min(4, -2));
+    print(math.max(4, -2));
+    print(math.min(next(), next()) + math.max(next(), next()) * 10);
+    print(calls);
+    print(math.max(math.min(12, 10), math.min(3, 2)));
+    print(loose(math.min, "10", "9"));
+    print(loose(math.max, "", -1));
+    print(untyped("") + untyped("-3") * 10 + untyped("nope"));
+    print(math.sign(7));
+    print(math.trunc(-2.7));
+    print(math.trunc(2.7));
+    print(math.trunc(-3));
+    print(math.hypot(3, -4));
+    print(math.min(math.Infinity, 5));
+    print(math.max(-math.Infinity, 5));
+    while (math.min(calls, 9) < 6) { calls++; }
+    print(calls);
+  `;
+  const expected = [
+    ...points.map(([y, x]) => String(Math.round(Math.atan2(y, x) * 180 / Math.PI * 1000))),
+    '90', '-2', '4', '41', '4', '10', '9', '0', '-10',
+    '1', '-2', '2', '-3', '5', '5', '5', '6'
+  ];
+
+  assert.deepEqual(await execute(source), expected);
+  assert.deepEqual(await execute(source, true), expected);
+});

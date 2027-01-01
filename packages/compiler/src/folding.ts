@@ -738,6 +738,12 @@ export default class Folder {
           return this.text(node, names);
         }
 
+        const builtin = this.builtin(node, names);
+
+        if (builtin?.kind === 'variable' && builtin.value !== undefined) {
+          return this.make(builtin.value, node);
+        }
+
         node.object = this.target(node.object, names);
 
         return node;
@@ -1000,19 +1006,8 @@ export default class Folder {
    * @returns a lookup for the kind of an argument slot, undefined when nobody knows.
    */
   private argumentKinds (callee: Expression, names: Names) {
-    const path: string[] = [];
-    let root = callee;
-
-    while (root.type === NodeType.MemberExpression) {
-      path.unshift(root.property);
-      root = root.object;
-    }
-
-    if (root.type !== NodeType.Identifier) {
-      return (): FunctionArgument => undefined;
-    }
-
-    const entry = names.find(root.name);
+    const { root } = this.path(callee);
+    const entry = root.type === NodeType.Identifier && names.find(root.name);
 
     if (entry) {
       const procedure = entry.procedure && !entry.pending;
@@ -1020,16 +1015,7 @@ export default class Folder {
       return (): FunctionArgument => procedure ? 10 : undefined;
     }
 
-    let binding: Binding | undefined = Object.hasOwn(globals, root.name)
-      ? globals[root.name]
-      : undefined;
-
-    for (const name of path) {
-      binding =
-        binding?.kind === 'object' && Object.hasOwn(binding.members, name)
-          ? binding.members[name]
-          : undefined;
-    }
+    const binding = this.builtin(callee, names);
 
     if (binding?.kind !== 'function') {
       return (): FunctionArgument => undefined;
@@ -1038,6 +1024,53 @@ export default class Folder {
     const { args } = binding;
 
     return (i: number) => args[i];
+  }
+
+  /**
+   * splits something like math.PI into where it starts and the names after that.
+   * @param node - expression to split.
+   * @returns the first expression and the property names that follow it.
+   */
+  private path (node: Expression) {
+    const properties: string[] = [];
+    let root = node;
+
+    while (root.type === NodeType.MemberExpression) {
+      properties.unshift(root.property);
+      root = root.object;
+    }
+
+    return {
+      root,
+      properties
+    };
+  }
+
+  /**
+   * finds the built-in thing an expression points at.
+   * @param node - name or property access.
+   * @param names - scope the expression runs in.
+   * @returns its binding, or nothing when the code declared that name itself.
+   */
+  private builtin (node: Expression, names: Names) {
+    const { root, properties } = this.path(node);
+
+    if (root.type !== NodeType.Identifier || names.find(root.name)) {
+      return;
+    }
+
+    let binding: Binding | undefined = Object.hasOwn(globals, root.name)
+      ? globals[root.name]
+      : undefined;
+
+    for (const name of properties) {
+      binding =
+        binding?.kind === 'object' && Object.hasOwn(binding.members, name)
+          ? binding.members[name]
+          : undefined;
+    }
+
+    return binding;
   }
 
   /**

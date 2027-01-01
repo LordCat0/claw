@@ -636,8 +636,8 @@ test('misspelled properties get a short error that says what was meant', async (
     ['list a = [1]; print(a.lenght);', "Type 'number[]' has no property 'lenght'. Did you mean 'length'?"],
     ['list a = [1]; a.pussh(2);', "List has no method 'pussh'. Did you mean 'push'?"],
     // a bad guess is worse than none
-    ['print(math.min(1, 2));', "math has no property 'min'."],
-    ['print(math.sign(2));', "math has no property 'sign'."],
+    ['print(math.pow(1, 2));', "math has no property 'pow'."],
+    ['print(math.sinh(2));', "math has no property 'sinh'."],
     ['print(sprite.z);', "sprite has no property 'z'."],
     ['sprite.toString();', "sprite has no property 'toString'."]
   ]) {
@@ -661,7 +661,7 @@ test('errors name builtin objects instead of listing everything in them', async 
     ['var a: Pick<sprite, "x" | "y"> = 3;', "Type '3' is not assignable to type '{ x, y }'."],
     ['var a: Omit<math, "random"> = 3;',
       "Type '3' is not assignable to type " +
-        "'{ round, abs, floor, ceil, sqrt, sin, cos, tan, asin, acos, ... }'."]
+        "'{ round, PI, E, Infinity, min, max, abs, floor, ceil, sign, ... }'."]
   ]) {
     await assert.rejects(build({
       'main.claw': source

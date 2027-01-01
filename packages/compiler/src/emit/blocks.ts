@@ -295,6 +295,11 @@ export default class Blocks {
       return [3, [12, ...variable.storage], [10, '']];
     }
 
+    if (variable.value !== undefined) {
+      // infinity only makes it into the project file as text
+      return [1, [5, String(variable.value)]];
+    }
+
     if (Array.isArray(variable.get)) {
       return variable.get;
     }
@@ -419,6 +424,16 @@ export default class Blocks {
     this.write(variable, value, scope);
 
     return this.read(variable);
+  }
+
+  /**
+   * saves a value that gets read a few times in a row, unless reading it again is free.
+   * @param value - input to read more than once.
+   * @param scope - scope receiving any temporary assignment.
+   * @returns an input that is cheap to repeat.
+   */
+  repeatable (value: ScratchInput, scope: Scope) {
+    return Array.isArray(value[1]) ? value : this.capture(value, scope);
   }
 
   equals (left: ScratchInput, right: ScratchInput) {

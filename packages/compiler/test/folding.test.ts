@@ -497,3 +497,41 @@ test('folded string reads match the unfolded run', { skip: noVM }, async () => {
     'C', 'b', '', '', 'r', 'a', '4', '0', 'true', 'true', '12', 'b'
   ]);
 });
+
+test('math constants fold unless something else is called math', async () => {
+  const compiler = await build(`
+    struct Fake { PI: number }
+    const var TAU = math.PI * 2;
+    print(math.PI);
+    print(TAU);
+    print(-math.Infinity);
+    print(math.E > 2 ? "big" : "small");
+    function f(math: Fake) { print(math.PI); }
+    f({ PI: 3 });
+  `);
+
+  assert.deepEqual(printed(compiler).slice(0, 4), [
+    String(Math.PI), String(Math.PI * 2), '-Infinity', 'big'
+  ]);
+  assert.ok(!printed(compiler).slice(4).includes(String(Math.PI)));
+});
+
+test('math constants work the same without folding', { skip: noVM }, async () => {
+  const output = await same(`
+    print(math.PI + 1);
+    print(math.E * 2);
+    print(math.Infinity);
+    print(-math.Infinity);
+    print(math.Infinity > 99999);
+  `);
+
+  assert.deepEqual(output, [
+    String(Math.PI + 1), String(Math.E * 2), 'Infinity', '-Infinity', 'true'
+  ]);
+});
+
+test('math constants cannot be changed', async () => {
+  for (const source of ['math.PI = 3;', 'math.E += 1;', 'math.Infinity++;']) {
+    await assert.rejects(build(source), /This variable cannot be set\./);
+  }
+});

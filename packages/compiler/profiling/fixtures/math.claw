@@ -1,0 +1,13 @@
+var x = math.random(-10, 10);
+var y = math.random(-10, 10);
+var highest = -math.Infinity;
+var total = 0;
+
+repeat (100) {
+  highest = math.max(highest, math.random(1, 100));
+  total += math.hypot(x, y) + math.sign(x) + math.trunc(y / 3);
+}
+
+print(math.atan2(y, x));
+print(math.min(highest, 50));
+print(total > math.PI * 2);

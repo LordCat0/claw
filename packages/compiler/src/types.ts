@@ -554,6 +554,13 @@ export interface CallArguments {
   bound?: BoundArguments;
 }
 
+export interface ComputeArguments {
+  inputs: ScratchInput[];
+  // gets an argument that is safe to compare as a number
+  number: (index: number) => ScratchInput;
+  scope: Scope;
+}
+
 export interface FunctionBinding {
   kind: 'function';
   blockType: 'command' | 'reporter' | 'hat';
@@ -563,6 +570,7 @@ export interface FunctionBinding {
   argumentTypes?: ValueType[][];
   structParams?: (StructType | undefined)[];
   create?: (args: CallArguments, compiler: Blocks) => BlockOptions;
+  compute?: (args: ComputeArguments, compiler: Blocks) => ScratchInput;
   procedure?: {
     id: symbol;
     node: FunctionDeclaration | FunctionExpression;
@@ -588,6 +596,8 @@ export interface VariableBinding {
   inline?: ScratchInput;
   constant?: boolean;
   get?: FunctionBinding | [1, [10, string]];
+  // values that never change
+  value?: number;
   set?: FunctionBinding;
   // writes that need more than one setter block, like list items
   store?: (value: ScratchInput, scope: Scope) => string;
