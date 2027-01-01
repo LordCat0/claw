@@ -1987,6 +1987,42 @@ test('sprites never wait for shared setup that got stopped', async () => {
   }, ['dog50']);
 });
 
+test('forever loops keep going until something stops them', async () => {
+  const output = await execute(`
+    var n = 0;
+
+    function find(limit) {
+      var i = 0;
+
+      while (true) {
+        i++;
+
+        if (i == 2) {
+          continue;
+        }
+
+        if (i > limit) {
+          return i;
+        }
+      }
+    }
+
+    print(find(4));
+
+    while (true) {
+      n++;
+
+      if (n == 3) {
+        print(n);
+        thread.stop();
+      }
+    }
+
+    print("never");
+  `);
+  assert.deepEqual(output, ['5', '3']);
+});
+
 test('shared files can stop the project before a loop', async () => {
   const use = name => `import { n } from "./state.claw"; n += 10; print("${name}" + n);`;
   const quit = 'import quit from "./quit.claw";';

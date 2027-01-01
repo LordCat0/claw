@@ -11,7 +11,7 @@ import {
 } from '../types.ts';
 import Blocks from './blocks.ts';
 import type Generator from './generator.ts';
-import { countWrites, listWrites, literalFill, walk } from './optimize.ts';
+import { countWrites, listWrites, literalFill, neverEnds, walk } from './optimize.ts';
 import Scope, { type SharedNames } from './scope.ts';
 
 // modules imported by exactly the same sprites
@@ -530,12 +530,10 @@ export default class Sharing {
   // nothing after a loop like while (true) ever runs
   private isEndless (code: Generator, id: string, callers: string[] = []): boolean {
     const { blocks } = code.root;
-    const { opcode, inputs, mutation } = blocks[id];
+    const { opcode, mutation } = blocks[id];
 
-    if (opcode === 'control_while') {
-      const test = blocks[String(inputs.CONDITION[1])];
-
-      return test?.opcode === 'operator_not' && !Object.keys(test.inputs).length;
+    if (neverEnds(blocks, blocks[id])) {
+      return true;
     }
 
     if (opcode !== 'procedures_call' || callers.includes(mutation.proccode)) {

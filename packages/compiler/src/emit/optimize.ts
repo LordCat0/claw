@@ -119,6 +119,25 @@ export function countWrites (
   return writes;
 }
 
+/**
+ * checks whether a loop keeps going no matter what.
+ * @param blocks - generated blocks.
+ * @param block - block that might be a loop.
+ * @returns whether it is a while loop whose condition is always true.
+ */
+export function neverEnds (blocks: Blocks, { opcode, inputs }: ScratchBlock) {
+  if (opcode !== 'control_while') {
+    return false;
+  }
+
+  const test = blocks[String(inputs.CONDITION[1])];
+
+  return (
+    test?.opcode === 'operator_not' &&
+    !Object.keys(test.inputs).length
+  );
+}
+
 export default class Optimizer {
   private blocks: Blocks;
   private lists: Sprite['lists'];
@@ -154,11 +173,13 @@ export default class Optimizer {
   }
 
   /**
-   * simplifies procedures and lists, then removes unreachable blocks.
+   * simplifies loops, procedures and lists, then removes unreachable blocks.
    * @param gates - blocks before which nothing used the lists set up after them.
    * @returns {void}
    */
   run (gates: string[]) {
+    this.convertEndlessLoops();
+
     for (const [name, prototype] of Object.entries(this.definitions)) {
       const definition = this.blocks[prototype.parent];
       this.trimReturn(definition);
@@ -174,6 +195,21 @@ export default class Optimizer {
 
     this.preloadLists(gates);
     this.prune();
+  }
+
+  /**
+   * swaps while loops that never end for forever blocks.
+   * @returns {void}
+   */
+  private convertEndlessLoops () {
+    for (const block of Object.values(this.blocks)) {
+      if (neverEnds(this.blocks, block)) {
+        block.opcode = 'control_forever';
+        delete block.inputs.CONDITION;
+        // forever has a flat bottom, and nothing down there would ever run anyway
+        block.next = null;
+      }
+    }
   }
 
   /**

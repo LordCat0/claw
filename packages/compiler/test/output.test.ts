@@ -614,6 +614,46 @@ test('only changes to the sprite itself make shared statements repeat', async ()
   }
 });
 
+test('while loops that never end turn into forever blocks', async () => {
+  const endless = [
+    'while (true) { n++; }',
+    'while (1 + 1 == 2) { n++; }',
+    'const var on = true; while (on) { n++; }',
+    'while (true) { n++; } print("never");',
+    'while (true) { if (n > 5) { continue; } n++; }',
+    'function spin() { while (true) { n++; } print("never"); } spin();',
+    'if (n == 0) { while (true) { n++; } print("never"); } n = 2;',
+    'while (true) {}'
+  ];
+  const normal = [
+    'while (n < 5) { n++; }',
+    'while (true) { if (n > 5) { break; } n++; }'
+  ];
+
+  for (const source of [...endless, ...normal]) {
+    const compiler = await build(`var n = project.timer; ${source}`);
+    const sprite = compiler.targets.find(({ name }) => name === 'Cat');
+    const blocks = Object.values(sprite.blocks);
+    const loops = blocks.filter(({ opcode }) =>
+      ['control_while', 'control_forever'].includes(opcode)
+    );
+    const forever = endless.includes(source);
+
+    checkGraph(sprite);
+    assert.deepEqual(
+      loops.map(({ opcode }) => opcode),
+      [forever ? 'control_forever' : 'control_while'],
+      source
+    );
+
+    if (forever) {
+      assert.equal(loops[0].next, null, source);
+      assert.ok(!('CONDITION' in loops[0].inputs), source);
+      assert.ok(!JSON.stringify(blocks).includes('never'), source);
+    }
+  }
+});
+
 test('game loops in shared modules still refresh the screen', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'claw-loops-'));
   const loops = {
