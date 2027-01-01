@@ -41,8 +41,6 @@ export default class Scope {
   procedure?: Procedure;
   parameters: string[];
   internal: boolean;
-  // these variables declared right here keep their plain name, so other sprites can find them
-  named: string[] = [];
   // variables declared right here live on the stage, where every importer finds them
   shared?: SharedNames;
   source?: SourceFrame;

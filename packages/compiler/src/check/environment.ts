@@ -835,7 +835,7 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
    * @returns {void}
    */
   importTypes (statement: ImportStatement, scope: TypeScope, module: CheckedModule) {
-    const { source, names, typeOnly } = statement;
+    const { source, names } = statement;
     let values: Record<string, ValueType>;
     let aliases: CheckedModule['aliases'];
 
@@ -879,7 +879,7 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
           (Object.hasOwn(this.extensions, source) && this.extensions[source]);
     const asset = assetImport(source);
 
-    if (dependency && statement.defaultImport && !typeOnly) {
+    if (dependency && statement.defaultImport && !statement.typeOnly) {
       values = {
         [names[0]]: {
           kind: 'object',
@@ -892,7 +892,7 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
       values = dependency.values;
       aliases = dependency.aliases;
     } else if (asset) {
-      if (!statement.defaultImport || typeOnly) {
+      if (!statement.defaultImport || statement.typeOnly) {
         this.report(
           module,
           statement,
@@ -934,6 +934,7 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
     const runtime: string[] = [];
 
     for (const [index, name] of names.entries()) {
+      const typeOnly = statement.typeOnly || statement.types?.[index];
       const token = this.nameToken(statement, index);
       const outside = statement.outside?.[index] ?? name;
       const outsideToken = sourceOf(statement).outside?.[index] ?? token;
@@ -1067,6 +1068,17 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
             `'${name}' is not defined and cannot be exported.`,
           token
         );
+      }
+
+      // types can leave early, but an enum has values to pack first
+      if (alias?.isEnum && !value && !statement.typeOnly) {
+        const early = this.early(name, scope, token);
+
+        if (early) {
+          this.report(module, statement, early, token);
+          // whoever imports it did nothing wrong
+          module.values[outside] = 'any';
+        }
       }
 
       this.hover(token, value, enumToken);

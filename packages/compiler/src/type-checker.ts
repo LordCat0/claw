@@ -1590,14 +1590,7 @@ class TypeChecker extends TypeEnvironment {
         }
 
         const left = this.checkExpression(node.left, scope, module);
-        const right = this.checkExpression(
-          node.right,
-          scope,
-          module,
-          undefined,
-          // `ready && start();` only decides whether to call it
-          use === 'none' && ['&&', '||'].includes(node.operator) ? 'none' : 'value'
-        );
+        const right = this.checkExpression(node.right, scope, module);
         this.refuseOperands(node, [[node.left, left], [node.right, right]], module);
 
         return this.operation(node, left, right);

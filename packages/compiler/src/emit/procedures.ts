@@ -1468,7 +1468,8 @@ export default class Procedures {
       }
     }
 
-    if (mask & Throw) {
+    // a lost break gets its usual error, even in a catch that never runs
+    if ((mask & Throw) || code.flow.stray(node.handler, scope)) {
       const handler = scope.createChild();
       this.reset(handler);
 

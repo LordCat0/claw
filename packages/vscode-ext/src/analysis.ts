@@ -538,6 +538,7 @@ export class Analysis {
           });
         }
         for (const [index, name] of node.names.entries()) {
+          const typeOnly = node.typeOnly || node.types?.[index];
           const notes = sourceOf<SourceToken>(node);
           const token = notes.names[index];
           const outside = node.outside?.[index] ?? name;
@@ -565,11 +566,11 @@ export class Analysis {
               });
             }
           }
-          if (!node.typeOnly && typeof type === 'object' && type.kind === 'enum') {
+          if (!typeOnly && typeof type === 'object' && type.kind === 'enum') {
             this.defineEnum(scope, token, Object.keys(type.members).map(name => ({ name })), definition);
             continue;
           }
-          if (node.typeOnly || (runtime && !runtime.includes(name))) {
+          if (typeOnly || (runtime && !runtime.includes(name))) {
             this.syntax.typeTokens.push(...new Set([token, outsideToken]));
             scope.types ||= [];
             scope.types.push({

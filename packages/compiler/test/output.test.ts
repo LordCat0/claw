@@ -1057,6 +1057,47 @@ test('shown names stay unique for every sprite that can see them', async () => {
   assert.deepEqual(printed.Cat, ['console@']);
 });
 
+test('the stage never has a variable with the same name as a sprite', async () => {
+  const Stage = 'var score = 1; var lives = 3;';
+  const Cat = 'var score = 2;';
+  const plain = await labels({
+    Stage,
+    Cat
+  });
+  assert.deepEqual(plain.names, {
+    Stage: ['lives@', 'score@'],
+    Cat: ['score@']
+  });
+
+  const literal = await labels({
+    Stage,
+    Cat: `${Cat} variables.show("score");`,
+    Dog: `
+      print(project.propertyOf("score", "Cat"));
+      print(project.propertyOf("score", "_stage_"));
+    `
+  });
+  assert.deepEqual(literal.names, {
+    Stage: ['lives@', 'score@'],
+    Cat: ['score'],
+    Dog: []
+  });
+
+  // scratch only finds these by name, so sprites have to share it
+  const computed = await labels({
+    Stage: `${Stage} variables.show("score");`,
+    Cat,
+    Dog: `
+      var score = 4;
+      print(project.propertyOf("score", math.random(1, 2) == 1 ? "Cat" : "Dog"));
+    `
+  });
+  assert.deepEqual(computed.names.Stage, ['lives@', 'score@']);
+  assert.deepEqual(computed.names.Cat, ['score']);
+  assert.ok(computed.names.Dog.includes('score'));
+  assert.deepEqual(computed.monitors, ['score']);
+});
+
 test('default imports cost the same blocks as named ones', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'claw-namespace-'));
 
@@ -1164,12 +1205,12 @@ test('renamed imports cost nothing and explain mistakes', async () => {
       opcodes(await compile('import { score, func1 } from "./stuff.claw"; score++; print(func1());'))
     );
 
-    // only the sprite's own score gets the plain name
+    // both are called score somewhere, so their ids have to tell them apart
     const clash = await compile(
       'import { score as points } from "./stuff.claw"; var score = points; print(score);'
     );
     const names = Object.values(clash.targets[1].variables).map(([name]) => name);
-    assert.equal(names.filter(name => name === 'score').length, 1);
+    assert.equal(new Set(names.filter(name => /^score@./.test(name))).size, 2);
 
     const blocks = opcodes(await compile('import { setPenColorToColor as ink } from "pen"; ink("#ff0000");'));
     assert.ok(blocks[1].includes('pen_setPenColorToColor'));
@@ -1183,6 +1224,65 @@ test('renamed imports cost nothing and explain mistakes', async () => {
     await fails(
       'import { score as a, func1 as a } from "./stuff.claw";',
       /"a" is already defined in this scope/
+    );
+  } finally {
+    await rm(directory, {
+      recursive: true,
+      force: true
+    });
+  }
+});
+
+test('files with only types cost nothing to import', async () => {
+  const modules = {
+    kinds: `
+      import { Size } from "./sizes.claw";
+      export enum Mode { Easy, Hard }
+      export struct Point { x: number }
+      export type Side = "left" | "right";
+      export { Size };
+    `,
+    sizes: 'export enum Size { Small, Big }',
+    game: 'export enum Level { Low, High } export var score = 1;'
+  };
+  const directory = await mkdtemp(join(tmpdir(), 'claw-types-'));
+
+  try {
+    for (const [name, source] of Object.entries(modules)) {
+      await writeFile(join(directory, `${name}.claw`), source);
+    }
+
+    const project = async (line: string) => {
+      const sprites: Record<string, { script: string }> = {};
+
+      for (const name of ['Cat', 'Dog', 'Stage']) {
+        const script = join(directory, `${name}.claw`);
+        await writeFile(script, `${line} var spot = 1; wait(1); print("${name}" + spot);`);
+        sprites[name] = {
+          script
+        };
+      }
+
+      const compiler = new Compiler();
+      await compiler.compile(sprites);
+
+      return compiler.targets.map(({ blocks, variables }) => [
+        Object.values(blocks).map(({ opcode }) => opcode),
+        Object.values(variables).map(([name]) => name)
+      ]);
+    };
+
+    assert.deepEqual(
+      await project('import { Mode, Point, Side, Size } from "./kinds.claw";'),
+      await project('')
+    );
+    await assert.rejects(
+      project('import { type Level, score } from "./game.claw"; print(Level.Low);'),
+      /Type 'Level' cannot be used as a value/
+    );
+    await assert.rejects(
+      project('import { type score, Level } from "./game.claw";'),
+      /:1:15: Type 'score' is not exported/
     );
   } finally {
     await rm(directory, {

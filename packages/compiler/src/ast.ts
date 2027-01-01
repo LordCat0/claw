@@ -772,9 +772,11 @@ export default class ASTBuilder {
       return this.declaration(true);
     }
 
-    const typeOnly =
+    let typeOnly =
       type &&
       (exporting ? next.type !== TokenType.SEMICOLON : next.value !== 'from');
+    const allowsInline = !exporting && !typeOnly;
+    const types: boolean[] = [];
 
     if (typeOnly) {
       this.typeTokens.push(this.advance());
@@ -783,7 +785,13 @@ export default class ASTBuilder {
     const defaultImport = !this.take(TokenType.LBRACE);
     const pairs = defaultImport
       ? [this.identifier()].map(token => [token, token])
-      : this.items(TokenType.RBRACE, () => this.renamed());
+      : this.items(TokenType.RBRACE, () => {
+          types.push(allowsInline && this.inlineType());
+
+          return this.renamed();
+        });
+    const inline = types.includes(true);
+    typeOnly ||= inline && !types.includes(false);
     const renamed = pairs.some(([before, after]) => before !== after);
     // imports put the outside name first, exports put it last
     const outside = pairs.map(pair => pair[exporting ? 1 : 0]);
@@ -795,6 +803,9 @@ export default class ASTBuilder {
       }),
       ...(typeOnly && {
         typeOnly
+      }),
+      ...(inline && {
+        types
       })
     };
     const finish = (statement: Statement) => {
@@ -825,6 +836,26 @@ export default class ASTBuilder {
       defaultImport,
       ...spec
     });
+  }
+
+  /**
+   * reads the `type` in front of a single import, unless that is its name.
+   * @returns whether the import is just a type.
+   */
+  private inlineType () {
+    const next = this.tokens[this.pos + 1];
+
+    if (
+      !this.at(TokenType.IDENTIFIER, Keyword.type) ||
+      next.type !== TokenType.IDENTIFIER ||
+      next.value === Keyword.as
+    ) {
+      return false;
+    }
+
+    this.typeTokens.push(this.advance());
+
+    return true;
   }
 
   /**

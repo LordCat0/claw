@@ -361,7 +361,10 @@ export interface ImportStatement {
   outside?: string[];
   source: string;
   defaultImport: boolean;
+  // true when every name is just a type, so the other file never runs
   typeOnly?: boolean;
+  // which names are just types, in the same order, only when `type` is inside the braces
+  types?: boolean[];
 }
 
 export interface ExportStatement {

@@ -268,79 +268,12 @@ export class Modules {
   }
 
   /**
-   * checks whether a file exports something under a different name.
-   * @param module - file with the exports.
-   * @param outside - name that other files use.
-   * @returns whether the file itself calls it something else.
-   */
-  private renames (module: Module, outside: string) {
-    return module.program.body.some(node =>
-      node.type === NodeType.ExportStatement &&
-      this.pairs(node).some(pair => pair.outside === outside && pair.name !== outside)
-    );
-  }
-
-  /**
    * checks whether an import needs to run in the project.
    * @param node - import statement to inspect.
    * @returns whether the imported module needs to run.
    */
   runtime (node: ImportStatement) {
-    const names = this.names(node);
-
-    return !node.typeOnly && (!node.names.length || names.length > 0);
-  }
-
-  /**
-   * finds the variables of each module that the entry module can use by name.
-   * @param ordered - runtime modules of a sprite, with the entry module last.
-   * @returns variable names keyed by module file.
-   */
-  visible (ordered: Module[]) {
-    const visible: Record<string, string[]> = Object.create(null);
-    const entry = ordered.at(-1);
-
-    for (const module of ordered) {
-      visible[module.file] = [];
-    }
-
-    visible[entry.file] = entry.program.body.flatMap(node => {
-      if (node.type === NodeType.ImportStatement) {
-        return this.names(node);
-      }
-
-      return node.type === NodeType.VarDeclaration ? [node.name] : [];
-    });
-
-    // importers go first, since they decide what their imports show
-    for (const module of [...ordered].reverse()) {
-      for (const node of module.program.body) {
-        if (node.type !== NodeType.ImportStatement || !this.runtime(node)) {
-          continue;
-        }
-
-        // stuff.score never counts as using score by name
-        if (node.defaultImport) {
-          continue;
-        }
-
-        const dependency = module.dependencies[node.source];
-
-        if (!dependency) {
-          continue;
-        }
-
-        // renamed variables might clash with others, so they don't count either
-        const passed = this.pairs(node).filter(({ name, outside }) =>
-          visible[module.file].includes(name) &&
-          name === outside &&
-          !this.renames(dependency, outside)
-        );
-        visible[dependency.file].push(...passed.map(({ name }) => name));
-      }
-    }
-
-    return visible;
+    return !node.typeOnly;
   }
 
   /**

@@ -1978,6 +1978,40 @@ test('sprites never wait for shared setup that got stopped', async () => {
       'project.whenBroadcastReceived("quit", function() { sprite.stopOtherScripts(); });',
     Owl: 'wait(0.05); project.broadcast("quit");'
   }, ['dog3']);
+
+  // or while the others get a turn to read the old value
+  await run('var n = 1; sprite.x = n; n = 50; export { n };', {
+    Cat: use('cat') +
+      'project.whenBroadcastReceived("quit", function() { sprite.stopOtherScripts(); });',
+    Owl: 'project.broadcast("quit");'
+  }, ['dog50']);
+});
+
+test('shared files can stop the project before a loop', async () => {
+  const use = name => `import { n } from "./state.claw"; n += 10; print("${name}" + n);`;
+  const quit = 'import quit from "./quit.claw";';
+  const run = async (state, expected, sources = { Cat: use('cat'), Dog: use('dog') }) => {
+    const output = await executeAll(sources, {
+      state: state + 'export { n };',
+      quit: 'project.stopAll(); while (true) {}'
+    });
+    assert.deepEqual(output, expected, state);
+  };
+
+  await run('var n = 1; throw 8; for (var i = 0; i < 2; i++) { n++; }', ['8']);
+
+  for (const nap of ['', 'wait(0.01);']) {
+    for (const rest of ['while (n < 3) { n++; }', 'while (true) { n++; }', 'n++; thread.stop(); n++;']) {
+      await run(`var n = 1; ${nap} print(n); project.stopAll(); ${rest}`, ['1']);
+    }
+  }
+
+  // owl still finishes its turn after the stop, and needs fresh variables on every green flag
+  await run('var n = 0; function up() { n++; } up();', ['owl11'], {
+    Owl: use('owl'),
+    Cat: quit,
+    Dog: quit + use('dog')
+  });
 });
 
 test('every sprite runs shared statements that act on it', async () => {
@@ -2022,6 +2056,29 @@ test('every sprite runs shared statements that act on it', async () => {
   await run(`${join} if (players == 1) { thread.stop(); } ${round}`, ['100,2,1']);
 });
 
+test('every sprite reads shared variables before later setup changes them', async () => {
+  const states = {
+    'var n = 1; sprite.x = n; n = 50;': '1,50',
+    'list l = [1, 20]; var n = 0; sprite.x = l[0]; l.push(30); l.shift(); n = l.length;': '1,2',
+    'var n = 1; function get() { return n; } function set() { n = 50; } sprite.x = get(); set();': '1,50',
+    'var n = 1; sprite.x = n; n = 5; sprite.x += n; n = 50;': '6,50'
+  };
+  const use = name => `import { n } from "./state.claw"; wait(0.2); print("${name}" + sprite.x + "," + n);`;
+
+  for (const [state, expected] of Object.entries(states)) {
+    for (const moving of ['', 'sprite.goToFront();']) {
+      const output = await executeAll({
+        Cat: use('cat'),
+        Dog: use('dog') + moving,
+        Owl: use('owl')
+      }, {
+        state: `${state} export { n };`
+      });
+      assert.deepEqual(output.sort(), ['cat', 'dog', 'owl'].map(name => name + expected), state);
+    }
+  }
+});
+
 test('propertyOf finds shared variables next to others with the same name', async () => {
   const modules = {
     one: 'var score = 1; var size = 50; export { score, size };',
@@ -2051,6 +2108,66 @@ test('propertyOf finds shared variables next to others with the same name', asyn
     }, modules),
     ['1', '2', '3', '100', '8', '8']
   );
+});
+
+test('propertyOf tells the stage and sprites with the same names apart', async () => {
+  const lookup = `
+    wait(0.05);
+    print(project.propertyOf("score", "_stage_"));
+    print(project.propertyOf("size", "_stage_"));
+    print(project.propertyOf("score", "Cat"));
+    print(project.propertyOf("size", "Cat"));
+    for (const var name of ["Cat", "Dog"]) { print(project.propertyOf("score", name)); }
+    for (const var name of ["Cat", "_stage_"]) {
+      print(project.propertyOf("size", name));
+      print(project.propertyOf("lives", name));
+      print(project.propertyOf("score", name) + project.propertyOf("score", name));
+    }
+    var turn = 0;
+    function next() { turn++; return turn == 2 ? "_stage_" : "Cat"; }
+    while (project.propertyOf("score", next()) == 2) { print("cat"); }
+    print(turn);
+  `;
+  const output = await executeAll({
+    Stage: 'var score = 1; var size = 4; var lives = 9; variables.show("score");',
+    Cat: 'var score = 2; var size = 3; variables.show("size");',
+    Dog: `var score = 5; ${lookup}`
+  });
+
+  assert.deepEqual(output, [
+    '1', '4', '2', '100', '2', '5', '100', '0', '4', '4', '9', '2', 'cat', '2'
+  ]);
+});
+
+test('propertyOf follows a stored name to shared variables', async () => {
+  const modules = {
+    one: 'export var score = 4; score += 1;',
+    two: 'export var score = 8; score += 1;',
+    middle: 'import { score } from "./one"; export { score };'
+  };
+  const lookup = `
+    wait(0.05);
+    for (const var name of ["_stage_", "Cat", "Dog", "Owl", "Bee", "Fox"]) {
+      print(project.propertyOf("score", name));
+    }
+  `;
+  const shared = file => `import { score } from "./${file}"; var mine = score;`;
+  const sprites = {
+    Cat: shared('middle') + lookup,
+    Dog: shared('one'),
+    Owl: shared('two'),
+    Bee: shared('two'),
+    Fox: 'var score = 1; score += 1;'
+  };
+
+  assert.deepEqual(await executeAll({
+    ...sprites,
+    Stage: 'var score = 99; score += 1;'
+  }, modules), ['100', '5', '5', '9', '9', '2']);
+  assert.deepEqual(await executeAll({
+    ...sprites,
+    Stage: shared('two')
+  }, modules), ['9', '5', '5', '9', '9', '2']);
 });
 
 test('arrows can run blocks that return nothing', async () => {
@@ -2335,6 +2452,57 @@ test('struct loops follow their item when the list moves in a known way', async 
   ]);
 });
 
+test('arrows in list callbacks read the right struct loop item', async () => {
+  const output = await execute(`
+    struct P { x: number }
+    list ps: P[] = [{ x: 5 }, { x: 0 }, { x: 9 }];
+    list xs = [1, 2, 7];
+    project.whenBroadcastReceived("shift", function() { ps.shift(); });
+    for (var p of ps) {
+      ps.shift();
+      print(xs.map(v -> v + p.x).join());
+      print(xs.filter(v -> v < p.x).join());
+      print(ps.map(q -> q.x + p.x).join());
+      break;
+    }
+    for (var p of ps) {
+      ps.unshift({ x: 3 });
+      p.x += 4;
+      print(xs.map(v -> v + p.x).join());
+      project.broadcast("shift");
+      print(xs.map(v -> v + p.x).join());
+      break;
+    }
+    print(ps.map(p -> p.x).join());
+  `);
+  assert.deepEqual(output, ['6,7,12', '1,2', '5,14', '5,6,11', '5,6,11', '4,9']);
+});
+
+test('struct loops follow their item when a few others get removed at once', async () => {
+  const cases = [
+    ['p.x == 1', 'ps.remove(3, two)', '11,12,13'],
+    ['p.x == 1', 'ps.remove(9, 2)', '11,12,13,14'],
+    ['p.x == 4', 'ps.splice(1, 2)', '11,14'],
+    ['p.x == 4', 'ps.remove(two - 1, two)', '11,14'],
+    ['p.x == 3', 'ps.splice(two, two)', '11,12'],
+    ['p.x == 2', 'ps.remove(0, 2)', '3,4'],
+    ['p.x == 2', 'ps.splice(0, 2, { x: 5 })', '5,3,14'],
+    ['p.x == 3', 'ps.splice(0, -two)', '11,12,13,14']
+  ];
+  const output = await execute(`
+    struct P { x: number }
+    list ps: P[] = [];
+    var two = 2;
+    wait(0);
+    ${cases.map(([when, change]) => `
+      ps = [{ x: 1 }, { x: 2 }, { x: 3 }, { x: 4 }];
+      for (var p of ps) { if (${when}) { ${change}; } p.x += 10; }
+      print(ps.map(p -> p.x).join());
+    `).join('')}
+  `);
+  assert.deepEqual(output, cases.map(([, , expected]) => expected));
+});
+
 const moving = `
   project.whenBroadcastReceived("shift", function() { ps.shift(); });
   project.whenBroadcastReceived("unshift", function() { ps.unshift({ x: 0, y: 0 }); });
@@ -2412,6 +2580,41 @@ test('struct loops follow their item while other sprites move the list', async (
   );
 });
 
+const hurting = `
+  project.whenBroadcastReceived("hurt", function() { ps[ps.length - 1].y -= 5; });
+`;
+const removing = `
+  for (var p, i of ps) {
+    if (i == 2) {
+      project.broadcastAndWait("hurt");
+      print(p.y);
+      ps.remove(0);
+      p.y += 1;
+      project.broadcastAndWait("hurt");
+      p.y += 1;
+      print(p.x + "," + p.y);
+      ps.pop();
+      project.broadcastAndWait("hurt");
+      p.y += 1;
+      print(p.y);
+    }
+  }
+  for (var p of ps) { print(p.x + "," + p.y); }
+`;
+
+test('struct loops notice when other scripts change their item', async () => {
+  const names = 'import { P, ps } from "./items.claw";';
+  const modules = {
+    items: `${items} export { P, ps };`
+  };
+  const clone = `sprite.whenCloned(function() { ${removing} }); sprite.createClone();`;
+  const Dog = names + hurting;
+  const changed = ['25', '3,22', '23', '2,15'];
+  assert.deepEqual(await execute(items + hurting + removing), changed);
+  assert.deepEqual(await executeAll({ Cat: names + removing, Dog }, modules), changed);
+  assert.deepEqual(await executeAll({ Cat: names + clone, Dog }, modules), changed);
+});
+
 test('clones never write to the wrong item of a list that moved', async () => {
   const names = 'import { P, ps } from "./items.claw";';
   const output = await executeAll({
@@ -2449,6 +2652,51 @@ test('recursive struct loops never write to the wrong item', async () => {
     print(ps[0].x);
   `);
   assert.deepEqual(output, ['103,4', '101,2', '5']);
+});
+
+test('recursive struct loops can still change items of their own lists', async () => {
+  const output = await execute(`
+    struct P { x: number, y: number }
+    function show(ps: P[]) { print(ps.map(p -> p.x + ":" + p.y).join()); }
+    function visit(depth: number) {
+      list ps: P[] = [{ x: depth, y: 0 }, { x: depth + 10, y: 0 }];
+      for (var p of ps) { if (depth > 0) { visit(depth - 1); } p.y = 1; }
+      show(ps);
+    }
+    visit(1);
+    function* move(depth: number) {
+      list ps: P[] = [{ x: 1, y: 0 }, { x: 2, y: 0 }, { x: 3, y: 0 }];
+      for (var p, i of ps) {
+        if (i == 1) {
+          ps.shift();
+          if (depth > 0) { again(depth); }
+          p.y = depth + 5;
+          ps.unshift({ x: 4, y: 0 });
+          p.y += 10;
+          break;
+        }
+      }
+      show(ps);
+    }
+    function* again(depth: number) { move(depth - 1); }
+    move(1);
+    function* borrow(ps: P[], depth: number) {
+      for (var p of ps) {
+        if (depth > 0) { borrow(ps, depth - 1); p.y = 8; } else { ps.shift(); }
+        break;
+      }
+    }
+    function lend() { list ps: P[] = [{ x: 1, y: 0 }, { x: 2, y: 0 }]; borrow(ps, 1); show(ps); }
+    lend();
+  `);
+  assert.deepEqual(output, [
+    '0:1,10:1',
+    '0:1,10:1',
+    '1:1,11:1',
+    '4:0,2:15,3:0',
+    '4:0,2:16,3:0',
+    '2:0'
+  ]);
 });
 
 test('any value works as a condition the way scratch would judge it', async () => {
@@ -2926,6 +3174,42 @@ test('default imports hold everything a file exports', async () => {
     Cat,
     Dog
   }, modules), ['4', '5']);
+});
+
+test('files run for enums and structs unless they are imported as types', async () => {
+  const modules = {
+    g: `
+      print("loaded");
+      project.whenBroadcastReceived("go", function() { print("event"); });
+      export enum Mode { A, B }
+      export struct P { x: number }
+      export var lives = 3;
+    `,
+    names: 'var type = 7; export { type };'
+  };
+  const go = 'project.broadcastAndWait("go");';
+
+  for (const [source, expected] of [
+    ['import { Mode } from "./g"; print(Mode.B);', ['loaded', '1', 'event']],
+    ['import { P } from "./g"; var p: P = { x: 5 }; print(p.x);', ['loaded', '5', 'event']],
+    ['import type { Mode } from "./g"; var mode: Mode = 1; print(mode);', ['1']],
+    ['import { type Mode, type P as Q } from "./g"; var q: Q = { x: 6 }; print(q.x);', ['6']],
+    ['import { type Mode, lives } from "./g"; var mode: Mode = 1; print(lives + mode);', ['loaded', '4', 'event']],
+    ['import { lives, type Mode as M } from "./g"; var mode: M = 0; print(lives + mode);', ['loaded', '3', 'event']],
+    ['import { type } from "./names"; print(type);', ['7']],
+    ['import { type as as } from "./names"; print(as);', ['7']]
+  ]) {
+    assert.deepEqual(await executeAll({
+      Sprite: source + go
+    }, modules), expected, source);
+  }
+
+  assert.deepEqual(await executeAll({
+    Sprite: 'import { Mode } from "./middle";' + go
+  }, {
+    ...modules,
+    middle: 'import { Mode } from "./g"; export { Mode };'
+  }), ['loaded', 'event']);
 });
 
 test('renamed imports work like the originals', async () => {

@@ -225,13 +225,13 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
       targets.push({
         sprite: this.root,
         ordered,
-        visible: modules.visible(ordered),
         start: new Scope(),
         parts: []
       });
     }
 
     const sharing = new Sharing(targets, this.stage);
+    const contested = sharing.contested();
 
     for (const item of sharing.targets) {
       this.root = item.sprite;
@@ -243,10 +243,12 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
         debug,
         this.id
       );
+      item.code.contested = contested;
       this.emitTarget(modules, item, sharing, base);
       sharing.plan(item);
     }
 
+    this.storeInlined(targets);
     sharing.finish();
 
     const codes = sharing.targets.map(({ code }) => code);
@@ -261,8 +263,6 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
     }
 
     new Conditions(codes).run();
-
-    this.storeInlined(entries);
 
     const hasStage = entries.some(entry => entry.name === this.stage.name);
 
@@ -295,25 +295,23 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
 
   /**
    * gives constants that propertyOf asks for a variable with their value already in it.
-   * @param entries - sprites with their entry modules.
+   * @param targets - sprites with their finished scopes.
    * @returns {void}
    */
-  private storeInlined (entries: { name: string; module: Module }[]) {
+  private storeInlined (targets: Target[]) {
     const asked = this.targets
       .flatMap(({ blocks }) => Object.values(blocks))
       .filter(block => block.opcode === 'sensing_of')
       .map(block => block.fields.PROPERTY[0]);
 
-    for (const { name, module } of entries) {
-      const { variables } = this.targets.find(target => target.name === name);
-
-      for (const { name, init } of module.program.inlined ?? []) {
+    for (const { sprite, code, ordered, parts } of targets) {
+      for (const { name, init } of ordered.at(-1).program.inlined ?? []) {
         if (asked.includes(name)) {
           const { value } = init as Literal;
-          variables[this.id()] = [
-            name,
-            typeof value === 'number' ? String(value) : value
-          ];
+          const variable = code.variable(name, undefined, sprite);
+          sprite.variables[variable.storage[1]][1] =
+            typeof value === 'number' ? String(value) : value;
+          parts.at(-1).scope.define(name, variable);
         }
       }
     }
@@ -339,7 +337,7 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
     sharing: Sharing,
     root: string
   ) {
-    const { code, ordered, visible, start, parts } = target;
+    const { code, ordered, start, parts } = target;
     const exports: Record<string, Bindings> = Object.create(null);
     const global = new Scope();
     Object.assign(global.bindings, globals);
@@ -356,7 +354,6 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
     for (const module of ordered) {
       const shared = sharing.shares(target, module);
       const scope = global.createChild();
-      scope.named = visible[module.file];
       scope.topLevel = true;
       scope.body = module.program.body;
       scope.source = {

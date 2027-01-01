@@ -80,14 +80,16 @@ export default class Moves {
       const helper = procedures.helpers.includes(stack);
 
       for (const id of walk(blocks, [stack], seen)) {
-        const { opcode, mutation } = blocks[id];
+        const { opcode, mutation, inputs } = blocks[id];
         const call = opcode === 'procedures_call';
+        // small arrows live right inside their helper, loop items and all
+        const item = this.loops.some(({ index }) => index[1] === inputs.INDEX?.[1]);
 
         if (call) {
           stacks.push(procedures.definitions[mutation.proccode]);
         }
 
-        if (call || !helper) {
+        if (call || item || !helper) {
           found.push(id);
         }
       }
@@ -183,7 +185,7 @@ export default class Moves {
    * @param uses - blocks that use the loop's item.
    * @param codes - generators of every sprite.
    * @param cloned - whether clones can run the loop's own script at the same time.
-   * @returns the changes by script, or nothing when the list stays put.
+   * @returns the changes by script, or nothing when no other script gets a turn.
    */
   private elsewhere (
     { list, first }: StructLoop,
@@ -214,7 +216,7 @@ export default class Moves {
       changes.moves = changes.moves.filter(id => !setups.includes(id));
     }
 
-    return found.some(({ moves }) => moves.length) ? found : [];
+    return found;
   }
 
   // whether clones of this sprite could be around
@@ -246,8 +248,9 @@ export default class Moves {
     const shared = code.root !== stage && !!stage.lists[list.field[1]];
     const cloned = shared && this.cloned(codes);
     const others = this.elsewhere(loop, uses, codes, cloned);
+    const shifted = others.some(({ moves }) => moves.length);
 
-    if (!others.length && (!moves.length || !this.usedAfter(first, moves, uses))) {
+    if (!shifted && (!moves.length || !this.usedAfter(first, moves, uses))) {
       return;
     }
 
@@ -256,7 +259,7 @@ export default class Moves {
     const saves = uses.filter(id => blocks[id].opcode === replace);
     const reads = uses.filter(id => !saves.includes(id));
     // other sprites have to reach these, but clones need their own
-    const sprite = shared && !cloned && others.length ? stage : code.root;
+    const sprite = shared && !cloned && shifted ? stage : code.root;
     // a copy would miss changes to these
     const live = type.fields.map((_, i) =>
       others.some(({ code, edits }) =>
@@ -269,22 +272,22 @@ export default class Moves {
       const label = `${name}.${type.fields[i]}`;
 
       if (live[i]) {
-        gone[i] ??= code.variable(label, scope, false, sprite);
+        gone[i] ??= code.variable(label, scope, sprite);
       } else {
         copies[i] ??= code.variable(label, scope);
       }
     }
 
     const at = (saves.length || edits.length || gone.length) &&
-      code.variable('$at', scope, false, sprite);
+      code.variable('$at', scope, sprite);
     const item: Item = {
       list,
       at,
       gone
     };
     // clones only find out that the list moved, not where their item went
-    const moved = at && cloned && others.length &&
-      code.variable('$moved', undefined, false, stage);
+    const moved = at && cloned && shifted &&
+      code.variable('$moved', undefined, stage);
     const seen = moved && code.variable('$seen', scope);
     const place = () => moved
       ? code.reporter('operator_multiply', {
@@ -406,9 +409,13 @@ export default class Moves {
       }
     }
 
-    // recursion brings back the old position, which can't be trusted anymore
+    // recursion brings back the old position, but only puts back the function's own lists
     const again = procedures.calls
-      .filter(({ id, callee }) => callee === scope.procedure && inside.includes(id))
+      .filter(({ id, callee }) =>
+        callee === scope.procedure &&
+        !callee.lists.includes(list.struct.fields) &&
+        inside.includes(id)
+      )
       .map(({ id }) => id);
 
     for (const id of [...moves, ...again]) {
@@ -459,9 +466,12 @@ export default class Moves {
    */
   private follow (id: string, item: Item) {
     const { code } = this;
-    const { blocks } = code.root;
+    const { root: { blocks }, procedures } = code;
     const { list, at, gone } = item;
-    const { opcode, inputs: { INDEX: position } } = blocks[id];
+    const { opcode, inputs, mutation } = blocks[id];
+    const position = inputs.INDEX;
+    const cut = mutation?.proccode.startsWith('listDelete@') &&
+      procedures.helpers.includes(procedures.definitions[mutation.proccode]);
     const after = (value: ScratchInput) => code.reporter('operator_gt', {
       OPERAND1: code.read(at),
       OPERAND2: value
@@ -480,6 +490,35 @@ export default class Moves {
     this.before(start, scope => {
       if (Array.isArray(position?.[1]) && position[1][1] === 'last') {
         code.branch(scope, code.equals(code.read(at), code.lists.length(list)), lost);
+
+        return;
+      }
+
+      if (cut) {
+        const [first, count] = Object.values(inputs);
+        const end = code.reporter('operator_add', {
+          NUM1: this.copy(first),
+          NUM2: this.copy(count)
+        });
+        const back = code.reporter('operator_subtract', {
+          NUM1: code.number(0),
+          NUM2: this.copy(count)
+        });
+        const step = new Scope();
+        code.change(at, back, step);
+
+        const moved = new Scope();
+        code.branch(moved, after(end), step, lost);
+
+        // a count below zero removes nothing, so the item stays put
+        const reached = code.reporter('operator_and', {
+          OPERAND1: after(this.copy(first)),
+          OPERAND2: code.reporter('operator_gt', {
+            OPERAND1: this.copy(count),
+            OPERAND2: code.number(0)
+          })
+        });
+        code.branch(scope, reached, moved);
 
         return;
       }
@@ -571,7 +610,13 @@ export default class Moves {
     );
   }
 
-  private after (id: string, emit: (scope: Scope) => void) {
+  /**
+   * adds blocks right after another one.
+   * @param id - block they come after.
+   * @param emit - builds the blocks.
+   * @returns {void}
+   */
+  after (id: string, emit: (scope: Scope) => void) {
     const { blocks } = this.code.root;
     const { next } = blocks[id];
     const scope = new Scope();

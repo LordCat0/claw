@@ -260,6 +260,22 @@ test('build errors point at the line that broke', async () => {
     [
       'if (sprite.x) {\n  break;\n}',
       'main.claw:2:3: "break" can only be used inside a loop or switch.'
+    ],
+    [
+      'try { print(0); } catch {\n  break;\n}',
+      'main.claw:2:3: "break" can only be used inside a loop or switch.'
+    ],
+    [
+      'try { throw 1; } catch {\n  project.stopAll();\n  break;\n}\nprint(1);',
+      'main.claw:3:3: "break" can only be used inside a loop or switch.'
+    ],
+    [
+      'function f() {\n  try { print(0); } catch (e) { print(e); break; }\n  print(1);\n}\nf();',
+      'main.claw:2:43: "break" can only be used inside a loop or switch.'
+    ],
+    [
+      'switch (sprite.x) {\n  case 1:\n    try { print(0); } catch { continue; }\n    print(1);\n}',
+      'main.claw:3:31: "continue" can only be used inside a loop.'
     ]
   ];
 
@@ -353,6 +369,33 @@ test('names used before their declaration say what to move', async () => {
       return true;
     });
   }
+});
+
+test('enums cannot be exported before their declaration', async () => {
+  const main = 'import { Mode } from "./a";\nprint(Mode.A);';
+
+  await assert.rejects(build({
+    'main.claw': main,
+    'a.claw': 'export { Mode };\nenum Mode { A, B }'
+  }), error => {
+    assert.equal(
+      basename((error as Error).message),
+      'a.claw:1:10: "Mode" is declared further down, on line 2. Move this below it.'
+    );
+
+    return true;
+  });
+
+  await build({
+    'main.claw': main,
+    'a.claw': 'enum Mode { A, B }\nexport { Mode };'
+  });
+
+  // types never have to wait
+  await build({
+    'main.claw': 'import { Mode, P } from "./a";\nvar p: P = { x: 1 };\nvar mode: Mode = 0;',
+    'a.claw': 'export { P };\nexport type { Mode };\nstruct P { x: number }\nenum Mode { A, B }'
+  });
 });
 
 test('functions can use names from further down when they are called later', async () => {
@@ -756,6 +799,11 @@ var p: P = { a: 1 };
     'print(-|f(1));',
     'print(!|f(1));',
     'print(x && |f(1));',
+    'x && |f(1);',
+    'x && x && |f(1);',
+    'x ? x && |f(1) : 2;',
+    'xs.forEach(y -> y && |f(y));',
+    'function g(y) { y && |g(y - 1); }',
     'x && (|f(1) || x);',
     '|f(1) + 1;',
     'print(|f(1));',
@@ -808,6 +856,7 @@ var p: P = { a: 1 };
   ].map(source => [source, '"f" does not return a value.']);
   cases.push(
     ['print(|print(1));', '"print" does not return a value.'],
+    ['x && |print(1);', '"print" does not return a value.'],
     ['var y = |sprite.move(1);', '"move" does not return a value.'],
     ['function unused() { return 1 + |sprite.move(1); }', '"move" does not return a value.'],
     ['print(|xs.show());', '"show" does not return a value.'],
@@ -840,9 +889,6 @@ test('functions that return nothing can still be called where the result is not 
     'f(1);',
     'x ? f(1) : f(2);',
     'x ? f(1) : 2;',
-    'x && f(1);',
-    'x || f(1);',
-    'x && x && f(1);',
     'for (var i = 0; i < 3; f(i)) { i++; }',
     'print(true ? 1 : f(1));',
     'xs.forEach(f);',
@@ -850,7 +896,6 @@ test('functions that return nothing can still be called where the result is not 
     'xs.forEach(y -> print(y));',
     'xs.forEach(y -> f(y));',
     'xs.forEach(y -> y ? f(y) : 1);',
-    'xs.forEach(y -> y && f(y));',
     'xs.forEach(function(y) { f(y); });',
     // without a use for the new list these only run the callback
     'xs.map(f);',
@@ -860,7 +905,7 @@ test('functions that return nothing can still be called where the result is not 
     'project.whenKeyPressed("a", function() { f(1); });',
     'var log = y -> print(y); log(1);',
     'function g(callback: (y: number) -> void) { callback(1); } g(f); g(y -> print(y));',
-    'function g(callback) { callback(1); } g(f); g(y -> y && f(y));',
+    'function g(callback) { callback(1); } g(f); g(y -> f(y));',
     // leaves early
     'function g(y) { if (y) { return f(1); } print(2); } g(1);',
     'function g(y) { return y ? f(1) : print(2); } g(1);',

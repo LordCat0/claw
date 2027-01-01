@@ -1221,6 +1221,7 @@ test('reports results that do not exist once, at the function name', () => {
   for (const [source, name] of [
     ['function f() { print("hi"); }\nprint(f() + 1);', 'f'],
     ['function f() { print("hi"); }\nvar x = f();', 'f'],
+    ['function f() { print("hi"); }\nsprite.x || f();', 'f'],
     ['function f() { print("hi"); }\nlist a = [1];\nlist b = a.map(f);', 'f'],
     ['var x = sprite.move(1);', 'move'],
     ['list a = [1];\nlist b = a.map(print);', 'print'],
@@ -1234,7 +1235,7 @@ test('reports results that do not exist once, at the function name', () => {
     }], source);
   }
 
-  const kept = 'function f(x) { print(x); }\nlist a = [1];\na.forEach(x -> x && f(x));\na[0] && f(1);\na[0] ? f(1) : f(2);';
+  const kept = 'function f(x) { print(x); }\nlist a = [1];\na.forEach(x -> f(x));\na[0] ? f(1) : f(2);';
   assert.deepEqual(new Analysis(kept).errors, []);
 });
 
@@ -1309,6 +1310,28 @@ test('knows both names of a renamed import', async t => {
   const wrong = await Analysis.create('import { nope as yes } from "./stuff.claw";', false, main);
   assert.equal(wrong.errors.length, 1);
   assert.equal(wrong.errors[0].start, 9);
+});
+
+test('knows which names in an import are just types', async t => {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'claw-types-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const main = path.join(root, 'main.claw');
+  writeFileSync(path.join(root, 'stuff.claw'),
+    'export enum Mode { A, B }\nexport var lives = 3;');
+
+  const source = 'import { type Mode as M, lives } from "./stuff.claw";\nvar mode: M = 0;\nprint(lives + mode);';
+  const analysis = await Analysis.create(source, false, main);
+  assert.deepEqual(analysis.syntax.errors, []);
+  assert.deepEqual(analysis.errors, []);
+
+  const visible = analysis.symbolsAt(source.length);
+  assert.equal(visible.M.kind, 'type');
+  assert.equal(visible.lives.kind, 'import');
+  const keyword = analysis.syntax.tokens.find(token => token.value === 'type');
+  assert.ok(analysis.syntax.typeTokens.includes(keyword));
+
+  const wrong = await Analysis.create(`${source}\nprint(M.A);`, false, main);
+  assert.equal(wrong.errors[0].message, "Type 'M' cannot be used as a value.");
 });
 
 test('goes by the new name of a renamed export', async t => {

@@ -1,20 +1,32 @@
 import {
   NodeType,
   isList,
+  type BlockOptions,
   type CallArguments,
   type CallExpression,
   type Expression,
   type FunctionBinding,
   type ListBinding,
-  type ScratchInput
+  type ScratchInput,
+  type VariableBinding
 } from '../types.ts';
 import { structType } from '../type-checker.ts';
 import { colorError } from '../util/color.ts';
 import Scope, { Script } from './scope.ts';
 import type Generator from './generator.ts';
 
+// a propertyOf call where only the running project knows which sprite it means
+interface Lookup {
+  // the block that saves what it found
+  id: string;
+  property: string;
+  who: ScratchInput;
+  result: VariableBinding;
+}
+
 export default class Calls {
   private code: Generator;
+  readonly lookups: Lookup[] = [];
   readonly waiting: (() => void)[] = [];
 
   constructor (code: Generator) {
@@ -200,6 +212,14 @@ export default class Calls {
       throw new Error('Compiler variables are private.');
     }
 
+    if (
+      block.opcode === 'sensing_of' &&
+      block.inputs.OBJECT[0] !== 1 &&
+      code.contested.includes(String(block.fields.PROPERTY[0]).split('.')[0])
+    ) {
+      return [this.lookup(block, args.inputs[1], scope)];
+    }
+
     if (fn.blockType === 'hat') {
       const id = code.insertBlock(block);
       const node = expressions[fn.args.indexOf('body')];
@@ -242,6 +262,30 @@ export default class Calls {
     }
 
     return [code.append(scope, block)];
+  }
+
+  /**
+   * reads a variable of whichever sprite a name turns out to be.
+   * some of them could keep it on the stage, so those get added once every sprite is built.
+   * @param block - propertyOf block.
+   * @param name - name of the sprite.
+   * @param scope - scope receiving the lookup.
+   * @returns the value that was found.
+   */
+  private lookup (block: BlockOptions, name: ScratchInput, scope: Scope) {
+    const { code } = this;
+    const property = String(block.fields.PROPERTY[0]);
+    const who = code.capture(name, scope);
+    const result = code.temporary(scope);
+    block.inputs.OBJECT = [3, who[1], block.inputs.OBJECT[2]];
+    this.lookups.push({
+      id: code.write(result, code.report(block), scope),
+      property,
+      who,
+      result
+    });
+
+    return code.read(result);
   }
 
   /**
