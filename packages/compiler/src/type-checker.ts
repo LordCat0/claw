@@ -317,6 +317,54 @@ class TypeChecker extends TypeEnvironment {
   }
 
   /**
+   * makes sure a cloud variable is somewhere that works, and remembers its starting value.
+   * @param node - cloud variable declaration.
+   * @param actual - checked type of its value.
+   * @param expected - type the variable accepts.
+   * @param scope - scope the variable is declared in.
+   * @param module - module used for errors.
+   * @returns {void}
+   */
+  private checkCloud (
+    node: VarDeclaration,
+    actual: ValueType,
+    expected: ValueType,
+    scope: TypeScope,
+    module: CheckedModule
+  ) {
+    if (scope.parent !== this.builtins) {
+      this.report(
+        module,
+        node,
+        'Cloud variables are only allowed at module scope.'
+      );
+    }
+
+    if (!node.init) {
+      const zero: ValueType = {
+        kind: 'literal',
+        value: 0
+      };
+      // the cloud is all about numbers, so start with one unless the type says no
+      this.facts(node).start = this.rules.isAssignable(zero, expected)
+        ? 0
+        : '';
+
+      return;
+    }
+
+    if (typeof actual === 'object' && actual.kind === 'literal') {
+      this.facts(node).start = actual.value;
+    } else {
+      this.report(
+        module,
+        node.init,
+        'Cloud variables can only start with a plain value, like a number or text.'
+      );
+    }
+  }
+
+  /**
    * picks the type of a variable without its own annotation.
    * @param node - expression that made the value.
    * @param type - checked type of the value.
@@ -569,6 +617,16 @@ class TypeChecker extends TypeEnvironment {
 
         if (node.list) {
           this.listStruct(node, type, module);
+        }
+
+        if (node.cloud) {
+          this.checkCloud(
+            node,
+            actual,
+            expected || 'any',
+            scope,
+            module
+          );
         }
 
         if (struct) {

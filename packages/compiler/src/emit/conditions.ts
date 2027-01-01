@@ -212,6 +212,15 @@ export default class Conditions {
       this.sources[key].push(source);
     };
 
+    // other players can send any number, and the stage might not have a script of its own
+    const shared = this.sprites[0]?.stage.variables ?? {};
+
+    for (const [id, [, , cloud]] of Object.entries(shared)) {
+      if (cloud) {
+        add(id, () => NeverNaN);
+      }
+    }
+
     for (const code of this.sprites) {
       const { blocks, variables, lists } = code.root;
       const prototypes: Record<string, ScratchBlock> = Object.create(null);

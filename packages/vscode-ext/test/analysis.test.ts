@@ -184,12 +184,12 @@ test('recovers from invalid syntax and reports errors in later statements', () =
 });
 
 test('points at reserved words but leaves them alone as properties', () => {
-  for (const source of ['var cloud = 1;', 'print({ cloud });']) {
-    const start = source.indexOf('cloud');
+  for (const source of ['var async = 1;', 'print({ async });']) {
+    const start = source.indexOf('async');
     assert.deepEqual(new Analysis(source).syntax.errors[0], {
-      message: "'cloud' is reserved for future use",
+      message: "'async' is reserved for future use",
       start,
-      end: start + 'cloud'.length
+      end: start + 'async'.length
     });
   }
 

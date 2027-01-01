@@ -1,6 +1,9 @@
 import { builtIn } from '../emit/sharing.ts';
 import type { Sprite } from '../types.ts';
 
+// scratch ignores cloud variables without this in front of their name
+const CLOUD_PREFIX = '☁ ';
+
 /**
  * gives every variable and list that a block could show the name it has in the source.
  * the editor mixes up names that a sprite sees twice, so only one of them can be plain.
@@ -21,6 +24,18 @@ export function nameShown (targets: Sprite[], stage: Sprite, consoleList: string
       // a list nobody named has nothing better to go by
       if (!name.startsWith('$')) {
         shown[String(id)] ??= name;
+      }
+    }
+  }
+
+  for (const [id, entry] of Object.entries(stage.variables)) {
+    const [label, , cloud] = entry;
+
+    if (cloud) {
+      entry[0] = CLOUD_PREFIX + label.split('@')[0];
+
+      if (shown[id]) {
+        shown[id] = entry[0];
       }
     }
   }
@@ -47,7 +62,7 @@ export function nameShown (targets: Sprite[], stage: Sprite, consoleList: string
         }
 
         const others = visible
-          .flatMap(target => Object.entries<[string, unknown]>(target[storage]))
+          .flatMap(target => Object.entries<[string, ...unknown[]]>(target[storage]))
           .filter(([other, [label]]) => other !== id && label === name);
         const taken = others.some(([other]) => labels[other] || other === consoleList);
 

@@ -117,6 +117,7 @@ interface TypeFacts {
   expressionType?: ValueType;
   struct?: StructType;
   itemStruct?: StructType;
+  start?: Literal['value'];
   enumMember?: Literal;
   enumType?: ValueType;
   procedure?: FunctionType;

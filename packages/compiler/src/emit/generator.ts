@@ -17,6 +17,7 @@ import {
   type Expression,
   type FunctionBinding,
   type ListBinding,
+  type Literal,
   type ObjectBinding,
   type ScratchInput,
   type Sprite,
@@ -53,6 +54,8 @@ export default class Generator extends Blocks {
   readonly openLoops: string[] = [];
   // variable names that could mean something else for every sprite
   contested: string[] = [];
+  // every cloud variable in the project so far, keyed by name
+  private readonly cloud: Record<string, VariableBinding>;
   // blocks that hold the script until shared modules are ready
   readonly gates: string[] = [];
 
@@ -65,6 +68,7 @@ export default class Generator extends Blocks {
     id: () => string
   ) {
     super(project.root, project.stage, project.consoleList, adapter, id);
+    this.cloud = project.cloud;
     this.types = types;
     this.testing = testing;
     this.debug = new Debug(this, debug);
@@ -810,6 +814,38 @@ export default class Generator extends Blocks {
   }
 
   /**
+   * finds a cloud variable by name, adding it to the stage the first time.
+   * nothing sets it when the project starts, since that would wipe the saved value.
+   * @param name - name of the variable, which is all that the cloud knows it by.
+   * @param start - value to show until the saved one arrives.
+   * @returns the variable binding.
+   * @throws {Error} when the same variable already starts with something else.
+   */
+  private cloudVariable (name: string, start: Literal['value']) {
+    const value = typeof start === 'number' ? String(start) : start;
+    const { variables } = this.stage;
+
+    if (!this.cloud[name]) {
+      const variable = this.variable(name, undefined, this.stage);
+      variables[variable.storage[1]] = [variable.storage[0], value, true];
+      this.cloud[name] = variable;
+    }
+
+    const variable = this.cloud[name];
+    const [, known] = variables[variable.storage[1]];
+
+    if (known !== value) {
+      throw new Error(
+        `Cloud variable "${name}" already starts with "${known}" somewhere else.`
+      );
+    }
+
+    return {
+      ...variable
+    };
+  }
+
+  /**
    * binds a declaration and allocates the storage its initial value needs.
    * @param node - variable, list, or struct declaration.
    * @param scope - scope receiving the new binding and initialization blocks.
@@ -818,6 +854,16 @@ export default class Generator extends Blocks {
   private declaration (node: VarDeclaration, scope: Scope) {
     const { name, init, constant, list } = node;
     const facts = this.types.facts(node);
+
+    if (node.cloud) {
+      scope.define(
+        name,
+        this.cloudVariable(name, facts.start)
+      );
+
+      return;
+    }
+
     const type = facts.struct ?? this.lists.itemType(node.annotation, scope);
 
     if (list) {

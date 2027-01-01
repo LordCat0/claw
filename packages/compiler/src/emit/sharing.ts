@@ -220,13 +220,24 @@ export default class Sharing {
   contested () {
     const own: string[] = [];
     const stage: Record<string, string[]> = Object.create(null);
+    const clouds: string[] = [];
 
     for (const target of this.targets) {
       for (const module of target.ordered) {
         const { body, inlined = [] } = module.program;
-        const names = [...body, ...inlined].flatMap(node =>
-          node.type === NodeType.VarDeclaration ? [node.name] : []
+        const variables = [...body, ...inlined].filter(
+          node => node.type === NodeType.VarDeclaration
         );
+        const names = variables
+          .filter(({ cloud }) => !cloud)
+          .map(({ name }) => name);
+
+        // these are always on the stage, and the same name means the same variable
+        for (const { name, cloud } of variables) {
+          if (cloud && !clouds.includes(name)) {
+            clouds.push(name);
+          }
+        }
 
         if (target.sprite === this.stage || this.shares(target, module)) {
           stage[module.file] = names;
@@ -236,8 +247,14 @@ export default class Sharing {
       }
     }
 
-    return Object.values(stage).flat().filter((name, i, names) =>
-      !builtIn.includes(name) && (own.includes(name) || names.indexOf(name) !== i)
+    const shared = [
+      ...Object.values(stage).flat(),
+      ...clouds
+    ];
+
+    return shared.filter((name, i) =>
+      !builtIn.includes(name) &&
+      (own.includes(name) || shared.indexOf(name) !== i)
     );
   }
 
@@ -1101,8 +1118,13 @@ export default class Sharing {
 
       // a computed name could be any sprite, so they all use the plain name,
       // and the stage only gets it when no sprite needs it
-      for (const { entry } of own.length ? own : found.slice(-1)) {
-        entry[0] = property;
+      for (const { id, entry } of own.length ? own : found.slice(-1)) {
+        // cloud variables can't change their name, so propertyOf has to ask for theirs
+        if (entry[2]) {
+          fields.PROPERTY = [entry[0], id];
+        } else {
+          entry[0] = property;
+        }
       }
     }
   }

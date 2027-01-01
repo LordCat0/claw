@@ -35,7 +35,7 @@ const precedence: Record<string, number> = {
   '%': 6
 };
 
-const exportable = ['function', 'function*', 'const', 'var', 'list'];
+const exportable = ['function', 'function*', 'const', 'cloud', 'var', 'list'];
 
 interface SourceInfo<T extends Token> {
   id: symbol;
@@ -292,6 +292,7 @@ export default class ASTBuilder {
   private keywordStatement (start: Token): Statement {
     switch (start.value) {
       case 'const':
+      case 'cloud':
       case 'var':
       case 'list':
         return this.variableDeclaration();
@@ -393,8 +394,10 @@ export default class ASTBuilder {
    * @returns the parsed declaration.
    */
   private variableDeclaration (): Statement {
-    const constant = !!this.take(TokenType.KEYWORD, 'const');
-    const list = !!this.take(TokenType.KEYWORD, 'list');
+    const cloud = !!this.take(TokenType.KEYWORD, 'cloud');
+    // the cloud only takes plain variables
+    const constant = !cloud && !!this.take(TokenType.KEYWORD, 'const');
+    const list = !cloud && !!this.take(TokenType.KEYWORD, 'list');
 
     if (!list) {
       this.expect(TokenType.KEYWORD, 'var');
@@ -411,6 +414,9 @@ export default class ASTBuilder {
       constant,
       list,
       init,
+      ...(cloud && {
+        cloud
+      }),
       ...(annotation && {
         annotation
       })

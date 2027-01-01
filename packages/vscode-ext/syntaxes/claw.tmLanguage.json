@@ -50,7 +50,7 @@
         "2": { "name": "meta.definition.variable.js variable.other.readwrite.js" }
       }
     },
-    { "match": "\\b(?:const|var|list|enum|struct)\\b", "name": "storage.type.js" },
+    { "match": "\\b(?:const|cloud|var|list|enum|struct)\\b", "name": "storage.type.js" },
     { "match": "\\bfunction\\b", "name": "storage.type.function.js" },
     { "match": "\\b(?:if|else)\\b", "name": "keyword.control.conditional.js" },
     { "match": "\\b(?:while|for|repeat)\\b", "name": "keyword.control.loop.js" },

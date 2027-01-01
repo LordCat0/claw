@@ -24,6 +24,7 @@ import {
   type Literal,
   type Monitor,
   type Sprite,
+  type VariableBinding,
   type ZipOutputs
 } from './types.ts';
 
@@ -37,7 +38,10 @@ interface ImportRequest {
 }
 
 const adapters = {
-  scratch: {},
+  scratch: {
+    label: 'Scratch',
+    cloudLimit: 10
+  },
   turbowarp
 } satisfies Record<string, Adapter>;
 
@@ -71,6 +75,8 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
   extensions: string[];
   extensionURLs: Record<string, string>;
   consoleList: string;
+  // every cloud variable in the project, keyed by name
+  cloud: Record<string, VariableBinding>;
   folding = true;
 
   meta = {
@@ -101,6 +107,7 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
     this.extensions = [];
     this.extensionURLs = Object.create(null);
     this.monitors = [];
+    this.cloud = Object.create(null);
     this.consoleList = this.id();
 
     this.stage.comments[this.id()] = {
@@ -276,6 +283,16 @@ export default class Compiler extends EventEmitter<CompilerEvents> {
     if (target === 'scratch' && Object.keys(this.extensionURLs).length) {
       console.warn(
         'Custom extensions require TurboWarp or a compatible fork of Scratch.'
+      );
+    }
+
+    const { label, cloudLimit } = adapters[target];
+    const cloudCount = Object.keys(this.cloud).length;
+
+    if (cloudCount > cloudLimit) {
+      console.warn(
+        `${label} only supports ${cloudLimit} cloud variables, ` +
+        `but this project has ${cloudCount}. Some of them will not work.`
       );
     }
 

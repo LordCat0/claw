@@ -47,6 +47,7 @@ export const Keyword = {
   catch: 'catch',
   throw: 'throw',
   const: 'const',
+  cloud: 'cloud',
   var: 'var',
   list: 'list',
   struct: 'struct',
@@ -65,7 +66,6 @@ export const reserved: string[] = [
   'async',
   'await',
   'class',
-  'cloud',
   'do',
   'extends',
   'finally',
@@ -258,6 +258,7 @@ export interface VarDeclaration {
   name: string;
   constant: boolean;
   list: boolean;
+  cloud?: boolean;
   init: Expression | null;
   annotation?: TypeSyntax;
 }
@@ -493,7 +494,8 @@ export interface ScratchBlock {
 export interface Sprite {
   isStage: boolean;
   name: string;
-  variables: Record<string, [string, ScratchValue]>;
+  // cloud variables have true at the end
+  variables: Record<string, [string, ScratchValue, true?]>;
   lists: Record<string, [string, ScratchValue[]]>;
   broadcasts: Record<string, string>;
   blocks: Record<string, ScratchBlock>;
@@ -644,6 +646,8 @@ export type Binding =
 export type Bindings = Record<string, Binding>;
 
 export interface Adapter {
+  label: string;
+  cloudLimit: number;
   procedureReturn?: {
     opcode: string;
     create: (value: ScratchInput) => BlockOptions;
