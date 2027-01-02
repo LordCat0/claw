@@ -121,6 +121,7 @@ export interface StructType {
     string,
     {
       type: ValueType;
+      readonly?: boolean;
       offset: number;
       width: number;
     }

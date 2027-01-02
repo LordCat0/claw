@@ -330,3 +330,23 @@ test('whole structs still work where a struct fits', async () => {
     `, debug);
   }
 });
+
+test('readonly fields can only change along with their struct', async () => {
+  const setup = (modifier: string) => `
+    struct P { ${modifier} name: string, readonly: number }
+    struct Q { p: P }
+    var p: P = { name: "a", readonly: 1 };
+    var q: Q = { p };
+    list ps: P[] = [p];
+    p = { name: "b", readonly: 2 };
+    p.readonly = 3;
+  `;
+  const [locked, plain] = await Promise.all(['readonly', ''].map(word => build(setup(word))));
+  assert.deepEqual(opcodes(locked.blocks), opcodes(plain.blocks));
+
+  for (const write of ['p.name = "c";', 'p.name += "c";', 'q.p.name = "c";', 'ps[0].name = "c";']) {
+    await assert.rejects(build(setup('readonly') + write), {
+      message: /"name" is readonly\./
+    }, write);
+  }
+});

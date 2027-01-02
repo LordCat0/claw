@@ -968,11 +968,18 @@ export default class ASTBuilder {
 
     if (keyword.value === 'struct') {
       const properties = this.items(TokenType.RBRACE, () => {
+        const { type } = this.tokens[this.pos + 1];
+        const readonly =
+          (type === TokenType.IDENTIFIER || type === TokenType.KEYWORD) &&
+          !!this.take(TokenType.IDENTIFIER, Keyword.readonly);
         const token = this.property();
 
         return this.locate({
           name: String(token.value),
-          annotation: this.annotation()
+          annotation: this.annotation(),
+          ...(readonly && {
+            readonly
+          })
         }, token);
       });
       this.take(TokenType.SEMICOLON);

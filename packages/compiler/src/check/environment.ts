@@ -781,7 +781,7 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
     const properties: StructType['properties'] = Object.create(null);
 
     for (const property of statement.properties) {
-      const { name, annotation } = property;
+      const { name, annotation, readonly } = property;
 
       if (properties[name]) {
         this.report(module, property, `Duplicate property '${name}'.`);
@@ -818,6 +818,7 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
 
       properties[name] = {
         type,
+        readonly,
         offset,
         width
       };

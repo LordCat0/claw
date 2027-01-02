@@ -1995,6 +1995,19 @@ class TypeChecker extends TypeEnvironment {
 
     // items of a list can still change, so this only follows struct fields
     while (root.type === NodeType.MemberExpression && this.facts(root.object).struct) {
+      if (this.facts(root.object).struct.properties[root.property]?.readonly) {
+        this.report(
+          module,
+          node,
+          `"${root.property}" is readonly.`,
+          undefined,
+          sourceOf(target).location
+        );
+        this.facts(target).readOnly = true;
+
+        return true;
+      }
+
       field = `.${root.property}${field}`;
       root = root.object;
     }

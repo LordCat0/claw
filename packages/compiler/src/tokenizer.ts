@@ -7,7 +7,7 @@ import {
 import ClawSyntaxError from './util/syntax-error.ts';
 
 // these only mean something in a few spots, so they still work as names
-const contextual: string[] = [Keyword.type, Keyword.as];
+const contextual: string[] = [Keyword.type, Keyword.as, Keyword.readonly];
 
 const punctuation: Record<string, TokenType> = {
   '(': TokenType.LPAREN,

@@ -52,6 +52,7 @@ export const Keyword = {
   list: 'list',
   struct: 'struct',
   enum: 'enum',
+  readonly: 'readonly',
   true: 'true',
   false: 'false',
   import: 'import',
@@ -199,6 +200,7 @@ export interface StructDeclaration {
   properties: {
     name: string;
     annotation?: TypeSyntax;
+    readonly?: boolean;
   }[];
   exported?: boolean;
 }
