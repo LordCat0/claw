@@ -411,11 +411,11 @@ export default class Folder {
 
       case NodeType.ForStatement: {
         const local = names.child();
-        node.init = this.simple(node.init, local);
+        node.init = node.init.map(init => this.simple(init, local));
         node.test = this.expression(node.test, local);
 
         if (this.truth(node.test) === false) {
-          return this.unwrap([node.init], node);
+          return this.unwrap(node.init, node);
         }
 
         node.update = this.simple(node.update, local);

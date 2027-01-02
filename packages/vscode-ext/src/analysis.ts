@@ -720,7 +720,9 @@ export class Analysis {
       }
       case NodeType.ForStatement: {
         const forScope = this.addScope(node, scope);
-        this.visit(node.init, forScope);
+        for (const init of node.init) {
+          this.visit(init, forScope);
+        }
         this.visitExpression(node.test, forScope);
         this.visitBody(node.body.body, this.addScope(node.body, forScope, 'loop'));
         this.visit(node.update, forScope);

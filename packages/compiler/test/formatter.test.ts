@@ -240,6 +240,22 @@ test('formats exported functions and variables', () => {
   assert.equal(format(tidy), tidy);
 });
 
+test('formats several variables in one declaration', () => {
+  const tidy = 'var a: number = 1, b = -2, c: string;\n' +
+    'var f = () -> {\n  return 1;\n}, g = 2;\n' +
+    'var long = 1,\n  longer = 2;\n' +
+    'for (var i = 0, n = 3; i < n; i++) {\n  print(i);\n}\n';
+
+  assert.equal(
+    format(
+      'var a:number=1,b=-2,c:string;var f=()->{return 1;},g=2;var long=1,\nlonger=2;' +
+      'for(var i=0,n=3;i<n;i++){print(i);}'
+    ),
+    tidy
+  );
+  assert.equal(format(tidy), tidy);
+});
+
 test('keeps line endings, blank lines and empty files tidy', () => {
   assert.equal(format(''), '');
   assert.equal(format('var a = 1;\r\n\r\n\r\n\r\nvar b = 2;   \r\n'), 'var a = 1;\n\nvar b = 2;\n');

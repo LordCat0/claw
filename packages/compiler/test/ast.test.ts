@@ -107,6 +107,36 @@ test('an exported value reads like a declaration and an export', () => {
   assert.throws(() => parse('function f() { export var x = 1; }'), /Expected IDENTIFIER/);
 });
 
+test('commas declare several variables at once', () => {
+  for (const [together, apart] of [
+    ['var a = 1, b = 2;', 'var a = 1; var b = 2;'],
+    ['var a, b: string, c = f(1, 2);', 'var a; var b: string; var c = f(1, 2);'],
+    ['const var a = x -> x, b = 2;', 'const var a = x -> x; const var b = 2;'],
+    ['list a: number[] = [1, 2], b;', 'list a: number[] = [1, 2]; list b;'],
+    ['const list a = [1], b = [2];', 'const list a = [1]; const list b = [2];'],
+    ['cloud var a = 1, b;', 'cloud var a = 1; cloud var b;'],
+    ['export var a = 1, b = 2;', 'var a = 1; var b = 2; export { a, b };'],
+    ['if (x) { var a, b; }', 'if (x) { var a; var b; }'],
+    ['switch (x) { case 1: var a, b; }', 'switch (x) { case 1: var a; var b; }']
+  ]) {
+    assert.deepEqual(parse(together), parse(apart), together);
+  }
+
+  const [loop] = parse('for (var i = 0, n = 3; i < n; i++) {}').body;
+  assert.equal(loop.type, NodeType.ForStatement);
+  assert.deepEqual(loop.init, parse('var i = 0; var n = 3;').body);
+
+  const places = parse('var a = 1,\n  b = 2;').body.map(node => {
+    const { line, col } = sourceOf(node).location;
+
+    return [line, col];
+  });
+  assert.deepEqual(places, [[1, 1], [2, 3]]);
+
+  assert.throws(() => parse('var a = 1, ;'), /Expected IDENTIFIER but got SEMICOLON/);
+  assert.throws(() => parse('var a = 1, var b = 2;'), /Expected IDENTIFIER but got KEYWORD/);
+});
+
 test('imports and exports can rename things with as', () => {
   const [plain, renamed, type] = parse([
     'import { a, b } from "x";',

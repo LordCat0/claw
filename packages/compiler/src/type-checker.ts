@@ -959,7 +959,9 @@ class TypeChecker extends TypeEnvironment {
           node.type === NodeType.ForStatement ? this.child(scope) : scope;
 
         if (node.type === NodeType.ForStatement) {
-          this.checkStatement(node.init, local, module, reachable);
+          for (const init of node.init) {
+            this.checkStatement(init, local, module, reachable);
+          }
         }
 
         const test = node.type === NodeType.RepeatStatement ? node.count : node.test;

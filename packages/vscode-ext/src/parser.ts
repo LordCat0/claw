@@ -187,7 +187,7 @@ class EditorParser extends ASTBuilder {
       body: []
     };
     while (!this.isAtEnd() && this.current().type !== TokenType.RBRACE) {
-      block.body.push(this.parseStatement());
+      block.body.push(...this.parseStatements());
     }
 
     const end = this.current().end;
@@ -301,17 +301,17 @@ class EditorParser extends ASTBuilder {
     }
   }
 
-  parseStatement (): Statement {
+  parseStatements (): Statement[] {
     const first = this.pos;
     if (this.isAtEnd()) {
-      return super.parseStatement();
+      return super.parseStatements();
     }
 
     const { hasFunction } = this;
     this.hasFunction = false;
-    let statement: Statement;
+    let statements: Statement[];
     try {
-      statement = super.parseStatement();
+      statements = super.parseStatements();
     } catch (error) {
       this.recordError(error);
 
@@ -330,17 +330,19 @@ class EditorParser extends ASTBuilder {
         this.advance();
       }
 
-      statement = {
+      statements = [{
         type: NodeType.Block,
         body: []
-      };
+      }];
     }
     this.hasFunction = hasFunction;
 
-    if (!this.spans.has(statement)) {
-      this.recordSpan(statement, first);
+    for (const statement of statements) {
+      if (!this.spans.has(statement)) {
+        this.recordSpan(statement, first);
+      }
     }
-    return statement;
+    return statements;
   }
 
   recordSpan (statement: Statement, first: number) {

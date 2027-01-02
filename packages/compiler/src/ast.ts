@@ -35,7 +35,8 @@ const precedence: Record<string, number> = {
   '%': 6
 };
 
-const exportable = ['function', 'function*', 'const', 'cloud', 'var', 'list'];
+const variables = ['const', 'cloud', 'var', 'list'];
+const exportable = ['function', 'function*', ...variables];
 
 interface SourceInfo<T extends Token> {
   id: symbol;
@@ -108,7 +109,7 @@ export default class ASTBuilder {
     const body: Statement[] = [];
 
     while (!this.isAtEnd()) {
-      body.push(...this.exportedValue() ?? [this.parseStatement()]);
+      body.push(...this.exportedValue() ?? this.parseStatements());
     }
 
     return {
@@ -118,8 +119,8 @@ export default class ASTBuilder {
   }
 
   /**
-   * reads an exported function, variable, or list as a declaration followed by its export.
-   * @returns both statements, or undefined when something else comes next.
+   * reads an exported function, variable, or list as declarations followed by their export.
+   * @returns all the statements, or undefined when something else comes next.
    */
   private exportedValue (): Statement[] | undefined {
     const next = this.tokens[this.pos + 1];
@@ -133,14 +134,14 @@ export default class ASTBuilder {
     }
 
     const start = this.advance();
-    const declaration = this.parseStatement();
-    const names = sourceOf(declaration).names ?? [];
+    const declarations = this.parseStatements();
+    const names = declarations.flatMap(node => sourceOf(node).names ?? []);
     const statement = this.named({
       type: NodeType.ExportStatement,
       names: names.map(token => String(token.value))
     }, ...names);
 
-    return [declaration, this.locate(statement, start)];
+    return [...declarations, this.locate(statement, start)];
   }
 
   current () {
@@ -260,7 +261,7 @@ export default class ASTBuilder {
     const body: Statement[] = [];
 
     while (!this.take(TokenType.RBRACE)) {
-      body.push(this.parseStatement());
+      body.push(...this.parseStatements());
     }
 
     return {
@@ -271,12 +272,16 @@ export default class ASTBuilder {
 
   /**
    * reads one statement and records its starting token.
-   * @returns the statement with its source position attached.
+   * @returns the statement, or one declaration per variable for `var a = 1, b = 2`.
    */
-  parseStatement (): Statement {
+  parseStatements (): Statement[] {
     const start = this.current();
 
-    return this.locate(this.statement(start), start);
+    if (start.type === TokenType.KEYWORD && variables.includes(String(start.value))) {
+      return this.variableDeclarations();
+    }
+
+    return [this.locate(this.statement(start), start)];
   }
 
   /**
@@ -310,12 +315,6 @@ export default class ASTBuilder {
    */
   private keywordStatement (start: Token): Statement {
     switch (start.value) {
-      case 'const':
-      case 'cloud':
-      case 'var':
-      case 'list':
-        return this.variableDeclaration();
-
       case 'struct':
       case 'enum':
         return this.declaration(false);
@@ -409,10 +408,11 @@ export default class ASTBuilder {
   }
 
   /**
-   * reads a variable or list declaration with its optional type and value.
-   * @returns the parsed declaration.
+   * reads variables or lists with their optional types and values, split by commas.
+   * @returns one declaration per name, so nobody else has to care about the commas.
    */
-  private variableDeclaration (): Statement {
+  private variableDeclarations (): Statement[] {
+    const start = this.current();
     const cloud = !!this.take(TokenType.KEYWORD, 'cloud');
     // the cloud only takes plain variables
     const constant = !cloud && !!this.take(TokenType.KEYWORD, 'const');
@@ -422,24 +422,35 @@ export default class ASTBuilder {
       this.expect(TokenType.KEYWORD, 'var');
     }
 
-    const name = this.identifier();
-    const annotation = this.annotation();
-    const init = this.take(TokenType.EQUALS) ? this.parseExpression() : null;
+    const declarations: Statement[] = [];
+
+    do {
+      const name = this.identifier();
+      const annotation = this.annotation();
+      const init = this.take(TokenType.EQUALS) ? this.parseExpression() : null;
+      const declaration = this.named<Statement>({
+        type: NodeType.VarDeclaration,
+        name: name.value,
+        constant,
+        list,
+        init,
+        ...(cloud && {
+          cloud
+        }),
+        ...(annotation && {
+          annotation
+        })
+      }, name);
+
+      // the first one owns the keyword, the rest start at their own name
+      declarations.push(
+        this.locate(declaration, declarations.length ? name : start)
+      );
+    } while (this.take(TokenType.COMMA));
+
     this.expect(TokenType.SEMICOLON);
 
-    return this.named({
-      type: NodeType.VarDeclaration,
-      name: name.value,
-      constant,
-      list,
-      init,
-      ...(cloud && {
-        cloud
-      }),
-      ...(annotation && {
-        annotation
-      })
-    }, name);
+    return declarations;
   }
 
   /**
@@ -454,7 +465,7 @@ export default class ASTBuilder {
       return this.parseForOf();
     }
 
-    const init = this.parseStatement();
+    const init = this.parseStatements();
     const test = this.parseExpression();
     this.expect(TokenType.SEMICOLON);
 
@@ -644,7 +655,7 @@ export default class ASTBuilder {
         !this.at(TokenType.KEYWORD, 'case') &&
         !this.at(TokenType.KEYWORD, 'default')
       ) {
-        body.push(this.parseStatement());
+        body.push(...this.parseStatements());
       }
 
       cases.push({

@@ -178,7 +178,9 @@ export default class Flow {
     const scope = outer.createChild();
 
     if (node.type === NodeType.ForStatement) {
-      code.statement(node.init, scope);
+      for (const init of node.init) {
+        code.statement(init, scope);
+      }
     }
 
     const exits = this.exits(node.body);

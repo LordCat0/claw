@@ -94,6 +94,32 @@ async function execute (source, debug = false) {
   }
 }
 
+test('several variables in one declaration run in order', async () => {
+  const source = `
+    var a = 1, b = a + 1, c;
+    list xs = [1, 2], ys = [3];
+    const var K = 4, L = K * 2;
+    var i = 9;
+    for (var i = 0, n = xs.length, step = 1; i < n; i += step) {
+      if (i == 5) { break; }
+      print(xs[i] + ys[0]);
+    }
+    for (var skipped = 1, never = 2; false; skipped++) {}
+    function* sum(n: number) -> number {
+      if (n < 1) { return 0; }
+      var mine = n, twice = mine * 2;
+      return sum(n - 1) + mine + twice;
+    }
+    print(i);
+    print(a + b + L);
+    print(c == '');
+    print(sum(3));
+  `;
+  const expected = ['4', '5', '9', '11', 'true', '18'];
+  assert.deepEqual(await execute(source), expected);
+  assert.deepEqual(await execute(source, true), expected);
+});
+
 test('recursion keeps locals and earlier operands', async () => {
   const output = await execute(`
     function* sum(n: number) -> number {

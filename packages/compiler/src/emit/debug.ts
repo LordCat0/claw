@@ -114,15 +114,16 @@ export default class Debug {
         return found ? { ...found, name, source: scope.source } : undefined;
       }
 
-      // the loop's own variable is gone by now, but it was there
+      // the loop's own variables are gone by now, but they were there
       if (node.type === NodeType.ForStatement) {
-        const { init } = node as ForStatement;
+        scope = scope.createChild();
 
-        if (init.type === NodeType.VarDeclaration) {
-          scope = scope.createChild();
-          scope.define(init.name, {
-            kind: 'variable'
-          });
+        for (const init of (node as ForStatement).init) {
+          if (init.type === NodeType.VarDeclaration) {
+            scope.define(init.name, {
+              kind: 'variable'
+            });
+          }
         }
       }
     }

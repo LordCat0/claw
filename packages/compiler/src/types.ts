@@ -296,7 +296,7 @@ export interface RepeatStatement {
 
 export interface ForStatement {
   type: typeof NodeType.ForStatement;
-  init: Statement;
+  init: Statement[];
   test: Expression;
   update: Statement;
   body: Block;

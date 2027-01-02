@@ -222,6 +222,20 @@ test('recovers after an unterminated string on either line ending', () => {
   }
 });
 
+test('knows every variable in one declaration', () => {
+  const source = 'export var a = 1, b = a; for (var i = 0, n = b; i < n; i++) { print(i + n); }';
+  const analysis = new Analysis(source);
+  assert.deepEqual(analysis.errors, []);
+
+  const inside = analysis.symbolsAt(source.indexOf('print'));
+  const outside = analysis.symbolsAt(source.length);
+  assert.ok(inside.i && inside.n && inside.a && inside.b);
+  assert.ok(outside.a && outside.b && !outside.i && !outside.n);
+
+  const [problem] = new Analysis('var a = 1, b = missing;').errors;
+  assert.equal(problem.start, 15);
+});
+
 test('resolves a shadowed name to the declaration visible at each use', () => {
   const source = 'var value = 1;\nfunction pick(value) {\n  return value;\n}\nsprite.say(value);';
   const analysis = new Analysis(source);
