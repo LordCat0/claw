@@ -45,6 +45,8 @@ export interface TypeScope {
   scalarVariables: string[];
   // names that can't be set, and whether that is because they are parameters
   readOnly: Record<string, 'constant' | 'parameter' | 'item'>;
+  // parameters that their own defaults can't use
+  offLimits?: string[];
   aliases: Record<string, TypeAlias>;
   // everything that gets declared here, even if it hasn't been yet
   body?: Statement[];
@@ -499,7 +501,8 @@ export abstract class TypeEnvironment extends EventEmitter<TypeCheckerEvents> {
       case 'function': {
         const params = syntax.params.map(param => ({
           name: param.name,
-          type: this.resolveAnnotation(param.annotation, scope, module)
+          type: this.resolveAnnotation(param.annotation, scope, module),
+          optional: param.optional
         }));
         const result = this.resolveAnnotation(syntax.result, scope, module);
 

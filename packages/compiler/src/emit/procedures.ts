@@ -2,6 +2,7 @@ import { sourceOf } from '../ast.ts';
 import { structType, type StructType } from '../type-checker.ts';
 import control from '../blocks/categories/control.ts';
 import { returnsList } from '../blocks/categories/lists.ts';
+import { parametersOf } from '../util/arguments.ts';
 import {
   NodeType,
   isList,
@@ -28,6 +29,10 @@ const Stop = 1;
 const Throw = 2;
 const Return = 4;
 const blank: ScratchInput = [1, [10, '']];
+const blankText: Expression = {
+  type: NodeType.StringLiteral,
+  value: ''
+};
 // stands in for a list that only exists once the blocks are made
 const unbuilt: ListBinding = {
   kind: 'list',
@@ -92,6 +97,8 @@ export default class Procedures {
    * @returns {void}
    */
   scan (node: object, procedure?: object) {
+    const outer = procedure;
+
     if ('type' in node) {
       if (
         node.type === NodeType.FunctionDeclaration ||
@@ -125,9 +132,10 @@ export default class Procedures {
       }
     }
 
-    for (const child of Object.values(node)) {
+    for (const [key, child] of Object.entries(node)) {
       if (child && typeof child === 'object') {
-        this.scan(child, procedure);
+        // defaults run wherever the call is, not inside the function
+        this.scan(child, key === 'defaults' ? outer : procedure);
       }
     }
   }
@@ -145,6 +153,7 @@ export default class Procedures {
     bound: BoundArguments = {}
   ) {
     const signature = this.code.types.facts(node).procedure;
+    const known = parametersOf(node);
     const params = node.params
       .map((_, i) => i)
       .filter(i => !bound[i]);
@@ -152,6 +161,9 @@ export default class Procedures {
       kind: 'function',
       blockType: 'command',
       args: params.map(() => 10),
+      defaults: params.map(i =>
+        node.defaults?.[i] ?? (known[i].optional ? blankText : undefined)
+      ),
       structParams: params.map(i =>
         structType(signature?.params[i].type) ??
         this.code.lists.itemType(node.paramTypes?.[i], scope)
@@ -169,6 +181,22 @@ export default class Procedures {
     }
 
     return binding;
+  }
+
+  /**
+   * finds the function that a parameter defaults to.
+   * @param binding - function being called.
+   * @param index - parameter index.
+   * @returns the same function binding every time, or undefined for other defaults.
+   */
+  defaultCallback ({ procedure, defaults }: FunctionBinding, index: number) {
+    procedure.callbacks ??= {};
+    procedure.callbacks[index] ??= this.code.callback(
+      defaults[index],
+      procedure.scope
+    );
+
+    return procedure.callbacks[index];
   }
 
   /**
@@ -393,14 +421,20 @@ export default class Procedures {
     const bound: BoundArguments = {
       ...fn.procedure.bound
     };
-    node.arguments.forEach((argument, i) => {
-      const list = this.whichList(argument, scope);
-      const known = list === true ? unbuilt : list || this.code.callback(argument, scope);
+
+    const matched = this.code.calls.match(fn, node.arguments);
+
+    for (const [index, { node: argument, filled }] of matched.entries()) {
+      const names = filled ? fn.procedure.scope : scope;
+      const list = this.whichList(argument, names);
+      const known = list === true
+        ? unbuilt
+        : list || this.code.callback(argument, names);
 
       if (known) {
-        bound[i] = known;
+        bound[index] = known;
       }
-    });
+    }
 
     const result = this.handsBack(fn.procedure.node, fn.procedure.scope, bound);
 

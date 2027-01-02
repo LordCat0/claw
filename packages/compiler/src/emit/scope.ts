@@ -28,7 +28,7 @@ export interface SourceFrame {
 }
 
 export default class Scope {
-  readonly parent?: Scope;
+  parent?: Scope;
   bindings: Bindings = Object.create(null);
   // everything that gets declared here, even if it hasn't been yet
   body?: Statement[];
@@ -84,6 +84,24 @@ export default class Scope {
 
   createChild () {
     return new Scope(this);
+  }
+
+  /**
+   * makes a child scope for code that was written somewhere else, like a default.
+   * @param names - scope the code was written in, where it finds its names.
+   * @returns a scope that still runs as part of this one.
+   */
+  createGuest (names: Scope) {
+    const guest = this.createChild();
+    guest.parent = names;
+    // the code lives over there, but traces should still say who is running it
+    guest.source = names.source && {
+      ...names.source,
+      label: this.source?.label
+    };
+    guest.internal = names.internal;
+
+    return guest;
   }
 
   define (name: string, binding: Binding) {

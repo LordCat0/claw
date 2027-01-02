@@ -1,5 +1,6 @@
 import type { AssetType } from '../util/asset-import.ts';
 import type { Bindings } from '../types.ts';
+import type { Parameter } from '../util/arguments.ts';
 
 export type Primitive =
   | 'any'
@@ -148,12 +149,33 @@ export function plainValueError (struct: StructType, list = false, comparing = f
     : `${owner} cannot be used as a plain value. Use ${fields} instead.`;
 }
 
+// what to call things that have no blank version
+const unblankable: Record<string, string> = {
+  array: 'a list',
+  struct: 'a struct',
+  function: 'a function'
+};
+
+/**
+ * explains why a parameter needs a default instead of a question mark.
+ * @param name - name of the parameter.
+ * @param type - type of the parameter, or the part of it that can't be blank.
+ * @param [sometimes=false] - whether the parameter also takes other types.
+ * @returns the error message.
+ */
+export function blankError (name: string, type: ValueType, sometimes = false) {
+  const kind = typeof type === 'object' ? type.kind : type;
+  const label = unblankable[kind] ?? 'a namespace';
+  const reason = sometimes ? `it can be ${label}` : `it's ${label}`;
+
+  return `'${name}' can't be optional because ${reason}. Give it a default instead.`;
+}
+
 export interface FunctionType {
   kind: 'function';
-  params: {
-    name: string;
+  params: (Parameter & {
     type: ValueType;
-  }[];
+  })[];
   result: () => ValueType;
   // whatever calls it is sure to use the result
   needsResult?: boolean;
@@ -283,8 +305,8 @@ export class TypeSystem {
           })
         ).join(' | ');
       case 'function': {
-        const params = type.params.map(
-          param => `${param.name}: ${this.describe(param.type, full)}`
+        const params = type.params.map(({ name, optional, type }) =>
+          `${name}${optional ? '?' : ''}: ${this.describe(type, full)}`
         );
 
         return `(${params.join(', ')}) -> ${this.describe(type.result(), full)}`;
@@ -503,10 +525,15 @@ export class TypeSystem {
 
     if (actual.kind === 'function' && expected.kind === 'function') {
       return (
-        actual.params.length === expected.params.length &&
-        expected.params.every((param, index) =>
-          this.isAssignable(param.type, actual.params[index].type)
-        ) &&
+        actual.params.length >= expected.params.length &&
+        actual.params.every(({ type, optional }, index) => {
+          const param = expected.params[index];
+
+          // whoever calls it won't know about the extra ones
+          return param
+            ? (optional || !param.optional) && this.isAssignable(param.type, type)
+            : optional;
+        }) &&
         this.isAssignable(actual.result(), expected.result())
       );
     }

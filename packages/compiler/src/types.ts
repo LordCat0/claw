@@ -181,6 +181,7 @@ export type TypeSyntax =
       params: {
         name: string;
         annotation: TypeSyntax;
+        optional?: boolean;
       }[];
       result: TypeSyntax;
     };
@@ -321,6 +322,9 @@ export interface FunctionDeclaration {
   name: string;
   params: string[];
   paramTypes?: (TypeSyntax | undefined)[];
+  defaults?: (Expression | undefined)[];
+  // params with a question mark, which are blank when a call leaves them out
+  optional?: boolean[];
   returnType?: TypeSyntax;
   warp: boolean;
   body: Block;
@@ -330,6 +334,9 @@ export interface FunctionExpression {
   type: typeof NodeType.FunctionExpression;
   params: string[];
   paramTypes?: (TypeSyntax | undefined)[];
+  defaults?: (Expression | undefined)[];
+  // params with a question mark, which are blank when a call leaves them out
+  optional?: boolean[];
   returnType?: TypeSyntax;
   warp: boolean;
   // arrows copy the caller's screen refresh instead of picking their own
@@ -568,6 +575,8 @@ export interface FunctionBinding {
   blockType: 'command' | 'reporter' | 'hat';
   resultType?: 'number' | 'string' | 'boolean' | 'never';
   args: FunctionArgument[];
+  // only claw functions have these, in the same order as args
+  defaults?: (Expression | undefined)[];
   ignoreExtraArguments?: boolean;
   argumentTypes?: ValueType[][];
   structParams?: (StructType | undefined)[];
@@ -580,6 +589,8 @@ export interface FunctionBinding {
     bound?: BoundArguments;
     // copies of this function made for different lists and functions
     variants?: Record<string, FunctionBinding>;
+    // functions used as defaults, so every call shares the same one
+    callbacks?: Record<number, FunctionBinding>;
     // the list a call hands back, or true when the caller picks which list gets filled
     handsBack?: ListBinding | boolean;
     // overrides the star on the function, if set

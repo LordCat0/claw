@@ -32,7 +32,8 @@ type Role =
   | 'generic-open'
   | 'generic-close'
   | 'tight-colon'
-  | 'case-colon';
+  | 'case-colon'
+  | 'optional';
 
 interface Written {
   piece: Piece;
@@ -75,7 +76,8 @@ const tightRoles: Role[] = [
   'generic-open',
   'generic-close',
   'tight-colon',
-  'case-colon'
+  'case-colon',
+  'optional'
 ];
 
 class SourceTokenizer extends Tokenizer {
@@ -239,7 +241,7 @@ export default class Formatter {
   private writeToken (piece: Piece, index: number, newlines: number) {
     const token = piece.token;
     const top = this.top;
-    const role = this.roleOf(piece);
+    const role = this.roleOf(piece, index);
     const closing = closers.includes(token.type);
     const kind = token.type === TokenType.LBRACE ? this.braceKind() : null;
 
@@ -309,7 +311,9 @@ export default class Formatter {
       top.type = top.typeAlias;
       top.typeAlias = false;
     } else if (type === TokenType.QUESTION) {
-      top.ternary++;
+      if (role !== 'optional') {
+        top.ternary++;
+      }
     } else if (type === TokenType.COLON) {
       if (role === 'case-colon') {
         top.awaitingCase = false;
@@ -342,7 +346,7 @@ export default class Formatter {
     }
   }
 
-  private roleOf (piece: Piece): Role {
+  private roleOf (piece: Piece, index: number): Role {
     const { type, value } = piece.token;
     const top = this.top;
     const previous = this.last;
@@ -357,6 +361,19 @@ export default class Formatter {
 
     if (type === TokenType.OPERATOR && (value === '++' || value === '--')) {
       return 'postfix';
+    }
+
+    if (type === TokenType.QUESTION) {
+      const next = this.pieces.slice(index + 1).find(item => item.token)?.token.type;
+
+      // nothing to pick from means it marks a parameter instead
+      if (
+        next === TokenType.COLON ||
+        next === TokenType.COMMA ||
+        next === TokenType.RPAREN
+      ) {
+        return 'optional';
+      }
     }
 
     if (type === TokenType.COMPARISON) {

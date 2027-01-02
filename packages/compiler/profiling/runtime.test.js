@@ -3439,3 +3439,76 @@ test('powers agree with javascript', async () => {
   assert.deepEqual(await execute(source), expected);
   assert.deepEqual(await execute(source, true), expected);
 });
+
+test('calls fill in defaults', async () => {
+  const source = `
+    struct P { x: number, y: number }
+    var count = 10;
+    function next(name) { count++; print(name); return count; }
+    function boom() { throw "boom"; return 1; }
+
+    function show(a, b = next("b"), c = count, d?: number) {
+      print(a + "," + b + "," + c + "," + (d == ""));
+    }
+    show(1);
+    count = 50;
+    show(next("a"), next("b"), next("c"), 0);
+    show(next("first"), 2);
+
+    function outer(count) {
+      function inner(a = count * 2, p: P = { x: count, y: 1 }) { print(a + p.x + p.y); }
+      inner();
+      inner(1, { x: 5, y: 5 });
+      show("inside", 0);
+    }
+    outer(3);
+
+    function risky(a = boom()) { print(a); }
+    try { risky(); } catch (e) { print(e); }
+    risky(1);
+
+    function repeated(n: number, run = function() { print("run"); print(count); }) {
+      if (n > 0) { run(); repeated(n - 1); }
+    }
+    repeated(2);
+
+    function run(callback: (x: number, y: number) -> void) { callback(2, 1); }
+    run(function(x, y, z = 3) { print(x * 100 + y * 10 + z); });
+  `;
+  const expected = [
+    'b', '1,11,11,true',
+    'a', 'b', 'c', '51,52,53,false',
+    'first', '54,2,54,true',
+    '10', '11', 'inside,0,54,true',
+    'boom', '1',
+    'run', '54', 'run', '54',
+    '213'
+  ];
+
+  assert.deepEqual(await execute(source), expected);
+  assert.deepEqual(await execute(source, true), expected);
+});
+
+test('defaults see the names of the file they are written in', async () => {
+  const modules = {
+    lib: `
+      const var hidden = "lib";
+      var count = 1;
+      export function add() { count++; }
+      export function show(name, from = hidden, n = count) { print(name + from + n); }
+    `
+  };
+  const source = `
+    import { add, show } from "./lib.claw";
+    const var hidden = "mine";
+    var count = 9;
+    add();
+    show("a");
+    show(hidden, hidden, count);
+  `;
+
+  assert.deepEqual(
+    await executeAll({ Sprite: source }, modules),
+    ['alib2', 'minemine9']
+  );
+});

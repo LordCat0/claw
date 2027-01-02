@@ -5,6 +5,7 @@ import Folder from '../../compiler/src/folding.ts';
 import TypeChecker, { structListBlocked, structType, type ValueType } from '../../compiler/src/type-checker.ts';
 import { isText } from '../../compiler/src/check/values.ts';
 import { assetImport } from '../../compiler/src/util/asset-import.ts';
+import { parametersOf, requiredCount, type Parameter } from '../../compiler/src/util/arguments.ts';
 import { colorError } from '../../compiler/src/util/color.ts';
 import {
   NodeType,
@@ -14,6 +15,8 @@ import {
   type CallExpression,
   type Expression,
   type FunctionBinding,
+  type FunctionDeclaration,
+  type FunctionExpression,
   type Literal,
   type Statement
 } from '../../compiler/src/types.ts';
@@ -26,6 +29,8 @@ interface Symbol {
     | 'object' | 'import' | 'type' | 'enum' | 'enumMember';
   origin?: string;
   parameters?: string[];
+  // how many of the parameters a call can't leave out, when that isn't all of them
+  required?: number;
   blockType?: FunctionBinding['blockType'];
   args?: FunctionBinding['args'];
   arity?: [number, number];
@@ -160,6 +165,14 @@ function copy<T> (node: T): T {
   return result;
 }
 
+function describeParameters (params: Parameter[]): Pick<Symbol, 'parameters' | 'required'> {
+  const required = requiredCount(params);
+  return {
+    parameters: params.map(({ name, optional }) => optional ? `${name}?` : name),
+    ...(required < params.length && { required })
+  };
+}
+
 function isLiteral (node: Expression): node is Literal {
   return node.type === NodeType.StringLiteral || node.type === NodeType.NumberLiteral ||
     node.type === NodeType.BooleanLiteral;
@@ -282,7 +295,7 @@ export class Analysis {
     };
     if (typeof type === 'object' && type.kind === 'function') {
       symbol.kind = 'function';
-      symbol.parameters = type.params.map(parameter => parameter.name);
+      Object.assign(symbol, describeParameters(type.params));
     } else if (typeof type === 'object' && (type.kind === 'object' || type.kind === 'struct')) {
       const members = type.kind === 'object' ? type.members : Object.fromEntries(
         Object.entries(type.properties).map(([name, property]) => [name, property.type])
@@ -459,7 +472,13 @@ export class Analysis {
     return false;
   }
 
-  addProcedure (body: Block, parent: Scope) {
+  addProcedure (node: FunctionDeclaration | FunctionExpression, parent: Scope) {
+    const { body } = node;
+    for (const value of node.defaults || []) {
+      if (value) {
+        this.visitExpression(value, parent, 'argument');
+      }
+    }
     const scope = this.addScope(body, parent, 'function');
     for (const parameter of sourceOf<SourceToken>(body).names) {
       const { hover } = this.types.facts(parameter);
@@ -642,8 +661,8 @@ export class Analysis {
         const [token] = sourceOf<SourceToken>(node).names;
         this.define(scope, token, {
           kind: 'function',
-          parameters: node.params,
-          procedure: this.addProcedure(node.body, scope)
+          ...describeParameters(parametersOf(node)),
+          procedure: this.addProcedure(node, scope)
         });
         return false;
       }
@@ -828,8 +847,8 @@ export class Analysis {
         return this.checkUse({
           name: 'Anonymous function',
           kind: 'function',
-          parameters: node.params,
-          procedure: this.addProcedure(node.body, scope)
+          ...describeParameters(parametersOf(node)),
+          procedure: this.addProcedure(node, scope)
         }, use, range, node);
       case NodeType.CallExpression: {
         const callee = this.visitExpression(node.callee, scope, 'call');
@@ -945,7 +964,8 @@ export class Analysis {
     range: Range,
     node: Expression
   ) {
-    const [min, max] = callee.arity || [callee.parameters.length, callee.parameters.length];
+    const { length } = callee.parameters;
+    const [min, max] = callee.arity || [callee.required ?? length, length];
     if (count < min || count > max) {
       let expected = String(min);
       if (min !== max) {
@@ -1018,13 +1038,14 @@ export class Analysis {
       const errorCount = this.errors.length;
       const callback = this.visitExpression(argument, scope, 'binding');
       const max = listCallback ? 3 : 0;
+      const count = (listCallback ? undefined : callback?.required) ?? callback?.parameters?.length;
       const disallowed = listCallback ? 'command' : 'reporter';
 
       if (this.errors.length === errorCount && callback?.kind !== 'import' &&
           !callback?.callable && !this.types.facts(argument).noResult &&
           (callback?.kind !== 'function' || callback.blockType === 'hat' ||
             (callee.name !== 'forEach' && callback.blockType === disallowed) ||
-            callback.parameters.length > max ||
+            count > max ||
             (listCallback && callback.args?.some(arg => typeof arg !== 'number')))) {
         const message = listCallback
           ? 'List callbacks need a function accepting up to three value parameters.'
@@ -1130,7 +1151,7 @@ export class Analysis {
       case NodeType.FunctionDeclaration:
         return {
           kind: 'function',
-          parameters: statement.params
+          ...describeParameters(parametersOf(statement))
         };
       case NodeType.VarDeclaration:
         return { kind: statement.constant ? 'constant' : 'variable' };

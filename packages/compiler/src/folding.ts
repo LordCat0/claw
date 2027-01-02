@@ -676,6 +676,13 @@ export default class Folder {
   private procedure (node: FunctionDeclaration | FunctionExpression, names: Names) {
     const local = names.child();
 
+    // calls fill these in, but they still only see names from out here
+    if (node.defaults) {
+      node.defaults = node.defaults.map(value =>
+        value && this.expression(value, names)
+      );
+    }
+
     for (const param of node.params) {
       local.declare(param);
     }

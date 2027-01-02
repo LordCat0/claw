@@ -1,0 +1,36 @@
+struct Point {
+  x: number,
+  y: number
+}
+
+const var step = 2;
+list path: number[] = [3, 1, 2];
+
+function move(distance: number, speed = step, from: Point = { x: 1, y: 1 }, label?: string) {
+  if (label != '') {
+    print(label);
+  }
+  print(from.x + from.y + distance * speed);
+}
+
+function power(base: number, exponent: number = 3) {
+  var result = 1;
+  repeat (exponent) {
+    result *= base;
+  }
+  return result;
+}
+
+function total(scale = 1, items: number[] = path) {
+  var sum = 0;
+  for (const var item of items) {
+    sum += item * scale;
+  }
+  return sum;
+}
+
+move(4);
+move(4, 5);
+move(1, 2, { x: 2, y: 3 }, 'full');
+print(power(2) + power(5, 2));
+print(total() + total(2));

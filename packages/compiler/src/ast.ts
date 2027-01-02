@@ -661,26 +661,47 @@ export default class ASTBuilder {
   }
 
   /**
-   * reads parameters with optional types up to the closing paren.
-   * @returns the parameter tokens and their types.
+   * reads parameters with optional types and defaults up to the closing paren.
+   * @returns the parameter tokens, their types, and what to do when they are left out.
    */
   private parameters () {
-    const paramTypes: (TypeSyntax | undefined)[] = [];
+    const paramTypes: FunctionExpression['paramTypes'] = [];
+    const defaults: FunctionExpression['defaults'] = [];
+    const optional: boolean[] = [];
     const parameters = this.items(TokenType.RPAREN, () => {
       const name = this.identifier();
+      const question = this.take(TokenType.QUESTION);
+      optional.push(!!question);
       paramTypes.push(this.annotation());
+
+      if (question && this.at(TokenType.EQUALS)) {
+        this.fail("A parameter with a default doesn't need a '?'", question);
+      }
+
+      defaults.push(
+        this.take(TokenType.EQUALS)
+          ? this.parseExpression()
+          : undefined
+      );
 
       return name;
     });
 
     return {
       parameters,
-      paramTypes
+      paramTypes,
+      defaults,
+      optional
     };
   }
 
   private functionExpression (
-    { parameters, paramTypes }: ReturnType<ASTBuilder['parameters']>,
+    {
+      parameters,
+      paramTypes,
+      defaults,
+      optional
+    }: ReturnType<ASTBuilder['parameters']>,
     warp: boolean,
     body: Block,
     returnType?: TypeSyntax
@@ -692,6 +713,12 @@ export default class ASTBuilder {
       body: this.named(body, ...parameters),
       ...(paramTypes.some(Boolean) && {
         paramTypes
+      }),
+      ...(defaults.some(Boolean) && {
+        defaults
+      }),
+      ...(optional.includes(true) && {
+        optional
       }),
       ...(returnType && {
         returnType
@@ -739,7 +766,9 @@ export default class ASTBuilder {
       ? this.parameters()
       : {
           parameters: [this.identifier()],
-          paramTypes: []
+          paramTypes: [],
+          defaults: [],
+          optional: []
         };
     this.expect(TokenType.OPERATOR, '->');
 
@@ -1023,9 +1052,12 @@ export default class ASTBuilder {
    */
   private primaryType (token: Token): TypeSyntax {
     if (this.take(TokenType.LPAREN)) {
+      const next = this.tokens[this.pos + 1]?.type;
+
       if (
         !this.at(TokenType.RPAREN) &&
-        this.tokens[this.pos + 1]?.type !== TokenType.COLON
+        next !== TokenType.COLON &&
+        next !== TokenType.QUESTION
       ) {
         const group = this.parseType();
         this.expect(TokenType.RPAREN);
@@ -1035,11 +1067,15 @@ export default class ASTBuilder {
 
       const params = this.items(TokenType.RPAREN, () => {
         const name = this.identifier().value;
+        const optional = !!this.take(TokenType.QUESTION);
         this.expect(TokenType.COLON);
 
         return {
           name,
-          annotation: this.parseType()
+          annotation: this.parseType(),
+          ...(optional && {
+            optional
+          })
         };
       });
       this.expect(TokenType.OPERATOR, '->');

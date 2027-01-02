@@ -1371,3 +1371,19 @@ test('goes by the new name of a renamed export', async t => {
   assert.ok(exporter.syntax.typeTokens.includes(spot));
   assert.equal(exporter.types.describe(exporter.types.facts(spot).hover), 'Point');
 });
+
+test('understands defaults and optional parameters', async () => {
+  const source = 'function move(distance, speed = 2, label?) { print(distance * speed); print(label); }\n' +
+    'move(1);\nmove(1, 3);\n' +
+    'project.whenKeyPressed("space", function(a = missing) {});\nmove();';
+  const analysis = await Analysis.create(source);
+  assert.deepEqual(analysis.syntax.errors, []);
+  assert.deepEqual(analysis.errors.map(({ message }) => message), [
+    'Function expects 1 to 3 arguments, got 0.',
+    'Unknown name "missing".'
+  ]);
+
+  const { move } = analysis.symbolsAt(source.length);
+  assert.deepEqual(move.parameters, ['distance', 'speed?', 'label?']);
+  assert.equal(move.required, 1);
+});

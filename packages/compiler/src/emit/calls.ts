@@ -11,6 +11,7 @@ import {
   type VariableBinding
 } from '../types.ts';
 import { structType } from '../type-checker.ts';
+import { argumentProblem } from '../util/arguments.ts';
 import { colorError } from '../util/color.ts';
 import Scope, { Script } from './scope.ts';
 import type Generator from './generator.ts';
@@ -22,6 +23,12 @@ interface Lookup {
   property: string;
   who: ScratchInput;
   result: VariableBinding;
+}
+
+interface Argument {
+  node: Expression;
+  // the call left it out, so this is the default
+  filled?: boolean;
 }
 
 export default class Calls {
@@ -111,6 +118,28 @@ export default class Calls {
   }
 
   /**
+   * adds the defaults of every parameter that a call leaves out.
+   * @param fn - function being called.
+   * @param expressions - arguments of the call.
+   * @returns the arguments followed by the defaults.
+   */
+  match (fn: FunctionBinding, expressions: Expression[]) {
+    const given = expressions.map((node): Argument => ({
+      node
+    }));
+    const defaults = fn.defaults?.slice(expressions.length) ?? [];
+
+    return given.concat(
+      defaults
+        .filter(Boolean)
+        .map(node => ({
+          node,
+          filled: true
+        }))
+    );
+  }
+
+  /**
    * checks that a call knows about the struct it gets, which untyped callbacks can hide.
    * @param fn - function being called.
    * @param node - call to check.
@@ -169,10 +198,13 @@ export default class Calls {
       expressions = expressions.slice(0, fn.args.length);
     }
 
-    if (expressions.length !== fn.args.length) {
-      throw new Error(
-        `Function expects ${fn.args.length} arguments, got ${expressions.length}.`
-      );
+    const params = fn.args.map((_, i) => ({
+      optional: !!fn.defaults?.[i]
+    }));
+    const problem = argumentProblem(params, expressions.length);
+
+    if (problem) {
+      throw new Error(problem);
     }
 
     const [first] = expressions;
@@ -360,14 +392,14 @@ export default class Calls {
    * @param scope - scope of the call taking the callback.
    * @param body - scope receiving the body.
    * @returns the first block of the body.
-   * @throws {Error} when the callback is not a function without parameters.
+   * @throws {Error} when the callback is not a function that works without arguments.
    */
   private callback (node: Expression, scope: Scope, body: Scope) {
     const callback = this.code.resolveBinding(node, scope);
 
     if (
       callback?.kind !== 'function' ||
-      callback.args.length ||
+      callback.args.some((_, i) => !callback.defaults?.[i]) ||
       callback.blockType !== 'command'
     ) {
       throw new Error('Block bodies require a function without parameters.');
@@ -395,6 +427,40 @@ export default class Calls {
   }
 
   /**
+   * evaluates one argument of a claw function.
+   * @param fn - function being called.
+   * @param node - argument or default to evaluate.
+   * @param index - which parameter it is for.
+   * @param scope - scope receiving evaluation blocks.
+   * @param [filled=false] - whether this is the parameter's default.
+   * @returns its inputs, or a list or function that needs no inputs at all.
+   */
+  private operand (
+    fn: FunctionBinding,
+    node: Expression,
+    index: number,
+    scope: Scope,
+    filled = false
+  ): ScratchInput[] | ListBinding | FunctionBinding {
+    const { code } = this;
+    const callback = filled
+      ? code.procedures.defaultCallback(fn, index)
+      : code.callback(node, scope);
+
+    if (callback) {
+      return callback;
+    }
+
+    if (fn.structParams[index]) {
+      return code.values(node, scope);
+    }
+
+    const operand = code.operand(node, scope);
+
+    return isList(operand) ? operand : [operand];
+  }
+
+  /**
    * evaluates arguments in order and binds dropdowns, callbacks, and data names.
    * @param fn - binding describing the expected arguments.
    * @param expressions - arguments in source order.
@@ -415,10 +481,12 @@ export default class Calls {
       bound: {}
     };
     const { inputs, fields, bodies, bound } = args;
+    const matched = this.match(fn, expressions);
     let offset = 0;
 
     for (const [i, kind] of fn.args.entries()) {
-      const node = code.types.facts(expressions[i]).enumMember ?? expressions[i];
+      const { node: expression, filled } = matched[i];
+      const node = code.types.facts(expression).enumMember ?? expression;
       const literal =
         node.type === NodeType.NumberLiteral ||
         node.type === NodeType.StringLiteral ||
@@ -451,23 +519,23 @@ export default class Calls {
           continue;
         }
 
-        const next = scope.createChild();
-        const callback = fn.procedure && code.callback(node, next);
+        const next = filled
+          ? scope.createGuest(fn.procedure.scope)
+          : scope.createChild();
         let values: ScratchInput[];
 
-        if (callback) {
-          bound[i] = callback;
-          values = [];
-        } else if (struct) {
-          values = code.values(node, next);
-        } else if (fn.procedure) {
-          const operand = code.operand(node, next);
+        if (fn.procedure) {
+          const evaluate = () => this.operand(fn, expression, i, next, filled);
+          // mistakes in a default belong to the default, not to the call
+          const operand = filled
+            ? code.debug.at(expression, next, evaluate)
+            : evaluate();
 
-          if (isList(operand)) {
+          if (Array.isArray(operand)) {
+            values = operand;
+          } else {
             bound[i] = operand;
             values = [];
-          } else {
-            values = [operand];
           }
         } else {
           values = [code.value(node, next)];

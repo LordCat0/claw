@@ -21,6 +21,7 @@ import {
 } from './check/environment.ts';
 import {
   READ_ONLY_TEXT,
+  blankError,
   isEnum,
   isNumber,
   isText,
@@ -39,6 +40,7 @@ import {
   createsList,
   listMethods
 } from './blocks/categories/list-bindings.ts';
+import { argumentProblem } from './util/arguments.ts';
 import { suggest } from './util/suggest.ts';
 
 export {
@@ -118,11 +120,40 @@ class TypeChecker extends TypeEnvironment {
         ? context
         : undefined;
     const contextual = signature?.params ?? [];
+    const calls: ThrowCheck[] = [];
+    const defaults = this.child(scope);
+    defaults.offLimits = node.params;
+
     const params = node.params.map((name, index) => {
       const annotation = node.paramTypes?.[index];
-      const type = annotation
+      const known = annotation
         ? this.resolveAnnotation(annotation, scope, module)
-        : contextual[index]?.type || 'any';
+        : contextual[index]?.type;
+      const fallback = node.defaults?.[index];
+      const optional = !!node.optional?.[index];
+      let type = known || 'any';
+
+      if (fallback) {
+        // whoever calls the function runs its defaults too
+        const outer = this.calls;
+        this.calls = calls;
+        type = this.checkDefault(fallback, name, known, defaults, module);
+        this.calls = outer;
+      } else if (optional) {
+        const culprit = this.rules
+          .members(type)
+          .find(member => !this.rules.isScalar(member));
+
+        if (culprit) {
+          this.report(
+            module,
+            node,
+            blankError(name, culprit, culprit !== type),
+            this.nameToken(node.body, index)
+          );
+        }
+      }
+
       const token = this.nameToken(node.body, index);
       this.hover(token, type);
       this.defineValue(local, module, node, name, type, token);
@@ -130,7 +161,8 @@ class TypeChecker extends TypeEnvironment {
 
       return {
         name,
-        type
+        type,
+        optional: optional || !!fallback
       };
     });
     // struct literals need a struct type, so borrow one from the context if we can
@@ -150,7 +182,6 @@ class TypeChecker extends TypeEnvironment {
     let result: ValueType;
     // assume the worst until the whole body has been read
     let thrown = true;
-    const calls: ThrowCheck[] = [];
     const infer = () => {
       if (!result) {
         result = expected || 'any';
@@ -231,6 +262,46 @@ class TypeChecker extends TypeEnvironment {
     this.facts(node).procedure = type;
 
     return type;
+  }
+
+  /**
+   * checks the default of a parameter and works out the parameter's type.
+   * @param node - value used when a call leaves the parameter out.
+   * @param name - parameter name.
+   * @param expected - type the parameter already has, if any.
+   * @param scope - scope the function is declared in.
+   * @param module - module used for errors.
+   * @returns the parameter's type.
+   */
+  private checkDefault (
+    node: Expression,
+    name: string,
+    expected: ValueType | undefined,
+    scope: TypeScope,
+    module: CheckedModule
+  ) {
+    const actual = this.checkExpression(
+      node,
+      scope,
+      module,
+      expected
+    );
+
+    if (!expected) {
+      return actual === 'never' || this.isFunction(actual)
+        ? 'any'
+        : this.variableType(node, actual, false);
+    }
+
+    this.requireAssignable(
+      actual,
+      expected,
+      node,
+      module,
+      `Default of '${name}'. `
+    );
+
+    return expected;
   }
 
   /**
@@ -1567,8 +1638,19 @@ class TypeChecker extends TypeEnvironment {
           value: node.value
         };
       case NodeType.Identifier: {
-        const value = this.lookup(scope, node.name, 'values');
         const { location } = sourceOf(node);
+
+        if (this.isOffLimits(node.name, scope)) {
+          this.report(
+            module,
+            node,
+            `Defaults cannot use other parameters, like "${node.name}".`
+          );
+
+          return 'any';
+        }
+
+        const value = this.lookup(scope, node.name, 'values');
 
         if (isEnum(value)) {
           return this.refuseEnum(node, node.name, module);
@@ -1839,6 +1921,24 @@ class TypeChecker extends TypeEnvironment {
       case NodeType.CallExpression:
         return this.checkCall(node, scope, module, use);
     }
+  }
+
+  /**
+   * checks whether a name is a parameter used by the default of another one.
+   * @param name - name being read.
+   * @param scope - scope the name is used in.
+   * @returns whether the name can't be used here.
+   */
+  private isOffLimits (name: string, scope: TypeScope) {
+    while (scope && !Object.hasOwn(scope.values, name)) {
+      if (scope.offLimits?.includes(name)) {
+        return true;
+      }
+
+      scope = scope.parent;
+    }
+
+    return false;
   }
 
   /**
@@ -2261,13 +2361,10 @@ class TypeChecker extends TypeEnvironment {
         }
 
         const problems = this.problems.length;
+        const problem = argumentProblem(member.params, args.length);
 
-        if (args.length !== member.params.length) {
-          this.report(
-            module,
-            callee,
-            `Function expects ${member.params.length} arguments, got ${args.length}.`
-          );
+        if (problem) {
+          this.report(module, callee, problem);
         }
 
         member.params.forEach((param, index) => {
