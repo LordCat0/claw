@@ -83,31 +83,40 @@ export default {
       next: bodies[0]
     })
   },
-  faceIsDetected: {
-    kind: 'function',
-    blockType: 'reporter',
-    resultType: 'boolean',
-    args: [],
-    create: () => ({
-      opcode: 'faceSensing_faceIsDetected'
-    })
+  isFaceDetected: {
+    kind: 'variable',
+    get: {
+      kind: 'function',
+      blockType: 'reporter',
+      resultType: 'boolean',
+      args: [],
+      create: () => ({
+        opcode: 'faceSensing_faceIsDetected'
+      })
+    }
   },
   faceTilt: {
-    kind: 'function',
-    blockType: 'reporter',
-    resultType: 'number',
-    args: [],
-    create: () => ({
-      opcode: 'faceSensing_faceTilt'
-    })
+    kind: 'variable',
+    get: {
+      kind: 'function',
+      blockType: 'reporter',
+      resultType: 'number',
+      args: [],
+      create: () => ({
+        opcode: 'faceSensing_faceTilt'
+      })
+    }
   },
   faceSize: {
-    kind: 'function',
-    blockType: 'reporter',
-    resultType: 'number',
-    args: [],
-    create: () => ({
-      opcode: 'faceSensing_faceSize'
-    })
+    kind: 'variable',
+    get: {
+      kind: 'function',
+      blockType: 'reporter',
+      resultType: 'number',
+      args: [],
+      create: () => ({
+        opcode: 'faceSensing_faceSize'
+      })
+    }
   }
 } satisfies Bindings;

@@ -17,23 +17,7 @@ export default {
       opcode: 'pen_stamp'
     })
   },
-  penDown: {
-    kind: 'function',
-    blockType: 'command',
-    args: [],
-    create: () => ({
-      opcode: 'pen_penDown'
-    })
-  },
-  penUp: {
-    kind: 'function',
-    blockType: 'command',
-    args: [],
-    create: () => ({
-      opcode: 'pen_penUp'
-    })
-  },
-  setPenColorToColor: {
+  setColor: {
     kind: 'function',
     blockType: 'command',
     args: [9],
@@ -44,7 +28,7 @@ export default {
       }
     })
   },
-  changePenColorParamBy: {
+  changeColorParam: {
     kind: 'function',
     blockType: 'command',
     args: [10, 4],
@@ -61,7 +45,7 @@ export default {
       }
     })
   },
-  setPenColorParamTo: {
+  setColorParam: {
     kind: 'function',
     blockType: 'command',
     args: [10, 4],
@@ -78,7 +62,7 @@ export default {
       }
     })
   },
-  changePenSizeBy: {
+  changeSize: {
     kind: 'function',
     blockType: 'command',
     args: [4],
@@ -89,7 +73,7 @@ export default {
       }
     })
   },
-  setPenSizeTo: {
+  setSize: {
     kind: 'function',
     blockType: 'command',
     args: [4],
@@ -100,7 +84,7 @@ export default {
       }
     })
   },
-  setPenShadeToNumber: {
+  setShade: {
     kind: 'function',
     blockType: 'command',
     args: [4],
@@ -111,7 +95,7 @@ export default {
       }
     })
   },
-  changePenShadeBy: {
+  changeShade: {
     kind: 'function',
     blockType: 'command',
     args: [4],
@@ -122,7 +106,7 @@ export default {
       }
     })
   },
-  setPenHueToNumber: {
+  setHue: {
     kind: 'function',
     blockType: 'command',
     args: [4],
@@ -133,7 +117,7 @@ export default {
       }
     })
   },
-  changePenHueBy: {
+  changeHue: {
     kind: 'function',
     blockType: 'command',
     args: [4],

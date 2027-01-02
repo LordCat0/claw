@@ -17,6 +17,7 @@ export default {
   isButtonPressed: {
     kind: 'function',
     blockType: 'reporter',
+    resultType: 'boolean',
     args: [10],
     create: ({ inputs, fields }, compiler) => ({
       opcode: 'microbit_isButtonPressed',
@@ -60,7 +61,7 @@ export default {
       }
     })
   },
-  displayClear: {
+  clearDisplay: {
     kind: 'function',
     blockType: 'command',
     args: [],
@@ -89,6 +90,7 @@ export default {
   isTilted: {
     kind: 'function',
     blockType: 'reporter',
+    resultType: 'boolean',
     args: [10],
     create: ({ inputs, fields }, compiler) => ({
       opcode: 'microbit_isTilted',
@@ -102,9 +104,10 @@ export default {
       }
     })
   },
-  getTiltAngle: {
+  tiltAngle: {
     kind: 'function',
     blockType: 'reporter',
+    resultType: 'number',
     args: [10],
     create: ({ inputs, fields }, compiler) => ({
       opcode: 'microbit_getTiltAngle',

@@ -571,13 +571,13 @@ test('only changes to the sprite itself make shared statements repeat', async ()
       'sprite.disableDragging();',
       'sprite.createClone();',
       'sprite.stopOtherScripts();',
-      'pen.penDown();',
+      'pen.down();',
       'music.setInstrument(2);',
       'l = [1]; l.forEach(item -> sprite.move(item));'
     ];
     const global = [
       'n += sprite.x + sprite.direction - 90 + sprite.size - 100 + sprite.volume - 100;',
-      'l.push(sprite.costumeName());',
+      'l.push(sprite.costumeName);',
       'project.createClone("Dog");',
       'project.broadcast("hi");',
       'project.nextBackdrop();',
@@ -1234,7 +1234,7 @@ test('renamed imports cost nothing and explain mistakes', async () => {
     const names = Object.values(clash.targets[1].variables).map(([name]) => name);
     assert.equal(new Set(names.filter(name => /^score@./.test(name))).size, 2);
 
-    const blocks = opcodes(await compile('import { setPenColorToColor as ink } from "pen"; ink("#ff0000");'));
+    const blocks = opcodes(await compile('import { setColor as ink } from "pen"; ink("#ff0000");'));
     assert.ok(blocks[1].includes('pen_setPenColorToColor'));
     await compile('import type { Side as Way } from "./stuff.claw"; const var way: Way = "left"; print(way);');
 

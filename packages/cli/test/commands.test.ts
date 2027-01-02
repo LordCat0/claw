@@ -577,7 +577,7 @@ test('tests can use music without loading its samples', t => {
   for (const name of ['first', 'second']) {
     writeFileSync(`tests/${name}.test.claw`, `import music from "music";
 import { assert } from "claw:test";
-music.setTempo(480);
+music.tempo = 480;
 music.restForBeats(0.25);
 music.playNoteForBeats(60, 0.25);
 music.playDrumForBeats(1, 0.25);

@@ -4,6 +4,7 @@ export default {
   translate: {
     kind: 'function',
     blockType: 'reporter',
+    resultType: 'string',
     args: [10, 10],
     create: ({ inputs, fields }, compiler) => ({
       opcode: 'translate_getTranslate',
@@ -23,6 +24,7 @@ export default {
     get: {
       kind: 'function',
       blockType: 'reporter',
+      resultType: 'string',
       args: [],
       create: () => ({
         opcode: 'translate_getViewerLanguage'

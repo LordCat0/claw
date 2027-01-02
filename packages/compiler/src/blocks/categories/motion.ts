@@ -39,12 +39,12 @@ export default {
     glideTo: {
       kind: 'function',
       blockType: 'command',
-      args: [4, 10],
+      args: [10, 4],
       create: ({ inputs, fields }, compiler) => ({
         opcode: 'motion_glideto',
         inputs: {
-          SECS: inputs[0],
-          TO: compiler.menu('motion_glideto_menu', 'TO', fields[1], inputs[1])
+          SECS: inputs[1],
+          TO: compiler.menu('motion_glideto_menu', 'TO', fields[0], inputs[0])
         }
       })
     },
@@ -55,9 +55,9 @@ export default {
       create: ({ inputs }) => ({
         opcode: 'motion_glidesecstoxy',
         inputs: {
-          SECS: inputs[0],
-          X: inputs[1],
-          Y: inputs[2]
+          SECS: inputs[2],
+          X: inputs[0],
+          Y: inputs[1]
         }
       })
     },

@@ -884,41 +884,41 @@ test('accepts dropdown values that the compiler folds into literals', () => {
 test('reports broken colors like the compiler does', () => {
   const setup = `
     import pen from "pen";
-    import { setPenColorToColor } from "pen";
+    import { setColor } from "pen";
     enum Colors { Red = "#f00", Bad = "red" }
     const var GOOD = "#0F0";
     const var BAD = "nope";
     var live = "nope";
   `;
   const accepted = [
-    'print(sprite.touchingColor("#f00"));',
-    'print(sprite.touchingColor("#FF00aa"));',
-    'print(sprite.touchingColor(GOOD));',
-    'print(sprite.touchingColor(Colors.Red));',
-    'print(sprite.touchingColor("#" + "f00"));',
-    'print(sprite.touchingColor(live));',
-    'print(sprite.touchingColor(sprite.x > 1 ? "nope" : "#f00"));',
-    'pen.setPenColorToColor(live);',
-    'if (false) { pen.setPenColorToColor("nope"); }',
-    'function f() { return 1; pen.setPenColorToColor("nope"); } print(f());'
+    'print(sprite.isTouchingColor("#f00"));',
+    'print(sprite.isTouchingColor("#FF00aa"));',
+    'print(sprite.isTouchingColor(GOOD));',
+    'print(sprite.isTouchingColor(Colors.Red));',
+    'print(sprite.isTouchingColor("#" + "f00"));',
+    'print(sprite.isTouchingColor(live));',
+    'print(sprite.isTouchingColor(sprite.x > 1 ? "nope" : "#f00"));',
+    'pen.setColor(live);',
+    'if (false) { pen.setColor("nope"); }',
+    'function f() { return 1; pen.setColor("nope"); } print(f());'
   ];
   for (const call of accepted) {
     assert.deepEqual(new Analysis(setup + call).errors, [], call);
   }
 
   const rejected = [
-    ['print(sprite.touchingColor("nope"));', '"nope"', 'nope'],
-    ['print(sprite.touchingColor("#zzz"));', '"#zzz"', '#zzz'],
-    ['print(sprite.touchingColor("#ff00"));', '"#ff00"', '#ff00'],
-    ['print(sprite.touchingColor(""));', '""', ''],
-    ['print(sprite.touchingColor(255));', '255', '255'],
-    ['print(sprite.touchingColor(BAD));', 'BAD', 'nope'],
-    ['print(sprite.touchingColor(Colors.Bad));', 'Bad', 'red'],
-    ['print(sprite.touchingColor("no" + "pe"));', '"no" + "pe"', 'nope'],
-    ['print(sprite.colorTouchingColor("#f00", BAD));', 'BAD', 'nope'],
-    ['pen.setPenColorToColor("nope");', '"nope"', 'nope'],
-    ['setPenColorToColor("nope");', '"nope"', 'nope'],
-    ['function f() { pen.setPenColorToColor("nope"); } f(); f();', '"nope"', 'nope']
+    ['print(sprite.isTouchingColor("nope"));', '"nope"', 'nope'],
+    ['print(sprite.isTouchingColor("#zzz"));', '"#zzz"', '#zzz'],
+    ['print(sprite.isTouchingColor("#ff00"));', '"#ff00"', '#ff00'],
+    ['print(sprite.isTouchingColor(""));', '""', ''],
+    ['print(sprite.isTouchingColor(255));', '255', '255'],
+    ['print(sprite.isTouchingColor(BAD));', 'BAD', 'nope'],
+    ['print(sprite.isTouchingColor(Colors.Bad));', 'Bad', 'red'],
+    ['print(sprite.isTouchingColor("no" + "pe"));', '"no" + "pe"', 'nope'],
+    ['print(sprite.isColorTouching("#f00", BAD));', 'BAD', 'nope'],
+    ['pen.setColor("nope");', '"nope"', 'nope'],
+    ['setColor("nope");', '"nope"', 'nope'],
+    ['function f() { pen.setColor("nope"); } f(); f();', '"nope"', 'nope']
   ];
   for (const [call, value, color] of rejected) {
     const source = setup + call;
@@ -1313,7 +1313,7 @@ test('knows both names of a renamed import', async t => {
   writeFileSync(stuff, code);
 
   const source = 'import { add as plus, Point as Spot } from "./stuff.claw";\n' +
-    'import { setPenColorToColor as ink } from "pen";\n' +
+    'import { setColor as ink } from "pen";\n' +
     'var spot: Spot = { x: 1 };\nprint(plus(spot.x, 2));\nink("#ff0000");';
   const analysis = await Analysis.create(source, false, main);
   assert.deepEqual(analysis.syntax.errors, []);

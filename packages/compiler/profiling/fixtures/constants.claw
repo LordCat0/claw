@@ -6,7 +6,7 @@ const var ROWS = HEIGHT / CELL;
 const var HALF = WIDTH / 2;
 const var LIMIT = COLUMNS * ROWS - 1;
 const var DEBUG = false;
-const var VERBOSE = DEBUG && project.isLoud();
+const var VERBOSE = DEBUG && project.isLoud;
 const var TITLE = 'Grid ' + COLUMNS + 'x' + ROWS;
 
 enum Tile {

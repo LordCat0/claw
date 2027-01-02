@@ -25,7 +25,7 @@ export default {
       }
     })
   },
-  motorSetPower: {
+  setMotorPower: {
     kind: 'function',
     blockType: 'command',
     args: [10, 4],
@@ -37,9 +37,10 @@ export default {
       }
     })
   },
-  getMotorPosition: {
+  motorPosition: {
     kind: 'function',
     blockType: 'reporter',
+    resultType: 'number',
     args: [10],
     create: ({ inputs, fields }, compiler) => ({
       opcode: 'ev3_getMotorPosition',
@@ -87,9 +88,10 @@ export default {
       next: bodies[1]
     })
   },
-  buttonPressed: {
+  isButtonPressed: {
     kind: 'function',
     blockType: 'reporter',
+    resultType: 'boolean',
     args: [10],
     create: ({ inputs, fields }, compiler) => ({
       opcode: 'ev3_buttonPressed',
@@ -98,21 +100,29 @@ export default {
       }
     })
   },
-  getDistance: {
-    kind: 'function',
-    blockType: 'reporter',
-    args: [],
-    create: () => ({
-      opcode: 'ev3_getDistance'
-    })
+  distance: {
+    kind: 'variable',
+    get: {
+      kind: 'function',
+      blockType: 'reporter',
+      resultType: 'number',
+      args: [],
+      create: () => ({
+        opcode: 'ev3_getDistance'
+      })
+    }
   },
-  getBrightness: {
-    kind: 'function',
-    blockType: 'reporter',
-    args: [],
-    create: () => ({
-      opcode: 'ev3_getBrightness'
-    })
+  brightness: {
+    kind: 'variable',
+    get: {
+      kind: 'function',
+      blockType: 'reporter',
+      resultType: 'number',
+      args: [],
+      create: () => ({
+        opcode: 'ev3_getBrightness'
+      })
+    }
   },
   beep: {
     kind: 'function',

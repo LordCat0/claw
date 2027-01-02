@@ -37,13 +37,17 @@ export default {
       next: bodies[1]
     })
   },
-  getForce: {
-    kind: 'function',
-    blockType: 'reporter',
-    args: [],
-    create: () => ({
-      opcode: 'gdxfor_getForce'
-    })
+  force: {
+    kind: 'variable',
+    get: {
+      kind: 'function',
+      blockType: 'reporter',
+      resultType: 'number',
+      args: [],
+      create: () => ({
+        opcode: 'gdxfor_getForce'
+      })
+    }
   },
   whenTilted: {
     kind: 'function',
@@ -66,6 +70,7 @@ export default {
   isTilted: {
     kind: 'function',
     blockType: 'reporter',
+    resultType: 'boolean',
     args: [10],
     create: ({ inputs, fields }, compiler) => ({
       opcode: 'gdxfor_isTilted',
@@ -79,9 +84,10 @@ export default {
       }
     })
   },
-  getTilt: {
+  tiltAngle: {
     kind: 'function',
     blockType: 'reporter',
+    resultType: 'number',
     args: [10],
     create: ({ inputs, fields }, compiler) => ({
       opcode: 'gdxfor_getTilt',
@@ -91,16 +97,21 @@ export default {
     })
   },
   isFreeFalling: {
-    kind: 'function',
-    blockType: 'reporter',
-    args: [],
-    create: () => ({
-      opcode: 'gdxfor_isFreeFalling'
-    })
+    kind: 'variable',
+    get: {
+      kind: 'function',
+      blockType: 'reporter',
+      resultType: 'boolean',
+      args: [],
+      create: () => ({
+        opcode: 'gdxfor_isFreeFalling'
+      })
+    }
   },
-  getSpinSpeed: {
+  spinSpeed: {
     kind: 'function',
     blockType: 'reporter',
+    resultType: 'number',
     args: [10],
     create: ({ inputs, fields }, compiler) => ({
       opcode: 'gdxfor_getSpinSpeed',
@@ -114,9 +125,10 @@ export default {
       }
     })
   },
-  getAcceleration: {
+  acceleration: {
     kind: 'function',
     blockType: 'reporter',
+    resultType: 'number',
     args: [10],
     create: ({ inputs, fields }, compiler) => ({
       opcode: 'gdxfor_getAcceleration',

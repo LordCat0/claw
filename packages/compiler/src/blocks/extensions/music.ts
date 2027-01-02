@@ -75,41 +75,12 @@ export default {
       }
     })
   },
-  setTempo: {
-    kind: 'function',
-    blockType: 'command',
-    args: [4],
-    create: ({ inputs }) => ({
-      opcode: 'music_setTempo',
-      inputs: {
-        TEMPO: inputs[0]
-      }
-    })
-  },
-  changeTempo: {
-    kind: 'function',
-    blockType: 'command',
-    args: [4],
-    create: ({ inputs }) => ({
-      opcode: 'music_changeTempo',
-      inputs: {
-        TEMPO: inputs[0]
-      }
-    })
-  },
-  getTempo: {
-    kind: 'function',
-    blockType: 'reporter',
-    args: [],
-    create: () => ({
-      opcode: 'music_getTempo'
-    })
-  },
   tempo: {
     kind: 'variable',
     get: {
       kind: 'function',
       blockType: 'reporter',
+      resultType: 'number',
       args: [],
       create: () => ({
         opcode: 'music_getTempo'

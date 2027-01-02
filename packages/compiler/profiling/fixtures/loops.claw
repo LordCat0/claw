@@ -15,7 +15,7 @@ for (var i = 0; i < 5; i++) {
   print(i);
 }
 repeat (3) {
-  if (project.isLoud()) {
+  if (project.isLoud) {
     continue;
   }
   print(count);

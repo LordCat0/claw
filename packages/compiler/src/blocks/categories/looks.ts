@@ -344,28 +344,34 @@ export default {
       })
     },
     costumeName: {
-      kind: 'function',
-      blockType: 'reporter',
-      resultType: 'string',
-      args: [],
-      create: () => ({
-        opcode: 'looks_costumenumbername',
-        fields: {
-          NUMBER_NAME: ['name', null]
-        }
-      })
+      kind: 'variable',
+      get: {
+        kind: 'function',
+        blockType: 'reporter',
+        resultType: 'string',
+        args: [],
+        create: () => ({
+          opcode: 'looks_costumenumbername',
+          fields: {
+            NUMBER_NAME: ['name', null]
+          }
+        })
+      }
     },
     costumeNumber: {
-      kind: 'function',
-      blockType: 'reporter',
-      resultType: 'number',
-      args: [],
-      create: () => ({
-        opcode: 'looks_costumenumbername',
-        fields: {
-          NUMBER_NAME: ['number', null]
-        }
-      })
+      kind: 'variable',
+      get: {
+        kind: 'function',
+        blockType: 'reporter',
+        resultType: 'number',
+        args: [],
+        create: () => ({
+          opcode: 'looks_costumenumbername',
+          fields: {
+            NUMBER_NAME: ['number', null]
+          }
+        })
+      }
     },
     size: {
       kind: 'variable',
@@ -423,28 +429,34 @@ export default {
       })
     },
     backdropName: {
-      kind: 'function',
-      blockType: 'reporter',
-      resultType: 'string',
-      args: [],
-      create: () => ({
-        opcode: 'looks_backdropnumbername',
-        fields: {
-          NUMBER_NAME: ['name', null]
-        }
-      })
+      kind: 'variable',
+      get: {
+        kind: 'function',
+        blockType: 'reporter',
+        resultType: 'string',
+        args: [],
+        create: () => ({
+          opcode: 'looks_backdropnumbername',
+          fields: {
+            NUMBER_NAME: ['name', null]
+          }
+        })
+      }
     },
     backdropNumber: {
-      kind: 'function',
-      blockType: 'reporter',
-      resultType: 'number',
-      args: [],
-      create: () => ({
-        opcode: 'looks_backdropnumbername',
-        fields: {
-          NUMBER_NAME: ['number', null]
-        }
-      })
+      kind: 'variable',
+      get: {
+        kind: 'function',
+        blockType: 'reporter',
+        resultType: 'number',
+        args: [],
+        create: () => ({
+          opcode: 'looks_backdropnumbername',
+          fields: {
+            NUMBER_NAME: ['number', null]
+          }
+        })
+      }
     }
   }
 } satisfies Record<string, Bindings>;

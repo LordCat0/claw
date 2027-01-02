@@ -76,9 +76,10 @@ export default {
       }
     })
   },
-  getMotorPosition: {
+  motorPosition: {
     kind: 'function',
     blockType: 'reporter',
+    resultType: 'number',
     args: [10],
     create: ({ inputs, fields }, compiler) => ({
       opcode: 'boost_getMotorPosition',
@@ -105,9 +106,10 @@ export default {
       next: bodies[1]
     })
   },
-  seeingColor: {
+  isSeeingColor: {
     kind: 'function',
     blockType: 'reporter',
+    resultType: 'boolean',
     args: [10],
     create: ({ inputs, fields }, compiler) => ({
       opcode: 'boost_seeingColor',
@@ -134,9 +136,10 @@ export default {
       next: bodies[1]
     })
   },
-  getTiltAngle: {
+  tiltAngle: {
     kind: 'function',
     blockType: 'reporter',
+    resultType: 'number',
     args: [10],
     create: ({ inputs, fields }, compiler) => ({
       opcode: 'boost_getTiltAngle',

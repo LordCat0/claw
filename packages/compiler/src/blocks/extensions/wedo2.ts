@@ -35,7 +35,7 @@ export default {
       }
     })
   },
-  startMotorPower: {
+  setMotorPower: {
     kind: 'function',
     blockType: 'command',
     args: [10, 4],
@@ -119,17 +119,22 @@ export default {
       next: bodies[1]
     })
   },
-  getDistance: {
-    kind: 'function',
-    blockType: 'reporter',
-    args: [],
-    create: () => ({
-      opcode: 'wedo2_getDistance'
-    })
+  distance: {
+    kind: 'variable',
+    get: {
+      kind: 'function',
+      blockType: 'reporter',
+      resultType: 'number',
+      args: [],
+      create: () => ({
+        opcode: 'wedo2_getDistance'
+      })
+    }
   },
   isTilted: {
     kind: 'function',
     blockType: 'reporter',
+    resultType: 'boolean',
     args: [10],
     create: ({ inputs, fields }, compiler) => ({
       opcode: 'wedo2_isTilted',
@@ -143,9 +148,10 @@ export default {
       }
     })
   },
-  getTiltAngle: {
+  tiltAngle: {
     kind: 'function',
     blockType: 'reporter',
+    resultType: 'number',
     args: [10],
     create: ({ inputs, fields }, compiler) => ({
       opcode: 'wedo2_getTiltAngle',

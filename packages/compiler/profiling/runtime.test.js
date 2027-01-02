@@ -2322,15 +2322,15 @@ test('functions can broadcast a name they are given', async () => {
 test('short colors load and broken ones get rejected', async () => {
   const output = await execute(`
     import pen from "pen";
-    pen.setPenColorToColor("#0F0");
-    print(sprite.touchingColor("#f00"));
+    pen.setColor("#0F0");
+    print(sprite.isTouchingColor("#f00"));
   `);
 
   assert.deepEqual(output, ['false']);
 
   for (const color of ['"red"', '"#ff00"', '255', '""']) {
     await assert.rejects(
-      execute(`print(sprite.touchingColor(${color}));`),
+      execute(`print(sprite.isTouchingColor(${color}));`),
       /is not a color/
     );
   }

@@ -17,6 +17,7 @@ export default {
   videoOn: {
     kind: 'function',
     blockType: 'reporter',
+    resultType: 'number',
     args: [10, 10],
     create: ({ inputs, fields }, compiler) => ({
       opcode: 'videoSensing_videoOn',

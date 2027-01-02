@@ -2,7 +2,7 @@ import type { Bindings } from '../../types.ts';
 
 export default {
   sprite: {
-    touching: {
+    isTouching: {
       kind: 'function',
       blockType: 'reporter',
       resultType: 'boolean',
@@ -19,7 +19,7 @@ export default {
         }
       })
     },
-    touchingColor: {
+    isTouchingColor: {
       kind: 'function',
       blockType: 'reporter',
       resultType: 'boolean',
@@ -31,7 +31,7 @@ export default {
         }
       })
     },
-    colorTouchingColor: {
+    isColorTouching: {
       kind: 'function',
       blockType: 'reporter',
       resultType: 'boolean',
@@ -129,13 +129,16 @@ export default {
       kind: 'object',
       members: {
         isDown: {
-          kind: 'function',
-          blockType: 'reporter',
-          resultType: 'boolean',
-          args: [],
-          create: () => ({
-            opcode: 'sensing_mousedown'
-          })
+          kind: 'variable',
+          get: {
+            kind: 'function',
+            blockType: 'reporter',
+            resultType: 'boolean',
+            args: [],
+            create: () => ({
+              opcode: 'sensing_mousedown'
+            })
+          }
         },
         x: {
           kind: 'variable',
@@ -176,13 +179,16 @@ export default {
       }
     },
     isLoud: {
-      kind: 'function',
-      blockType: 'reporter',
-      resultType: 'boolean',
-      args: [],
-      create: () => ({
-        opcode: 'sensing_loud'
-      })
+      kind: 'variable',
+      get: {
+        kind: 'function',
+        blockType: 'reporter',
+        resultType: 'boolean',
+        args: [],
+        create: () => ({
+          opcode: 'sensing_loud'
+        })
+      }
     },
     timer: {
       kind: 'variable',
@@ -219,88 +225,109 @@ export default {
       })
     },
     currentYear: {
-      kind: 'function',
-      blockType: 'reporter',
-      resultType: 'number',
-      args: [],
-      create: () => ({
-        opcode: 'sensing_current',
-        fields: {
-          CURRENTMENU: ['YEAR', null]
-        }
-      })
+      kind: 'variable',
+      get: {
+        kind: 'function',
+        blockType: 'reporter',
+        resultType: 'number',
+        args: [],
+        create: () => ({
+          opcode: 'sensing_current',
+          fields: {
+            CURRENTMENU: ['YEAR', null]
+          }
+        })
+      }
     },
     currentMonth: {
-      kind: 'function',
-      blockType: 'reporter',
-      resultType: 'number',
-      args: [],
-      create: () => ({
-        opcode: 'sensing_current',
-        fields: {
-          CURRENTMENU: ['MONTH', null]
-        }
-      })
+      kind: 'variable',
+      get: {
+        kind: 'function',
+        blockType: 'reporter',
+        resultType: 'number',
+        args: [],
+        create: () => ({
+          opcode: 'sensing_current',
+          fields: {
+            CURRENTMENU: ['MONTH', null]
+          }
+        })
+      }
     },
     currentDayOfMonth: {
-      kind: 'function',
-      blockType: 'reporter',
-      resultType: 'number',
-      args: [],
-      create: () => ({
-        opcode: 'sensing_current',
-        fields: {
-          CURRENTMENU: ['DATE', null]
-        }
-      })
+      kind: 'variable',
+      get: {
+        kind: 'function',
+        blockType: 'reporter',
+        resultType: 'number',
+        args: [],
+        create: () => ({
+          opcode: 'sensing_current',
+          fields: {
+            CURRENTMENU: ['DATE', null]
+          }
+        })
+      }
     },
     currentDayOfWeek: {
-      kind: 'function',
-      blockType: 'reporter',
-      resultType: 'number',
-      args: [],
-      create: () => ({
-        opcode: 'sensing_current',
-        fields: {
-          CURRENTMENU: ['DAYOFWEEK', null]
-        }
-      })
+      kind: 'variable',
+      get: {
+        kind: 'function',
+        blockType: 'reporter',
+        resultType: 'number',
+        args: [],
+        create: () => ({
+          opcode: 'sensing_current',
+          fields: {
+            CURRENTMENU: ['DAYOFWEEK', null]
+          }
+        })
+      }
     },
     currentHour: {
-      kind: 'function',
-      blockType: 'reporter',
-      resultType: 'number',
-      args: [],
-      create: () => ({
-        opcode: 'sensing_current',
-        fields: {
-          CURRENTMENU: ['HOUR', null]
-        }
-      })
+      kind: 'variable',
+      get: {
+        kind: 'function',
+        blockType: 'reporter',
+        resultType: 'number',
+        args: [],
+        create: () => ({
+          opcode: 'sensing_current',
+          fields: {
+            CURRENTMENU: ['HOUR', null]
+          }
+        })
+      }
     },
     currentMinute: {
-      kind: 'function',
-      blockType: 'reporter',
-      resultType: 'number',
-      args: [],
-      create: () => ({
-        opcode: 'sensing_current',
-        fields: {
-          CURRENTMENU: ['MINUTE', null]
-        }
-      })
+      kind: 'variable',
+      get: {
+        kind: 'function',
+        blockType: 'reporter',
+        resultType: 'number',
+        args: [],
+        create: () => ({
+          opcode: 'sensing_current',
+          fields: {
+            CURRENTMENU: ['MINUTE', null]
+          }
+        })
+      }
     },
     currentSecond: {
-      kind: 'function',
-      blockType: 'reporter',
-      resultType: 'number',
-      args: [],
-      create: () => ({
-        opcode: 'sensing_current',
-        fields: {
-          CURRENTMENU: ['SECOND', null]
-        }
-      })
+      kind: 'variable',
+      get: {
+        kind: 'function',
+        blockType: 'reporter',
+        resultType: 'number',
+        args: [],
+        create: () => ({
+          opcode: 'sensing_current',
+          fields: {
+            CURRENTMENU: ['SECOND', null]
+          }
+        })
+      }
     },
     daysSince2000: {
       kind: 'variable',
