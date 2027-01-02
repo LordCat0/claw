@@ -6,7 +6,6 @@ import {
   TokenType,
   type Block,
   type Expression,
-  type FunctionExpression,
   type Statement,
   type Token
 } from '../../compiler/src/types.ts';
@@ -219,25 +218,32 @@ class EditorParser extends ASTBuilder {
     this.recordExpression(expression, this.tokens[first]);
     if (expression.type === NodeType.FunctionExpression) {
       this.hasFunction = true;
-      if (expression.arrow) {
-        this.recordArrow(expression, first);
-      }
     }
     return expression;
   }
 
-  recordArrow (arrow: FunctionExpression, first: number) {
-    const [result] = arrow.body.body;
-    const start = this.tokens.indexOf(sourceOf<SourceToken>(result).location, first);
-    this.recordSpan(result, start);
-    // An arrow has no closing brace, so its scope runs up to the next token.
-    this.spans.set(arrow.body, {
-      first: this.tokens[first],
-      end: this.current().start,
-      open: true
-    });
+  parseArrow () {
+    const first = this.pos;
+    const arrow = super.parseArrow();
+    let start: number;
+    if (arrow.arrow) {
+      const [result] = arrow.body.body;
+      start = this.tokens.indexOf(sourceOf<SourceToken>(result).location, first);
+      this.recordSpan(result, start);
+      // A short arrow has no closing brace, so its scope runs up to the next token.
+      this.spans.set(arrow.body, {
+        first: this.tokens[first],
+        end: this.current().start,
+        open: true
+      });
+    } else {
+      const span = this.spans.get(arrow.body);
+      start = this.tokens.indexOf(span.first, first);
+      span.first = this.tokens[first];
+    }
     // Keep the function's hover off a parameter that starts the arrow.
     sourceOf(arrow).location = this.tokens[start - 1];
+    return arrow;
   }
 
   parseCallExpression () {

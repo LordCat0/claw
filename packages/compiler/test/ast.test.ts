@@ -208,6 +208,46 @@ test('parses arrow functions into a function with a single return', () => {
   assert.equal(curried.body.body[0].value.type, NodeType.FunctionExpression);
 });
 
+test('tells arrow bodies with braces apart from structs', () => {
+  const bodies = [
+    ['{ print(a); return a; }', 2],
+    ['{ a = 1; }', 1],
+    ['{ return; }', 1],
+    ['{ { a = 1; } }', 1],
+    ['{}', 0],
+    ['{ x: a }', 'struct'],
+    ['{ default: a }', 'struct'],
+    ['{ a }', 'struct'],
+    ['{ a, b: 1 }', 'struct']
+  ];
+
+  for (const [body, expected] of bodies) {
+    for (const params of ['a', '(a)', '(a: number, b = 2)']) {
+      const source = `f(${params} -> ${body}, 1);`;
+      const [statement] = parse(source).body;
+      assert.equal(statement.type, NodeType.ExpressionStatement);
+      assert.equal(statement.expression.type, NodeType.CallExpression);
+
+      const [arrow, last] = statement.expression.arguments;
+      assert.equal(arrow.type, NodeType.FunctionExpression, source);
+      assert.equal(last.type, NodeType.NumberLiteral, source);
+
+      if (expected === 'struct') {
+        const [result] = arrow.body.body;
+        assert.equal(result.type, NodeType.ReturnStatement, source);
+        assert.equal(result.value?.type, NodeType.StructLiteral, source);
+      } else {
+        assert.equal(arrow.body.body.length, expected, source);
+      }
+    }
+  }
+
+  assert.deepEqual(
+    parse('f((a, b = 1) -> { return a + b; });'),
+    parse('f(function(a, b = 1) { return a + b; });')
+  );
+});
+
 test('keeps function types apart from arrow functions', () => {
   const [alias, declared, call] = parse([
     'type Maker = (n: number) -> () -> number;',

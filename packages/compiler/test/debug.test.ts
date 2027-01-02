@@ -849,6 +849,8 @@ var p: P = { a: 1 };
     ['var y = |xs.forEach(y -> print(y));', '"forEach" does not return a value.'],
     ['list ys = xs.map(|print);', '"print" does not return a value.'],
     ['list ys = xs.map(|function(y) { print(y); });', 'This function does not return a value.'],
+    ['list ys = xs.map(|y -> { print(y); });', 'This function does not return a value.'],
+    ['var log = y -> { print(y); }; print(|log(1));', '"log" does not return a value.'],
     ['var log = y -> print(y); print(|log(1));', '"log" does not return a value.']
   );
 
@@ -883,6 +885,7 @@ test('functions that return nothing can still be called where the result is not 
     'xs.forEach(y -> f(y));',
     'xs.forEach(y -> y ? f(y) : 1);',
     'xs.forEach(function(y) { f(y); });',
+    'xs.forEach(y -> { f(y); });',
     'xs.map(f);',
     'xs.map(y -> f(y));',
     'xs.filter(y -> f(y));',

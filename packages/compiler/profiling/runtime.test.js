@@ -556,6 +556,68 @@ test('arrow functions inline into list callbacks and calls', async () => {
   assert.deepEqual(output, ['9,1,4', '3,2', '120', '3']);
 });
 
+test('arrows can have a body with braces', async () => {
+  const source = `
+    struct P { x: number, y: number }
+    list xs = [3, -1, 2];
+    const var size = (v: number) -> {
+      if (v < 0) { return -v; }
+      return v;
+    };
+    const var fact: (n: number) -> number = n -> {
+      if (n <= 1) { return 1; }
+      return n * fact(n - 1);
+    };
+    function twice(f: () -> void) { f(); f(); }
+    function swapped(f: (p: P) -> P, p: P) -> number {
+      const var q: P = f(p);
+      return q.x * 10 + q.y;
+    }
+    function count(step: number) -> number {
+      var total = 0;
+      twice(() -> {
+        total += step;
+        xs.forEach(x -> { total += x; });
+      });
+      return total;
+    }
+    print(xs.map(size).join());
+    print(xs.filter((v, i) -> { const var sum = v + i; return sum > 1; }).join());
+    print(fact(5));
+    print(count(10));
+    print(swapped(p -> { return { x: p.y, y: p.x }; }, { x: 1, y: 2 }));
+    twice(() -> {});
+    xs.forEach(x -> {
+      if (x < 0) { return; }
+      print(x);
+    });
+  `;
+  const expected = ['3,1,2', '3,2', '120', '28', '21', '3', '2'];
+
+  assert.deepEqual(await execute(source), expected);
+  assert.deepEqual(await execute(source, true), expected);
+});
+
+test('arrows with braces share one copy and still copy the screen refresh', async () => {
+  const output = await execute(`
+    project.whenBroadcastReceived("tick", () -> { print("tick"); });
+    const var show = v -> {
+      print("s" + v);
+      project.broadcast("tick");
+      repeat (2) { sprite.move(0); }
+    };
+    function* fast() { show(1); show(2); }
+    fast();
+    wait(0);
+    show(3);
+    show(4);
+  `);
+  assert.deepEqual(output, [
+    's1', 's2', 'tick',
+    's3', 'tick', 's4', 'tick'
+  ]);
+});
+
 test('arrows copy the screen refresh of whoever calls them', async () => {
   const output = await execute(`
     project.whenBroadcastReceived("tick", function() { print("tick"); });

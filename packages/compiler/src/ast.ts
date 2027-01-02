@@ -68,6 +68,25 @@ export function sourceOf<T extends Token = Token> (node: object): SourceInfo<T> 
   })[source];
 }
 
+/**
+ * tells the braces of an arrow body apart from a struct, like `p -> { x: p.y }`.
+ * @param tokens - the opening brace and the two tokens after it.
+ * @returns whether the brace opens a block of statements.
+ */
+export function opensBlock ([brace, first, second]: Token[]) {
+  if (brace?.type !== TokenType.LBRACE) {
+    return false;
+  }
+
+  // no statement starts with a name and then one of these
+  const field =
+    second?.type === TokenType.COLON ||
+    (first?.type === TokenType.IDENTIFIER &&
+      (second?.type === TokenType.COMMA || second?.type === TokenType.RBRACE));
+
+  return !field;
+}
+
 export default class ASTBuilder {
   tokens: Token[] = [];
   pos = 0;
@@ -758,10 +777,11 @@ export default class ASTBuilder {
   }
 
   /**
-   * reads an arrow function and turns its expression into a single return.
+   * reads an arrow function, turning a body without braces into a single return.
+   * one with braces is just a shorter way to write a normal function.
    * @returns the function expression, ready for inlining like any tiny function.
    */
-  private arrowFunction (): FunctionExpression {
+  parseArrow (): FunctionExpression {
     const parameters = this.take(TokenType.LPAREN)
       ? this.parameters()
       : {
@@ -771,6 +791,10 @@ export default class ASTBuilder {
           optional: []
         };
     this.expect(TokenType.OPERATOR, '->');
+
+    if (opensBlock(this.tokens.slice(this.pos, this.pos + 3))) {
+      return this.functionExpression(parameters, false, this.parseBlock());
+    }
 
     const start = this.current();
     const value = this.parseExpression();
@@ -1326,7 +1350,7 @@ export default class ASTBuilder {
 
     switch (token.type) {
       case TokenType.LPAREN:
-        return this.arrowAhead() ? this.arrowFunction() : this.group();
+        return this.arrowAhead() ? this.parseArrow() : this.group();
       case TokenType.LBRACKET:
         this.advance();
 
@@ -1379,7 +1403,7 @@ export default class ASTBuilder {
         return this.template(this.advance());
       case TokenType.IDENTIFIER:
         if (this.tokens[this.pos + 1].value === '->') {
-          return this.arrowFunction();
+          return this.parseArrow();
         }
 
         return {

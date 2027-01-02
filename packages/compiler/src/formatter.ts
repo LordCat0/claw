@@ -1,4 +1,4 @@
-import ASTBuilder from './ast.ts';
+import ASTBuilder, { opensBlock } from './ast.ts';
 import Tokenizer from './tokenizer.ts';
 import { TokenType, type Token } from './types.ts';
 
@@ -243,7 +243,7 @@ export default class Formatter {
     const top = this.top;
     const role = this.roleOf(piece, index);
     const closing = closers.includes(token.type);
-    const kind = token.type === TokenType.LBRACE ? this.braceKind() : null;
+    const kind = token.type === TokenType.LBRACE ? this.braceKind(index) : null;
 
     if (this.shouldBreak(piece, newlines, kind)) {
       this.newLine(piece, newlines);
@@ -457,7 +457,7 @@ export default class Formatter {
     return !this.last || this.last.ends || isWord(this.last.piece, 'export');
   }
 
-  private braceKind (): FrameKind {
+  private braceKind (index: number): FrameKind {
     const top = this.top;
     const previous = this.last;
 
@@ -471,6 +471,15 @@ export default class Formatter {
     }
 
     const token = previous.piece.token;
+
+    if (token.value === '->') {
+      const ahead = this.pieces
+        .slice(index)
+        .filter(item => item.token)
+        .map(item => item.token);
+
+      return opensBlock(ahead) ? 'block' : 'literal';
+    }
 
     if (token.type === TokenType.RPAREN) {
       return this.lastClosedOwner === 'switch' ? 'switch' : 'block';

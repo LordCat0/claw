@@ -339,7 +339,7 @@ export interface FunctionExpression {
   optional?: boolean[];
   returnType?: TypeSyntax;
   warp: boolean;
-  // arrows copy the caller's screen refresh instead of picking their own
+  // arrows without braces copy the caller's screen refresh instead of picking their own
   arrow?: boolean;
   body: Block;
 }

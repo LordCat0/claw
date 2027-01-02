@@ -521,19 +521,24 @@ test('resolves arrow parameters inside the arrow only', () => {
     'print(a.map((x, i) ->\n  i +\n  |x\n)[0]);',
     'print(a.map(x -> a.map(y -> |x + y)[0])[0]);',
     'for (var v of a.map(x -> |x)) { print(v); }',
+    'a.forEach(|x -> { print(x); });',
+    'a.forEach((|x) -> { print(x); });',
+    'a.forEach((x -> { print(|x); }));',
+    'a.forEach(x -> { a.forEach(y -> { print(|x + y); }); });',
     'switch (a.map(x -> |x)[0]) { case 1: print(1); }'
   ]) {
     const { source, analysis, symbol, hover } = atCursor(start + arrow);
     assert.deepEqual(analysis.syntax.errors, [], arrow);
     assert.deepEqual(analysis.errors, [], arrow);
     assert.equal(symbol?.kind, 'parameter', arrow);
-    assert.equal(symbol.declaration.start, source.indexOf('x', source.indexOf('a.map')), arrow);
+    assert.equal(symbol.declaration.start, source.indexOf('x', start.length), arrow);
     assert.equal(hover, 'number', arrow);
   }
 
   for (const outside of [
     'print(a.map(x -> x + 1)[0]); print(|x);',
-    'print(a.map(x -> x + 1)[0] + |x);'
+    'print(a.map(x -> x + 1)[0] + |x);',
+    'a.forEach(x -> { print(x); }); print(|x);'
   ]) {
     const { symbol } = atCursor(start + outside);
     assert.equal(symbol?.kind, 'variable', outside);
@@ -632,7 +637,12 @@ test('knows arrow parameters while a call is still being typed', () => {
     'words.forEach(y -> words.forEach(x -> x.|));',
     'words.forEach(y -> words.forEach(x -> x.|',
     'print(words.map(x -> x.|)',
-    'if (true) { print(words.map(x -> x.| }'
+    'if (true) { print(words.map(x -> x.| }',
+    'words.forEach(x -> { | });',
+    'words.forEach(x -> { print(x.|) });',
+    'words.forEach(x -> { x.| });',
+    'words.forEach(x -> { const var y = 1; x.|',
+    'words.forEach(y -> { words.forEach(x -> { x.| }); });'
   ]) {
     const { visible, analysis } = atCursor(`list words = ["crab"];\n${call}\nprint(missing);`);
     assert.equal(visible.x?.kind, 'parameter', call);

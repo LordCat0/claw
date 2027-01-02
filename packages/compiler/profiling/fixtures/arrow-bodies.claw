@@ -1,0 +1,25 @@
+list items = [3, -1, 2, 5];
+var total = 0;
+
+const var clamp = (value: number) -> {
+  if (value < 0) {
+    return 0;
+  }
+  return value;
+};
+
+function* sum() {
+  items.forEach(item -> {
+    const var safe = clamp(item);
+    total += safe * safe;
+  });
+}
+
+list labels = items.map((item, index) -> {
+  const var score = clamp(item) + index;
+  return score > 3 ? "high" : "low";
+});
+
+sum();
+print(total + clamp(-4));
+print(labels.join());

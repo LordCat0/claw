@@ -173,6 +173,33 @@ test('spaces arrow functions without mixing them up with types', () => {
       'function g(cb: () -> string) -> () -> string {\n  return cb;\n}\n'
   );
 });
+
+test('gives arrow bodies the same layout as functions', () => {
+  const cases = [
+    [
+      'a.forEach(x->{print(x);});',
+      'a.forEach(x -> {\n  print(x);\n});\n'
+    ],
+    [
+      'const var f=(n:number)->{if(n>1){print(n);}};f(2);',
+      'const var f = (n: number) -> {\n  if (n > 1) {\n    print(n);\n  }\n};\nf(2);\n'
+    ],
+    [
+      'run(()->{},x->/* hi */{print(x);});',
+      'run(() -> {}, x -> /* hi */ {\n  print(x);\n});\n'
+    ],
+    [
+      'const var p=n->{x:n,y:n*2};const var q=x->{x};',
+      'const var p = n -> { x: n, y: n * 2 };\nconst var q = x -> { x };\n'
+    ]
+  ];
+
+  for (const [source, expected] of cases) {
+    assert.equal(format(source), expected);
+    assert.equal(format(expected), expected);
+  }
+});
+
 test('leaves the inside of template strings alone', () => {
   assert.equal(
     format('print(`a  ${ x+1 }`+`b`);'),
