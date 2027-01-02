@@ -48,7 +48,7 @@ sprite.say(math.random(1, 10));
 | `project.switchBackdrop(backdrop)` | Switches to a backdrop by name or number. |
 | `project.switchBackdropAndWait(backdrop)` | Switches backdrops and waits for scripts started by that switch to finish. |
 | `project.nextBackdrop()` | Switches to the next backdrop. |
-| `project.backdropNumber()`, `project.backdropName()` | Return the backdrop's number or name. |
+| `project.backdropNumber`, `project.backdropName` | The backdrop's number or name. |
 | `project.stopAllSounds()` | Stops all sounds. |
 
 ### Events
@@ -67,11 +67,11 @@ sprite.say(math.random(1, 10));
 | Function | What it does |
 | --- | --- |
 | `project.isKeyPressed(key)` | Returns whether the key is pressed. Uses the same key names as `project.whenKeyPressed`. |
-| `project.mouse.isDown()` | Returns whether the mouse button is pressed. |
-| `project.isLoud()` | Returns whether the microphone detects a loud sound. |
+| `project.mouse.isDown` | Whether the mouse button is pressed. |
+| `project.isLoud` | Whether the microphone detects a loud sound. |
 | `project.resetTimer()` | Sets the timer back to 0. |
 | `project.propertyOf(property, target)` | Returns a property or variable from another sprite or the stage. Use `"_stage_"` for the stage. |
-| `project.currentYear()`, `project.currentMonth()`, `project.currentDayOfMonth()`, `project.currentDayOfWeek()`, `project.currentHour()`, `project.currentMinute()`, `project.currentSecond()` | Return part of the current date or time. Months start at 1, and day of the week starts at 1 for Sunday. |
+| `project.currentYear`, `project.currentMonth`, `project.currentDayOfMonth`, `project.currentDayOfWeek`, `project.currentHour`, `project.currentMinute`, `project.currentSecond` | Part of the current date or time. Months start at 1, and day of the week starts at 1 for Sunday. |
 
 | Property | What it is |
 | --- | --- |
@@ -94,8 +94,8 @@ These functions and properties act on the sprite running the script.
 | `sprite.move(steps)` | Moves forward by a number of steps. |
 | `sprite.goTo(target)` | Goes to a named sprite, `"_mouse_"`, or `"_random_"`. |
 | `sprite.goToXY(x, y)` | Goes to the given position. |
-| `sprite.glideTo(seconds, target)` | Glides to a named sprite, `"_mouse_"`, or `"_random_"`. |
-| `sprite.glideToXY(seconds, x, y)` | Glides to the given position. |
+| `sprite.glideTo(target, seconds)` | Glides to a named sprite, `"_mouse_"`, or `"_random_"`. |
+| `sprite.glideToXY(x, y, seconds)` | Glides to the given position. |
 | `sprite.pointTowards(target)` | Points towards a named sprite or `"_mouse_"`. |
 | `sprite.bounceOnEdge()` | Bounces if touching the edge. |
 | `sprite.setRotationStyle(style)` | Sets rotation to `"all around"`, `"left-right"`, or `"don't rotate"`. Write the string directly in the call. |
@@ -122,7 +122,7 @@ These functions and properties act on the sprite running the script.
 | `sprite.hide()` | Hides the sprite. |
 | `sprite.goToFront()`, `sprite.goToBack()` | Go to the front or back layer. |
 | `sprite.moveLayersForward(count)`, `sprite.moveLayersBackward(count)` | Move forward or backward by a number of layers. |
-| `sprite.costumeNumber()`, `sprite.costumeName()` | Return the costume's number or name. |
+| `sprite.costumeNumber`, `sprite.costumeName` | The costume's number or name. |
 
 Replace `Color` in the effect function names with `Fisheye`, `Whirl`, `Pixelate`, `Mosaic`, `Brightness`, or `Ghost` to use another effect.
 
@@ -148,9 +148,9 @@ Replace `Color` in the effect function names with `Fisheye`, `Whirl`, `Pixelate`
 
 | Function | What it does |
 | --- | --- |
-| `sprite.touching(target)` | Returns whether the sprite touches a named sprite, `"_mouse_"`, or `"_edge_"`. |
-| `sprite.touchingColor(color)` | Returns whether the sprite touches a color. Use a hex color string, like `"#ff0000"`. |
-| `sprite.colorTouchingColor(color, otherColor)` | Returns whether a color on the sprite touches another color. |
+| `sprite.isTouching(target)` | Returns whether the sprite touches a named sprite, `"_mouse_"`, or `"_edge_"`. |
+| `sprite.isTouchingColor(color)` | Returns whether the sprite touches a color. Use a hex color string, like `"#ff0000"`. |
+| `sprite.isColorTouching(color, otherColor)` | Returns whether a color on the sprite touches another color. |
 | `sprite.distanceTo(target)` | Returns the distance to a named sprite or `"_mouse_"`. |
 | `sprite.enableDragging()`, `sprite.disableDragging()` | Make the sprite draggable or not draggable. |
 | `sprite.askAndWait(question)` | Asks a question and waits for an answer, available as `project.answer`. |
@@ -161,7 +161,7 @@ Replace `Color` in the effect function names with `Fisheye`, `Whirl`, `Pixelate`
 | Function | What it does |
 | --- | --- |
 | `sprite.whenClicked(callback)` | Runs when the sprite is clicked. |
-| `sprite.whenTouching(target, callback)` | Runs when the sprite starts touching the target. Uses the same targets as `sprite.touching`. |
+| `sprite.whenTouching(target, callback)` | Runs when the sprite starts touching the target. Uses the same targets as `sprite.isTouching`. |
 | `sprite.whenCloned(callback)` | Runs when this sprite starts as a clone. |
 | `sprite.createClone()` | Creates a clone of this sprite. |
 | `sprite.deleteClone()` | Deletes this clone. |

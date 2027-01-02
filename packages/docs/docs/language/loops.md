@@ -16,7 +16,7 @@ repeat (10) {
 ## While loops
 Repeats a part of code while the condition is true.
 ```claw
-while (project.isLoud()) {
+while (project.isLoud) {
   // ...
 }
 ```
